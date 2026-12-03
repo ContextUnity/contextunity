@@ -175,8 +175,8 @@ def cmd_validate(args: argparse.Namespace) -> int:
     perms_str = ",".join(permissions)
 
     print("\n" + "=" * 50)
-    print("🛡️  Shield Policy Command (using Admin Token):")
-    print(f"   contextshield project-policy {project_id} --set {perms_str} --admin-token $ADMIN_TOKEN")
+    print("🛡️  Shield Policy Command (platform operator, on the Shield host with SHIELD_MASTER_KEY):")
+    print(f"   contextshield project-policy {project_id} --set {perms_str}")
     return 0
 
 

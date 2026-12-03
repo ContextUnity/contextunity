@@ -25,7 +25,9 @@ If you modified the permissions or `tools` in a project's `contextunity.project.
 You can update a project's allowed permissions directly using the `contextshield` CLI tool.
 
 #### Option A: Local DB Mode (requires SHIELD_MASTER_KEY)
-If running directly on the Shield host or with access to the Shield database file:
+Run on the Shield host or with access to the Shield database file. This
+platform-operator path is the only one that can widen a project's permission
+(`--set`, `--allow`) or tenant (`--tenants`) ceiling:
 ```bash
 # 1. Provide the infrastructure master key
 export SHIELD_MASTER_KEY=your_base64_master_key_here
@@ -34,14 +36,17 @@ export SHIELD_MASTER_KEY=your_base64_master_key_here
 uv run contextshield project-policy <project_id> --set brain:read,tools:write,memory:read
 ```
 
-#### Option B: Remote Mode (requires Admin Token)
-If modifying policy remotely over the gRPC service mesh without database access:
+#### Option B: Remote Mode (requires Admin Token, narrow only)
+Remote mode sends `SyncProjectPolicy` over gRPC with the project admin token.
+That token is attenuation-only: `--set` and `--tenants` may keep or remove
+entries from the stored ceiling, and Shield returns `forbidden` (CLI exit code
+`1`) for any added permission or tenant. Use Option A to widen.
 ```bash
 # 1. Point to the contextunity.shield gRPC service
 export CU_SHIELD_GRPC_URL=localhost:50054
 
-# 2. Update permissions remotely using an admin token
-uv run contextshield project-policy <project_id> --set brain:read,tools:write,memory:read --admin-token <admin_token>
+# 2. Narrow permissions remotely using an admin token
+uv run contextshield project-policy <project_id> --set brain:read,memory:read --admin-token <admin_token>
 ```
 
 **Expected output:**
@@ -58,7 +63,7 @@ From the repository root, create a controller-owned private directory and pass
 an unused absolute output path for the generated registration record:
 ```bash
 install -d -m 0700 "$HOME/.contextunity/registrations"
-ansible-playbook -i infrastructure/ansible/inventory.ini \
+ansible-playbook -i infrastructure/ansible/inventory/hosts.yml \
   infrastructure/ansible/playbooks/register_tenant.yml \
   -e "registration_output_path=$HOME/.contextunity/registrations/<project-id>.json"
 ```
@@ -166,8 +171,14 @@ secret, do not log it).
 ### "Attenuation violation: requested permissions exceed parent scope"
 - **Symptom**: The `contextunity.router` graph execution fails with an error that the requested tool permission exceeds the parent scope.
 - **Cause**: The tool was not present in the project's policy in `shield.db` when the Session Token was minted.
-- **Fix**: Run `contextshield project-policy` for the project and obtain a fresh
-  session token (restart the application if it retains the old token).
+- **Fix**: Run `contextshield project-policy` for the project in local DB mode
+  (Option A; adding a permission is a widening) and obtain a fresh session token
+  (restart the application if it retains the old token).
+
+### "Project admin token may only preserve or narrow ..."
+- **Symptom**: `contextshield project-policy ... --admin-token` exits with `forbidden`.
+- **Cause**: The request adds a permission or tenant to the stored ceiling; project admin tokens are attenuation-only.
+- **Fix**: Run the same `--set`/`--tenants` change without `--admin-token` on the Shield host (Option A).
 
 ### "Shield: SyncProjectPolicy denied — invalid token"
 - **Symptom**: `contextshield project-policy` fails with a cryptographic verification error.

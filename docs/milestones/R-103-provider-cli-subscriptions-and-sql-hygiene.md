@@ -5,8 +5,6 @@ doc_type: contract
 status: planned
 services:
   - router
-  - core
-  - cli
 release: "0.6"
 owners:
   - services/router/src/contextunity/router/modules/models/
@@ -23,7 +21,7 @@ invariants:
 
 ## Outcome and Purpose
 
-Enable operator-local execution against personal/enterprise CLI subscriptions (`claude`, `codex`, `gemini` CLI) without polluting shared project manifests (`contextunity.project.yaml`), decompose transport dispatch cleanly out of the 1,573-LOC `invocation_gateway.py` monolith, and close the remaining defense-in-depth gap in `validate_sql_syntax()`.
+Enable operator-local execution against personal/enterprise CLI subscriptions (`claude`, `codex`, `gemini` CLI) without polluting shared project manifests (`contextunity.project.yaml`), decompose transport dispatch cleanly out of the 1,573-LOC `invocation_gateway.py` monolith, and close the remaining defense-in-depth gap in the live `validate_sql_syntax()` (`cortex/compiler/platform_tools/helpers/sql.py`, called by `sql_validate.py`, `sql_verifier.py`, and `sql_visualizer.py`). The separate dead `modules/tools/sql.py` tool module (audit `R13`) is deleted by [R-104](R-104-router-runtime-hardening.md), not hardened here.
 
 ---
 
@@ -49,7 +47,7 @@ invariants:
   - "INV-SUBSCRIPTION-ACCOUNTING"
   - "INV-STREAM-NORMALIZATION"
 acceptance_criteria:
-  - "GIVEN local developer mode with CU_ROUTER_CLI_SUBSCRIPTIONS enabled WHEN ModelRegistry resolves a supported provider model THEN the CLI adapter streams normalized ModelStreamEvent items with billing_mode='subscription', cost_micros=None, and fails over to API candidates on QuotaExhaustedError."
+  - "GIVEN local developer mode with C0 router.yml models.cli_subscriptions.enabled=true (default false) WHEN ModelRegistry resolves a supported provider model THEN the CLI adapter streams normalized ModelStreamEvent items with billing_mode='subscription', cost_micros=None, and fails over to API candidates on QuotaExhaustedError."
   - "GIVEN shared server, multi-tenant, or scheduled Worker deployment mode WHEN CLI subscription transport is requested THEN resolution fails closed without spawning subprocesses."
 subtasks:
   - subtask_ref: gateway-transport-decomposition
@@ -68,7 +66,7 @@ depends_on: []
 tags: [default]
 scope:
   - services/router/src/contextunity/router/cortex/compiler/platform_tools/helpers/sql.py
-  - services/router/tests/cortex/test_sql_validation.pycortex/test_sql_validation.pycortex/test_sql_validation.pycortex/test_sql_validation.py
+  - services/router/tests/unit/cortex/test_sql_validation.py
 status: planned
 invariants:
   - "INV-SQL-READONLY-DEFENSE"

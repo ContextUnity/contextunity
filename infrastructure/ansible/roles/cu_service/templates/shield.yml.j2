@@ -12,6 +12,8 @@ redis:
 
 # Shield
 shield_db_path: "{{ shield_db_path | default('data/shield.db') }}"
+# Persistent Fernet-encrypted store; the in-memory `env` backend is DEV_MODE-only.
+shield_secret_backend: sqlite
 
 {% if grpc_tls_enabled | default(false) | bool %}
 # gRPC TLS

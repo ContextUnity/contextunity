@@ -32,7 +32,7 @@ Use the unified infrastructure startup script from the repo root:
 | Worker | `localhost:50052` | gRPC |
 | Shield | `localhost:50054` | gRPC |
 | ContextForge | `localhost:8300` | HTTP (Starlette) |
-| Commerce | project-specific | HTTP (Django) + federated tools |
+| Extensions and projects (for example `contextunity-ext-commerce`) | project-specific | Host HTTP app + federated tools |
 | Temporal UI | `localhost:8233` | HTTP |
 
 ### Project-aware Brain and Worker auth
@@ -54,7 +54,7 @@ does not claim a manifest-backed Brain-to-Worker Consolidation identity.
 
 ```text
 PostgreSQL (one instance, multi-DB)
-  ├── contextunity          → Brain / Worker / Shield app data
+  ├── contextunity          → Brain data
   ├── temporal              → Temporal server
   └── temporal_visibility   → Temporal visibility
          │
@@ -63,9 +63,10 @@ PostgreSQL (one instance, multi-DB)
          │                  +-- Shield (optional)
          │                  +-- Federated project tool streams
          │
-         ├── Temporal ---- Worker (in-process pollers) / Commerce
-         └── Redis ---- Worker / Router / Commerce
+         ├── Temporal ---- Worker (in-process pollers when WORKER_ENGINE=temporal)
+         └── Redis ---- Brain / Router / Worker / Shield (discovery, registration state)
 
+Shield ---- SQLite PKI database (SHIELD_DB_PATH)
 Forge ---- Brain Admin gRPC / local AgentStore
 ```
 
@@ -86,9 +87,13 @@ and set `WORKER_TENANTS` to the tenant(s) under test.
 
 ## Environment Configuration
 
-Each service reads its own `.env` via its config module. Project `.env` is sourced by infrastructure scripts, not by service modules directly.
+Service config loads the YAML file from the config directory, then the nearest
+`.env` (working directory or a parent, never overriding already-set variables),
+then systemd credentials and env vars. Infrastructure scripts source a project
+`.env` before starting each process. The complete variable list is the
+[environment reference](../docs/environment.md).
 
-See `services/<name>/.env.example` for shared service variables:
+Per-service examples:
 
 - `services/brain/.env.example`
 - `services/router/.env.example`
@@ -96,11 +101,15 @@ See `services/<name>/.env.example` for shared service variables:
 - `services/shield/.env.example`
 - `services/forge/.env.example`
 
-Domain extensions may also ship project-specific env examples, for example `extensions/commerce/.env.example` when present in a deployment checkout.
+Extensions ship their own env examples in their repositories (for example
+`contextunity-ext-commerce`).
 
 ### Systemd Credentials (Production)
 
-In production, critical secrets can be encrypted via `systemd-creds`. Services use `_read_credential()` from `contextunity.core.config`, which checks `CREDENTIALS_DIRECTORY` first and then falls back to env vars. See `website/src/content/docs/infra/systemd.md`.
+In production, critical secrets can be encrypted via `systemd-creds`. Services
+use `read_credential()` from `contextunity.core.config`, which reads
+`$CREDENTIALS_DIRECTORY/<name>` first and then falls back to the matching
+upper-case env var.
 
 ## Infrastructure Directory
 
@@ -114,6 +123,7 @@ infrastructure/
 │   ├── inventory/
 │   ├── playbooks/
 │   └── roles/
+├── docker/
 ├── pulumi/
 └── .env.services.example
 ```
@@ -122,80 +132,31 @@ infrastructure/
 
 - Services must read config through their own config entrypoints; do not read raw `os.environ` in service code.
 - ContextForge is optional and runs separately.
-- Shield is optional; services degrade gracefully without it.
-- Temporal server is required only for Worker and Commerce workflows.
-- Shield admin tokens enable remote policy management without `SHIELD_MASTER_KEY`.
+- Shield is optional: with an empty `CU_SHIELD_GRPC_URL`, token signing uses the
+  HMAC backend keyed by `CU_PLATFORM_SECRET`.
+- Temporal server is required only for Worker with `WORKER_ENGINE=temporal`.
+- The Ansible `temporal` role binds the frontend to `temporal_bind_ip` (the
+  host's inventory address), installs the pinned, checksum-verified
+  `temporal_cli_version`, and the `common` role limits TCP 7233 to `cu_app`
+  hosts and TCP 5432 to `cu_app`/`cu_data` hosts with per-host ufw rules
+  (see [Ansible README](ansible/README.md#temporal-and-internal-firewall)).
+- Known limitation: Ansible-deployed Temporal runs `temporal server start-dev`
+  without TLS or client authentication and keeps workflow state in memory.
+  Network reachability is the only boundary for starting or signalling
+  workflows. Worker accepts `TEMPORAL_TLS_*` settings for a TLS-enabled
+  frontend that this deployment does not provide.
 - `systemd-creds` is recommended for production secrets.
 
-## Offline CellEdge cutover
+## Brain schema
 
-Use this procedure only after the release containing
-`scripts/migrate_legacy_cell_edges.py` is deployed. It replaces the legacy
-composite `cell_edges` table and is not part of a normal deploy or restart.
-
-Run the application-side steps on `cu-brain`; PostgreSQL remains on `cu-data`.
-The runner receives the existing encrypted `postgres_dsn` systemd credential,
-so no DSN is typed, logged, or stored in shell history.
-
-1. On `cu-data`, take and verify a rollback backup before touching Brain:
-
-   ```bash
-   sudo -u postgres pg_dump --format=custom --schema=brain \
-     --file=/var/lib/postgresql/cell-edge-precutover.dump contextunity
-   ```
-
-2. From the control machine, sync the release without restarting Brain:
-
-   ```bash
-   cd infrastructure/ansible
-   ./deploy.sh sync cu-brain
-   ```
-
-3. On `cu-brain`, stop writers and create a protected artifact directory:
-
-   ```bash
-   sudo systemctl stop contextunity-brain
-   sudo install -d -o contextunity -g contextunity -m 0700 \
-     /var/lib/contextunity/cell-edge-cutover
-   ```
-
-4. Run the one-shot migration. Use unique artifact names; the runner refuses
-   to overwrite either artifact.
-
-   ```bash
-   sudo systemd-run --wait --collect --pipe \
-     --uid=contextunity --gid=contextunity \
-     --property=WorkingDirectory=/opt/contextunity/brain \
-     --property=EnvironmentFile=/opt/contextunity/brain/.env \
-     --property=LoadCredentialEncrypted=postgres_dsn:/etc/credstore.encrypted/postgres_dsn \
-     /opt/contextunity/brain/.venv/bin/python scripts/migrate_legacy_cell_edges.py \
-     --postgres-systemd-credential --schema brain \
-     --backup /var/lib/contextunity/cell-edge-cutover/legacy-backup-UTC.json \
-     --report /var/lib/contextunity/cell-edge-cutover/reject-report-UTC.json
-   ```
-
-5. Verify the report equation: `total = canonicalized + rejected_ambiguous +
-   rejected_orphaned + rejected_invalid`. The report is bounded to rejected row
-   identifiers/digests; the full backup remains operator-only. Then run the
-   deployed Brain Alembic upgrade with the same credential and start Brain:
-
-   ```bash
-   sudo systemd-run --wait --collect --pipe \
-     --uid=contextunity --gid=contextunity \
-     --property=WorkingDirectory=/opt/contextunity/brain \
-     --property=EnvironmentFile=/opt/contextunity/brain/.env \
-     --property=LoadCredentialEncrypted=postgres_dsn:/etc/credstore.encrypted/postgres_dsn \
-     /opt/contextunity/brain/.venv/bin/alembic \
-     -c services/brain/alembic.ini upgrade head
-   sudo systemctl start contextunity-brain
-   ```
-
-On any failure, keep Brain stopped. Restore the verified PostgreSQL backup on
-`cu-data`, restore the prior application release, and investigate offline; do
-not retry against a partially diagnosed Stage database.
+The Brain PostgreSQL schema is the single canonical Alembic revision
+`0001_brain_v1_canonical`, applied with `alembic -c alembic.ini upgrade head`
+from `services/brain/` (the Compose `brain-migrate` service runs the same
+command). Deploy and restart never migrate data.
 
 ## References
 
-- Architecture: `../architecture.md`
-- Security scope: `../website/src/content/docs/core/security-scope.md`
-- Website docs: `../website/src/content/docs/`
+- Architecture: [docs/architecture/index.md](../docs/architecture/index.md)
+- Security model: [docs/architecture/security-model.md](../docs/architecture/security-model.md)
+- Local/production parity: [docs/architecture/local-prod-parity.md](../docs/architecture/local-prod-parity.md)
+- Ansible runbook: [docs/runbooks/ansible-deployment.md](../docs/runbooks/ansible-deployment.md)

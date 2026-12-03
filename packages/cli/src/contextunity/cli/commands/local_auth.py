@@ -19,7 +19,7 @@ from contextunity.cli.auth import (
     verify_stored_token,
 )
 from contextunity.cli.config import get_cli_config
-from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.operator_auth import LOCAL_PLATFORM_ADMIN_TTL_S, LOCAL_SCOPED_TTL_S
 from contextunity.core.operator_credentials import (
     KIND_LOCAL_PLATFORM_ADMIN,
@@ -172,6 +172,8 @@ def local_auth_status(
         payload["allowed_tenants"] = list(verified.allowed_tenants)
     except ConfigurationError:
         payload["verify"] = "failed — configure CU_PLATFORM_SECRET"
+    except SecurityError:
+        payload["verify"] = "failed — token expired or signature invalid"
 
     if as_json:
         console.print(json.dumps(payload, indent=2), soft_wrap=True)

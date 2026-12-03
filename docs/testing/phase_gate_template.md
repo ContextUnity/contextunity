@@ -1,6 +1,6 @@
 ---
 title: "Phase Gate Template"
-doc_type: contract
+doc_type: guide
 ---
 
 # Phase Gate Template

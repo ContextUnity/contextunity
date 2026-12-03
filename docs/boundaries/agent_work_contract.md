@@ -1,6 +1,6 @@
 ---
 title: "Agent Work Contract"
-doc_type: contract
+doc_type: guide
 ---
 
 # Agent Work Contract

@@ -1,6 +1,6 @@
 ---
 title: "Naming Lint Sample"
-doc_type: contract
+doc_type: guide
 ---
 
 # Naming Lint Sample

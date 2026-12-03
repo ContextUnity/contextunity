@@ -6,7 +6,6 @@ status: planned
 services:
   - brain
   - cli
-  - core
 release: "0.14"
 owners:
   - services/brain/src/contextunity/brain/storage/migration/
@@ -16,9 +15,11 @@ depends_on:
   - B-301
   - B-201
   - B-202
-  - B-402
+  - B-401
+  - B-501
+  - S-302
 invariants:
-  - "INV-BRAIN-MIGRATION-ATOMIC: Offline SQLite-to-PostgreSQL and PostgreSQL-to-SQLite Brain migrations run over the complete Brain schema inventory (including B-201 governance/threads, B-202 ContextRank/eval refs, and B-402 Engram path-scope RLS), consume sealed ContextSnapshot/v1, commit into an empty target in one verified transaction, and verify canonical readback."
+  - "INV-BRAIN-MIGRATION-ATOMIC: Offline SQLite-to-PostgreSQL and PostgreSQL-to-SQLite Brain migrations run over the complete Brain schema inventory (including B-201 governance/threads, B-202 ContextRank/eval refs, B-401 Engram path-scope RLS, B-501 seeds/registry, and S-302 Brain retirement records), consume sealed ContextSnapshot/v1, commit into an empty target in one verified transaction, and verify canonical readback."
   - "INV-BRAIN-HISTORICAL-RETIREMENT-SAFE: Legacy pre-CP-1 schema bridges and historical migration scripts are retired only after live bidirectional ContextSnapshot migration proves parity and explicit retention gates pass."
 ---
 
@@ -26,7 +27,7 @@ invariants:
 
 ## Outcome and Purpose
 
-Close Brain storage portability and schema cleanup in `0.14` (`CP-10B` M09, strictly after `B-201`, `B-202`, `B-301`, and `B-402` freeze the complete Brain schema and RLS catalog): ship offline bidirectional SQLite ↔ PostgreSQL migrations over sealed `ContextSnapshot/v1`, then retire legacy pre-CP-1 historical rename bridges and superseded migration chains.
+Close Brain storage portability and schema cleanup in `0.14` (`CP-10B` M09, strictly after `B-201`, `B-202`, `B-301`, `B-401`, and the same-release Brain schema additions of [B-501](B-501-contextseed-universal-package-and-ecosystem-registry.md) (seeds, registry) and [S-302](S-302-tenant-erasure-authority.md) (`brain/retirement/`) freeze the complete Brain schema and RLS catalog): ship offline bidirectional SQLite ↔ PostgreSQL migrations over sealed `ContextSnapshot/v1`, then retire legacy pre-CP-1 historical rename bridges and superseded migration chains.
 
 ---
 
@@ -37,12 +38,14 @@ Close Brain storage portability and schema cleanup in `0.14` (`CP-10B` M09, stri
 ```yaml
 task_ref: bidirectional-sqlite-postgres-snapshot-migration
 target: "Implement offline SQLite -> PostgreSQL and PostgreSQL -> SQLite Brain migrations over sealed ContextSnapshot/v1 across the complete Brain family and RLS catalog"
-contract_revision: 2
+contract_revision: 3
 depends_on:
   - B-301
   - B-201
   - B-202
-  - B-402
+  - B-401
+  - B-501:brain-ecosystem-registry-and-lineage-view
+  - S-302:brain-tenant-inventory-and-erasure-receipts
 tags: [default]
 scope:
   - services/brain/src/contextunity/brain/storage/migration/

@@ -1,13 +1,12 @@
-"""EnvSecretStore — in-memory + env-var fallback for development.
-Path convention: "{project}/{key}" → "{PROJECT}_{KEY}" (e.g. "myapp/db/url" → "MYAPP_DB_URL")
-For dev/local use only. Supports PutSecret (in-memory) + GetSecret
-(in-memory first, then env var fallback).
+"""EnvSecretStore — process-local in-memory secret store for development.
+
+Shield admits this backend only in dev mode. It never reads the Shield process
+environment: values exist only after PutSecret/RotateSecret in this process.
 """
 
 from __future__ import annotations
 
 import builtins
-import os
 from datetime import datetime, timedelta, timezone
 
 from contextunity.core import get_contextunit_logger
@@ -32,29 +31,17 @@ def _secret_meta_from_value(sv: SecretValue) -> SecretMeta:
 
 
 class EnvSecretStore:
-    """Environment variable + in-memory secret store for development.
+    """In-memory plaintext secret store for development.
 
-    In-memory writes survive only until process restart. Reads fall back to an
-    environment variable whose name is the uppercased path with slashes replaced
-    by underscores. The environment fallback is process-shared across tenant
-    selectors, and values are stored as plaintext.
+    Writes survive only until process restart. Reads never consult the process
+    environment, so Shield's own configuration (e.g. ``SHIELD_MASTER_KEY``) is
+    never exposed through GetSecret.
     """
 
     def __init__(self) -> None:
         """Create an empty process-local secret map for development."""
         self._store: dict[str, SecretValue] = {}  # (path, tenant_id) → SecretValue
         logger.info("EnvSecretStore initialized (dev mode)")
-
-    def _env_key(self, path: str) -> str:
-        """Convert a logical secret path to an environment variable name.
-
-        Args:
-            path: Logical secret path, not a filesystem path.
-
-        Returns:
-            Uppercase path with slashes replaced by underscores.
-        """
-        return path.replace("/", "_").upper()
 
     def _store_key(self, path: str, tenant_id: str) -> str:
         """Build the in-memory lookup key for a tenant and secret path.
@@ -69,47 +56,28 @@ class EnvSecretStore:
         return f"{tenant_id}:{path}" if tenant_id else path
 
     async def get(self, path: str, *, version: int = 0, tenant_id: str = "") -> SecretValue | None:
-        """Read an unexpired in-memory value or the shared environment fallback.
+        """Read an unexpired in-memory value.
 
         Args:
-            path: Logical secret path used for lookup and environment mapping.
+            path: Logical secret path.
             version: Accepted for store compatibility; version selection is not
                 supported by this backend.
-            tenant_id: Namespace for in-memory values. Environment fallback
-                uses the same variable for every tenant selector.
+            tenant_id: Namespace for in-memory values.
 
         Returns:
-            The current value, or None if neither source has one. On expiry,
-            the in-memory entry is removed and that read returns None.
+            The current value, or None when absent. On expiry, the entry is
+            removed and that read returns None.
         """
         _ = version
         key = self._store_key(path, tenant_id)
-
-        # Check in-memory first
-        if key in self._store:
-            sv = self._store[key]
-            # Check expiration
-            if sv.expires_at and sv.expires_at < datetime.now(timezone.utc):
-                logger.warning("Secret '%s' expired", path)
-                del self._store[key]
-                return None
-            return sv
-
-        # Fallback to env var
-        env_name = self._env_key(path)
-        env_value = os.environ.get(env_name)
-        if env_value:
-            logger.debug("Secret '%s' resolved from env var %s", path, env_name)
-            return SecretValue(
-                path=path,
-                version=1,
-                tenant_id=tenant_id,
-                value=env_value,
-                encryption_backend="none",
-                created_by="env",
-            )
-
-        return None
+        sv = self._store.get(key)
+        if sv is None:
+            return None
+        if sv.expires_at and sv.expires_at < datetime.now(timezone.utc):
+            logger.warning("Secret '%s' expired", path)
+            del self._store[key]
+            return None
+        return sv
 
     async def put(
         self,

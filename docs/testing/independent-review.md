@@ -1,6 +1,6 @@
 ---
 title: "Independent Review"
-doc_type: contract
+doc_type: guide
 ---
 
 # Independent Review

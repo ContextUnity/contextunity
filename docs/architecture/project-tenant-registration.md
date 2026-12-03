@@ -9,7 +9,7 @@ Current behavior for **project_id**, **allowed_tenants**, federated tools,
 Redis persistence, and RegisterManifest. Live manifest models and Router
 handlers own the exact contract.
 
-Manifest contract: see [Project Manifest v1alpha8](manifest-v1alpha8-migration.md).
+Manifest contract: see [Project Manifest contract](manifest-v1alpha8-migration.md) (`contextunity/v1alpha10`; `v1alpha8` is still accepted).
 
 **Router layout & import rules:** [router-architecture.md](./router-architecture.md) · **Agent checklist:** [services/router/AGENTS.md](../../services/router/AGENTS.md)
 
@@ -23,7 +23,7 @@ Manifest contract: see [Project Manifest v1alpha8](manifest-v1alpha8-migration.m
 
 **Rule:** `project_id` ≠ tenant. Do not derive `project_id` from `token.allowed_tenants[0]`.
 
-## Manifest (v1alpha8)
+## Manifest (v1alpha10)
 
 ### Project section
 
@@ -77,7 +77,7 @@ without those tenants in its token.
 
 1. Validate bundle; require `project_id`
 2. Resolve strict non-empty `allowed_tenants`; stale bundles without it fail closed
-3. Auth: `require_token_covers_allowed_tenants` — token must include every bundle tenant (or admin empty scope)
+3. Auth: `require_token_covers_allowed_tenants` — token must include every bundle tenant unless it carries `admin:all`
 4. Auth: `authorize` with `registration_project_id=project_id` — no single `tenant_id` pick
 5. Hash idempotency: if bundle hash matches Redis → restore in-memory graph/tool state if needed and skip compile
 6. Full path: validate graphs/tools → register in-memory → `router:registrations:{id}` with embedded hash
@@ -111,7 +111,7 @@ When manifest declares graph/node `allowed_tenants` overrides:
 3. Shield secret scopes are granted per effective tenant (not `allowed_tenants[0]`)
 4. `SecureTool._prepare_execution` further attenuates to the intersection of the token and bound tenant sets when the tool has a binding.
 
-Admin tokens (empty `allowed_tenants`) adopt the manifest-narrowed scope; they cannot expand beyond graph/node overrides.
+Tokens with `admin:all` skip the token-intersection step and adopt the manifest-narrowed scope; they cannot expand beyond graph/node overrides.
 
 ## Dispatcher (internal graph)
 

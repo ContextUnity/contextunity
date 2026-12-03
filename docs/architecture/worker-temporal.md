@@ -7,17 +7,21 @@ doc_type: architecture
 
 ContextWorker owns durable background workflows, heavy compute jobs, isolated code execution, evaluation gates, and derived audit runs. Its gRPC service, execution engines, job implementations, and runtime registry live under `services/worker/src/contextunity/worker/`.
 
-## Inherited kernel, five actors, and PATH L / PATH T parity
+## Current runtime: registered jobs and PATH L / PATH T engines
 
-ContextWorker exposes one closed workflow registry and engine-neutral `run_*` business bodies shared across two execution adapters (`PATH L` local `HueyEngine` and `PATH T` production `TemporalEngine`) over durable `WorkflowRunRecord` state (`W-001`):
+ContextWorker registers its built-in jobs (`memory-synthesis` and `embedding-enrichment`) through `jobs/__init__.py`, plus any `WORKER_MODULES`, and resolves them through [`prepare_registered_workflow`](../../services/worker/src/contextunity/worker/jobs/workflow_dispatch.py). Two execution adapters run them: `PATH L` local `HueyEngine` (in-process execution, no durable queue) and `PATH T` production `TemporalEngine`. The `ExecuteCode` RPC exists but always fails with "ExecuteCode is not available in ContextWorker"; there is no sandbox. `jobs/orchestrator.py` defines `ExecuteToolWorkflow` and `ExecuteGraphWorkflow`, but no Worker module registers them: their inputs carry no `ContextToken`, so a Temporal start would bypass gRPC authorization.
 
-| Actor | Role | Target C0 flag (`worker.yml`) |
-|---|---|---|
-| **`WorkerRunner`** | Trusted platform workflows (`memory_synthesis`, `embedding_enrichment`, tenant lifecycle orchestration, and `ADR-0016` durable `RouterGraphDagWorkflow` orchestration calling bounded Router `GraphRun`s) | `worker.runner.enabled` |
-| **`WorkerStrongman`** | Resource-budgeted (CPU/RAM/GPU/timeout) heavy batch jobs with cooperative cancellation and `ADR-0015` encrypted external outputs (`W-101`) | `worker.strongman.enabled` |
-| **`WorkerSandman`** | Isolated ephemeral Linux sandbox execution (`ExecuteCode`) gated by Shield `Constitution` (`S-202`) and `SandboxExecutionIntent` (`S-101`) with zero host-process fallback (`W-102`) | `worker.sandman.enabled` (`sandman.provider: none` default) |
-| **`WorkerTestMan`** | Deterministic, calibrated-oracle, and hybrid evaluation suites producing immutable `TestRunRecord` and `EvaluationSummary` bundles (`W-201`) | `worker.testman.enabled` |
-| **`WorkerAuditor`** | Scoped compliance and `Memory Linter` check execution emitting only Shield-signed derived findings to `_audit` without policy or mutation authority (`W-201`/`B-201`) | `worker.auditor.enabled` |
+### Planned (W-001, 0.7; W-101, 0.10; W-102 and W-201, 0.11): five actors
+
+The actor model below is planned. None of these actor classes, `WorkflowRunRecord`, or the per-actor C0 flags exist in code today.
+
+| Actor | Planned role | Planned C0 flag (`worker.yml`) | Milestone |
+|---|---|---|---|
+| **`WorkerRunner`** | Trusted platform workflows over durable `WorkflowRunRecord` state, including `ADR-0016` durable `RouterGraphDagWorkflow` orchestration | `worker.runner.enabled` | [W-001](../milestones/W-001-worker-actors-registry-and-dual-runtime-parity.md) (0.7) |
+| **`WorkerStrongman`** | Resource-budgeted heavy batch jobs with cooperative cancellation and `ADR-0015` encrypted outputs | `worker.strongman.enabled` | [W-101](../milestones/W-101-worker-strongman-heavy-jobs.md) (0.10) |
+| **`WorkerSandman`** | Isolated ephemeral Linux sandbox execution (`ExecuteCode`) gated by Shield `Constitution` (`S-202`) with no host-process fallback | `worker.sandman.enabled` | [W-102](../milestones/W-102-worker-sandman-ephemeral-sandbox.md) (0.11) |
+| **`WorkerTestMan`** | Evaluation suites producing immutable `TestRunRecord` and `EvaluationSummary` bundles | `worker.testman.enabled` | [W-201](../milestones/W-201-worker-testman-and-auditor.md) (0.11) |
+| **`WorkerAuditor`** | Scoped compliance and `Memory Linter` checks emitting Shield-signed derived findings to `_audit` | `worker.auditor.enabled` | [W-201](../milestones/W-201-worker-testman-and-auditor.md) (0.11) |
 
 > [!IMPORTANT]
 > - INV-WORKER-SERVICE-ISOLATION: [`WorkerService`](../../services/worker/src/contextunity/worker/service.py) owns mechanical durability, retries, budgets, and engine-neutral workflow dispatch ([`prepare_registered_workflow`](../../services/worker/src/contextunity/worker/jobs/workflow_dispatch.py), [`HueyEngine`](../../services/worker/src/contextunity/worker/engines/huey_engine.py), [`TemporalEngine`](../../services/worker/src/contextunity/worker/engines/temporal_engine.py)) without importing peer service implementations (enforced by `ARCH-WORKER-ISOLATION`), selecting LLM prompts/tools, holding long-lived Shield keys (`ADR-0015`), or mutating Brain domain pointers directly.
@@ -65,7 +69,15 @@ dispatch in `jobs/workflow_dispatch.py` and the Worker registry. There are no
 `WorkerConfig` is parsed without mesh I/O; `resolve_runtime_endpoints` resolves
 Brain once at service startup. Key environment inputs are `WORKER_ENGINE`,
 `WORKER_TENANTS`, `WORKER_MODULES`, `TEMPORAL_HOST`, `TEMPORAL_NAMESPACE`, the
-`WORKER_MEMORY_SYNTHESIS_*` family, and the `WORKER_EMBEDDING_*` family.
+`TEMPORAL_TLS_*` family, the `WORKER_MEMORY_SYNTHESIS_*` family, and the
+`WORKER_EMBEDDING_*` family.
+
+[`connect_temporal_client`](../../services/worker/src/contextunity/worker/core/temporal_client.py)
+connects over TLS when `TEMPORAL_TLS_ENABLED=true`, using the optional CA bundle,
+mTLS client certificate and key, and server-name override (see
+[Environment](../environment.md)). Without TLS outside local mode it logs a
+warning: any host that reaches the Temporal frontend can start or signal
+workflows, so network reachability is the only boundary.
 
 Memory Synthesis is fail-closed:
 

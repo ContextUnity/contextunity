@@ -7,11 +7,11 @@ services:
   - worker
   - cli
   - core
-  - shield
+  - sdk
 release: "0.11"
 owners:
   - packages/core/protos/worker.proto
-  - packages/core/src/contextunity/core/sdk/clients/worker.py
+  - packages/sdk/src/contextunity/sdk/clients/worker.py
   - packages/cli/src/contextunity/cli/commands/worker.py
   - services/worker/src/contextunity/worker/candidates/
   - services/worker/src/contextunity/worker/cli.py
@@ -19,6 +19,8 @@ depends_on:
   - W-201
   - S-202
   - R-301
+  - P-004
+  - P-205
 invariants:
   - "INV-CANDIDATE-CONSTITUTION-BEFORE-EXECUTION: Autonomous candidates (RouterArchitect/Lab) execute in Sandman/TestMan only when accompanied by a valid, non-expired Shield Constitution verdict (S-202) matching the candidate digest."
   - "INV-WORKER-PUBLIC-SURFACE-TYPED: Worker gRPC, Core SDK, and CLI surfaces expose typed status, result, and evaluation projections with zero direct database shortcuts or unredacted output."
@@ -30,7 +32,7 @@ invariants:
 
 Close the `0.11` Worker execution & operator surface:
 
-1. **Autonomous candidate pipeline (`NeuroPath` Checkpoint 3)**: verify Shield Constitution verdict (`S-202`), run candidate inside `WorkerSandman` (`W-102`), evaluate via `WorkerTestMan` (`W-201`), and return immutable evidence bundles for Review Queues.
+1. **Autonomous candidate pipeline (`NeuroPath` checkpoint `testman_evaluated`, type owned by [P-004](P-004-neuropath-receipt-and-orchestration-vocabulary.md))**: verify Shield Constitution verdict (`S-202`), run candidate inside `WorkerSandman` (`W-102`), evaluate via `WorkerTestMan` (`W-201`), and return immutable evidence bundles for Review Queues. The pipeline ends with the evidence bundle; it does not wait for a human decision (`BKL-WORKER-002` stays deferred).
 2. **Public Worker SDK & CLI surface**: typed `contextunity worker status|runs|evaluations|cancel` commands and Core SDK wrappers with full `PATH L`/`PATH T` parity.
 
 ---
@@ -42,11 +44,12 @@ Close the `0.11` Worker execution & operator surface:
 ```yaml
 task_ref: lab-candidate-sandman-testman-pipeline
 target: "Wire end-to-end execution of Shield-classified autonomous candidates through WorkerSandman and WorkerTestMan producing review-ready evidence bundles"
-contract_revision: 1
+contract_revision: 2
 depends_on:
   - W-201
   - S-202
   - R-301
+  - P-004:neuropath-and-orchestration-contract-models
 tags: [default]
 scope:
   - services/worker/src/contextunity/worker/candidates/
@@ -69,13 +72,14 @@ subtasks:
 ```yaml
 task_ref: worker-grpc-sdk-cli-surface
 target: "Deliver typed Worker gRPC/SDK queries and contextunity worker CLI subcommands for runs, actor health, and TestMan evaluation summaries"
-contract_revision: 1
+contract_revision: 2
 depends_on:
   - lab-candidate-sandman-testman-pipeline
+  - P-205:sdk-package-extraction-and-wheel-proof
 tags: [default]
 scope:
   - packages/core/protos/worker.proto
-  - packages/core/src/contextunity/core/sdk/clients/worker.py
+  - packages/sdk/src/contextunity/sdk/clients/worker.py
   - packages/cli/src/contextunity/cli/commands/worker.py
   - services/worker/src/contextunity/worker/cli.py
   - packages/cli/tests/test_worker_cli.py

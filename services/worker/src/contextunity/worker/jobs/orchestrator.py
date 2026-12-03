@@ -1,17 +1,18 @@
-"""Temporal workflows for tool/graph orchestration."""
+"""Temporal workflow definitions for tool/graph orchestration.
+
+These workflows are not registered with any Worker module: their inputs carry
+no ContextToken, so starting them through Temporal would bypass gRPC
+authorization. Built-in registration lives in ``contextunity.worker.jobs``.
+"""
 
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING
 
 from contextunity.core.sdk.types import ToolPayload, ToolResult
 from contextunity.core.types import ContextUnitPayload, is_object_dict
 from temporalio import workflow
 from temporalio.common import RetryPolicy
-
-if TYPE_CHECKING:
-    from contextunity.worker.core.registry import WorkerRegistry
 
 _FEDERATED_TOOL_RETRY_POLICY = RetryPolicy(
     maximum_attempts=3,
@@ -82,20 +83,7 @@ class ExecuteGraphWorkflow:
         return _require_payload(raw, activity_name=_ACTIVITY_ROUTER_GRAPH)
 
 
-def register_all(registry: WorkerRegistry) -> None:
-    """Register orchestrator workflows/activities."""
-    from .orchestrator_activities import execute_federated_tool, execute_router_graph
-
-    registry.register(
-        name="orchestrator",
-        queue="platform-queue",
-        workflows=[ExecuteToolWorkflow, ExecuteGraphWorkflow],
-        activities=[execute_federated_tool, execute_router_graph],
-    )
-
-
 __all__ = [
     "ExecuteGraphWorkflow",
     "ExecuteToolWorkflow",
-    "register_all",
 ]

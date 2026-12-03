@@ -121,11 +121,11 @@ UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest packages/co
 UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest packages/cli/tests -q --tb=line --strict-markers
 
 # Brain, without a live DSN
-BRAIN_TEST_DSN= CU_DISABLE_AUTO_BRAIN_TEST_DSN=1 UV_CACHE_DIR=/tmp/contextunity-uv-cache \
+BRAIN_TEST_DSN= UV_CACHE_DIR=/tmp/contextunity-uv-cache \
   uv run --all-packages pytest services/brain/tests -m 'not integration_live' -q --tb=line --strict-markers
 
 # Forge lightweight only
-BRAIN_TEST_DSN= CU_DISABLE_AUTO_BRAIN_TEST_DSN=1 UV_CACHE_DIR=/tmp/contextunity-uv-cache \
+BRAIN_TEST_DSN= UV_CACHE_DIR=/tmp/contextunity-uv-cache \
   uv run --all-packages pytest services/forge/tests \
   -m 'not integration and not integration_live and not slow' \
   -q --tb=line --strict-markers

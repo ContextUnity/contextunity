@@ -21,7 +21,7 @@ _PATH = "service/credentials/access-token"
 
 @pytest.fixture
 async def shield(shield_transport: ShieldTransport) -> ShieldTransport:
-    record = shield_transport.create_project(
+    shield_transport.create_project(
         _PROJECT,
         hmac_secret=_HMAC,
         permissions=[
@@ -30,10 +30,7 @@ async def shield(shield_transport: ShieldTransport) -> ShieldTransport:
             Permissions.SHIELD_SECRETS_WRITE,
         ],
     )
-    await shield_transport.sync_project_policy(
-        {"project_id": _PROJECT, "action": "set_tenants", "allowed_tenants": [_TENANT]},
-        (("authorization", f"Bearer {record.admin_token}"),),
-    )
+    shield_transport.set_tenant_ceiling(_PROJECT, [_TENANT])
     return shield_transport
 
 

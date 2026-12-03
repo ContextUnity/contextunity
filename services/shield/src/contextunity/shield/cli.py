@@ -215,9 +215,15 @@ def project_policy(
     deny: Annotated[str | None, typer.Option(help="Permissions to remove")] = None,
     tenants: Annotated[
         str | None,
-        typer.Option("--tenants", help="Comma-separated cross-tenant session ceiling"),
+        typer.Option(
+            "--tenants",
+            help="Comma-separated cross-tenant session ceiling (widening requires local platform-operator mode)",
+        ),
     ] = None,
-    admin_token: Annotated[str | None, typer.Option(help="Use remote RPC authenticated with admin token")] = None,
+    admin_token: Annotated[
+        str | None,
+        typer.Option(help="Use remote RPC with the project admin token (may only narrow --set/--tenants)"),
+    ] = None,
     revoke_token: Annotated[
         str | None,
         typer.Option(
@@ -237,8 +243,14 @@ def project_policy(
 ):
     """Manage project's token policy.
 
-    If `--admin-token` is provided, connects via gRPC to the Shield daemon and manages policy remotely without requiring local `SHIELD_MASTER_KEY`.
-    Otherwise, runs directly against the local DB (auto-loads .env).
+    Without `--admin-token`, runs directly against the local DB (auto-loads .env)
+    as the platform operator: the only path that may widen a project's
+    permission or tenant ceiling.
+
+    With `--admin-token`, connects via gRPC to the Shield daemon using the
+    project-held admin token, without local `SHIELD_MASTER_KEY`. That token is
+    attenuation-only: `--set` and `--tenants` may preserve or narrow the stored
+    ceiling, and any added entry is refused.
 
     `--revoke-token`/`--revoke-all` require Redis (the revocation store) and are
     therefore only available remotely via `--admin-token`. On revocation, also

@@ -15,7 +15,7 @@ fields:
       minItems: 1
       items:
         type: string
-        enum: [core, cli, django, router, brain, shield, worker, forge, commerce, rag, spatial]
+        enum: [core, sdk, cli, django, router, brain, shield, worker, forge, commerce, rag, spatial]
     kind:
       type: string
       enum: [idea, deferred, research, question]

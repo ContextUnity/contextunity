@@ -1,6 +1,6 @@
 ---
 title: "Phase Readiness Contract"
-doc_type: contract
+doc_type: guide
 ---
 
 # Phase Readiness Contract

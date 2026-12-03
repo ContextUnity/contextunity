@@ -28,6 +28,7 @@ from contextunity.core.security import (
 from contextunity.core.signing import HmacBackend
 from contextunity.core.token_utils import (
     build_verifier_backend_from_token_string,
+    extract_and_verify_token_from_grpc_metadata,
     extract_and_verify_token_from_http_request,
     serialize_token,
     verify_token_string,
@@ -298,6 +299,46 @@ class TestHttpTokenVerification:
         verified = extract_and_verify_token_from_http_request(_HttpRequest())
         assert verified is not None
         assert verified.token_id == token.token_id
+
+    @pytest.mark.parametrize("entrypoint", ["verify_string", "http_header", "http_context_token", "grpc_metadata"])
+    @pytest.mark.parametrize(("exp_offset", "accepted"), [(3600.0, True), (-10.0, False)], ids=["fresh", "expired"])
+    def test_verification_helpers_reject_expired_tokens(
+        self, entrypoint: str, exp_offset: float, accepted: bool
+    ) -> None:
+        token = ContextToken(
+            token_id="exp-token",
+            permissions=(Permissions.BRAIN_READ,),
+            allowed_tenants=("tenant-a",),
+            exp_unix=time.time() + exp_offset,
+        )
+        token_str = serialize_token(token, backend=_hmac_backend())
+
+        class _HttpRequest:
+            META = {"HTTP_AUTHORIZATION": f"Bearer {token_str}"}
+            headers: dict[str, str] = {}
+
+        class _HttpRequestWithAttachedToken:
+            META: dict[str, str] = {}
+            headers: dict[str, str] = {}
+            context_token = token
+
+        class _GrpcContext:
+            def invocation_metadata(self) -> list[tuple[str, str]]:
+                return [("authorization", f"Bearer {token_str}")]
+
+        if entrypoint == "verify_string":
+            verified = verify_token_string(token_str, _hmac_backend())
+        elif entrypoint == "http_header":
+            verified = extract_and_verify_token_from_http_request(_HttpRequest())
+        elif entrypoint == "http_context_token":
+            verified = extract_and_verify_token_from_http_request(_HttpRequestWithAttachedToken())
+        else:
+            verified = extract_and_verify_token_from_grpc_metadata(_GrpcContext(), _hmac_backend())
+
+        assert (verified is not None) is accepted
+        if accepted:
+            assert verified is not None
+            assert verified.token_id == "exp-token"
 
 
 class TestServicePermissionInterceptor:

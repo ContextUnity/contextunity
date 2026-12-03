@@ -1,6 +1,6 @@
 ---
 title: "Test Failure Recovery"
-doc_type: contract
+doc_type: guide
 ---
 
 # Test Failure Recovery

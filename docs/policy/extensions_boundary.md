@@ -1,6 +1,6 @@
 ---
 title: "ContextUnity Extension Boundaries"
-doc_type: contract
+doc_type: guide
 ---
 
 # ContextUnity Extension Boundaries
@@ -11,9 +11,10 @@ domain extensions. Runtime behavior is defined by the current source and tests.
 ## Repository ownership
 
 Shared Python packages live under `packages/`; service implementations live
-under `services/`; domain extensions live under `extensions/`. The current tree
-includes Commerce and RAG extensions and a Spatial scaffold. Their presence
-does not make their domain models part of the shared Core contract.
+under `services/`. Domain extensions live in sibling repositories
+(`contextunity-ext-commerce`, `contextunity-ext-kb`) that depend on this
+repository's packages through a sibling `../contextunity` checkout. Their
+existence does not make their domain models part of the shared Core contract.
 
 ## Dependency boundary
 

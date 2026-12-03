@@ -19,7 +19,7 @@ from contextunity.cli.auth import (
     verify_stored_token,
 )
 from contextunity.cli.config import get_cli_config
-from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.operator_credentials import (
     KIND_SHIELD_SESSION,
     TARGET_REMOTE,
@@ -116,6 +116,8 @@ def auth_status(
         payload["allowed_tenants"] = list(verified.allowed_tenants)
     except ConfigurationError:
         payload["verify"] = "failed — configure Shield URL or project secret"
+    except SecurityError:
+        payload["verify"] = "failed — token expired or signature invalid"
 
     if as_json:
         console.print(json.dumps(payload, indent=2), soft_wrap=True)

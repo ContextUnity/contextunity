@@ -58,7 +58,7 @@ MAY DIFFER: process topology, storage engine, task engine, secret backend,
 | **Brain storage** | cells, blackboard, synapses, conversations, execution traces, and embedding jobs | SQLite + sqlite-vec where configured | Postgres + RLS + pgvector | Storage parity suites |
 | **Worker execution** | Shared `run_<job>` + request/result models | PATH L: Huey dispatch or CLI one-shot; **no Temporal process or durable schedules** | PATH T: Temporal schedules + activities | Dual-runtime tests (see §3) |
 | **Router** | Graphs, tools, conductor, memory injection | Same Router process; points at local Brain/Worker | Same contracts; remote endpoints | Inproc + integration |
-| **Shield** | Token, project-key, secret, firewall, and typed trace-artifact RPC contracts | Same RPCs; secret backend is `env` or `sqlite`; trace-artifact protection needs `SHIELD_MASTER_KEY` | Same RPCs; secret backend support remains `env` or `sqlite`; no silent plaintext fallback | Verify permission, tenant, project binding, and missing-key failures |
+| **Shield** | Token, project-key, secret, firewall, and typed trace-artifact RPC contracts | Same RPCs; secret backend is `sqlite` (default) or the in-memory `env` store in dev mode; trace-artifact protection needs `SHIELD_MASTER_KEY` | Same RPCs; secret backend is `sqlite` with `SHIELD_MASTER_KEY`; `env` is refused outside dev mode; no silent plaintext fallback | Verify permission, tenant, project binding, and missing-key failures |
 | **Trace-artifact archive** | Brain owns a typed protected-artifact lifecycle; Worker's `S3TraceArtifactArchive` archives and restores opaque envelopes through a C0-selected S3-compatible profile | Uses the configured profile and Brain lifecycle RPCs | Uses the configured profile and Brain lifecycle RPCs | Verify ciphertext-only archive, identity binding, CAS receipts, and authorized reads |
 | **Generic external-object placement** | ADR-0015 is design-only; it defines no general object reference, upload/download API, or placement caller | No generic object-offload implementation | No generic object-offload implementation | Do not infer generic storage parity from the separate trace-artifact archive |
 | **Vectors / embeddings** | Cell embedding columns + job status enum | Configured Brain embedder; optional sqlite-vec | Configured Brain embedder (default image bundles pinned ONNX); PG `vector` | Status + `vector_present`, not metadata alone |
@@ -140,7 +140,7 @@ CLI one-shots (e.g. `contextworker memory-synthesis`) call **shared runtime** di
 |---------|--------|-------|------|
 | RPC surface | Current secret, project-key, session, policy, scan/statistics, and typed trace-artifact RPCs; see [Shield service](shield-service.md) | Same current RPC surface | Same current RPC surface |
 | Authority | Shield checks token scope, tenant, project, and node bindings on protected operations; trace-artifact encryption fails closed when its key is unavailable | Same checks; dev mode may omit the master key, in which case trace-artifact operations return a precondition error | Same checks; configured keys are required for trace-artifact protection |
-| Secrets store | Factory supports `env` and `sqlite`; other configured backends fail as unimplemented | `env` / `sqlite` | `env` / `sqlite`; no Postgres or Vault implementation |
+| Secrets store | Factory supports `sqlite` (default) and the dev-mode-only in-memory `env` store; other configured backends fail as unimplemented | `sqlite`, or `env` in dev mode | `sqlite`; `env` is refused outside dev mode; no Postgres or Vault implementation |
 
 ### 4.5 Forge
 
@@ -155,7 +155,8 @@ Forge must show **backend engine honestly** (`huey` vs `temporal`), not imply Te
 
 `contextunity local up` (see [cli-architecture.md](cli-architecture.md)):
 
-- Local Brain (SQLite), local Worker (Huey-oriented), Router, lightweight Shield
+- Starts in-process Brain (SQLite), Worker (Huey), and Router, plus Forge when `contextunity-forge` is installed
+- Does **not** start Shield: Shield stays an external service (`shield.enabled` + `shield.url` in `contextunity.yml`), which `local up` only probes; with Shield disabled, local auth uses the HMAC `CU_PLATFORM_SECRET` posture
 - **Does not** require Temporal for core DX
 - Missing GPU/Borg/object features: **explicit skip/label**, not fake success
 
@@ -168,10 +169,10 @@ Forge must show **backend engine honestly** (`huey` vs `temporal`), not imply Te
 | `WORKER_ENGINE` | `huey` | `temporal` (gRPC + in-process pollers in one Worker) |
 | `TEMPORAL_HOST` | unset / unused on PATH L | `temporal:7233` or cluster |
 | Brain DSN / mode | SQLite path | Postgres DSN + schema |
-| `SHIELD_SECRET_BACKEND` | `env` / `sqlite` | `env` / `sqlite`; `postgres` and `vault` fail as unimplemented |
+| `SHIELD_SECRET_BACKEND` | `sqlite` (default), or `env` in dev mode | `sqlite`; `env` is refused outside dev mode; `postgres` and `vault` fail as unimplemented |
 | Embedder | local / mock in tests | production model endpoint |
-| Generic external-object adapter | No current generic placement caller | No implementation | No implementation |
-| Trace-artifact archive | Separate Brain/Worker lifecycle, disabled unless its C0 profile is configured | Opaque protected envelopes use the configured S3-compatible profile | Same typed lifecycle and profile-owned destination | [Debug and Observability Baseline](debug_observability_baseline.md) |
+| Generic external-object adapter | Not implemented | Not implemented |
+| Trace-artifact archive | Disabled unless its C0 offload profile is configured | Opaque protected envelopes use the configured S3-compatible profile ([Debug and Observability Baseline](debug_observability_baseline.md)) |
 | Feature flags | often off by default | staged enable |
 
 **Rule:** request payloads must **not** override engine, DLQ path, Brain endpoint, or catalog roots (fail closed / config-owned).
@@ -202,7 +203,7 @@ Forge must show **backend engine honestly** (`huey` vs `temporal`), not imply Te
 
 Brain implements SQLite and PostgreSQL storage paths for contracts that define both adapters, including cells, conversations, Execution Trace, and CellEdge operations. Worker supports local Huey execution and Temporal-backed execution for registered workflows. Active service configuration determines which backend is available.
 
-Shield currently implements `env` and `sqlite` secret backends. PostgreSQL and Vault secret storage are not implemented. Generic external-object placement remains design-only under [ADR-0015](../adr/0015-encrypted-external-object-offload.md); the Brain/Worker trace-artifact lifecycle is a separate implemented contract.
+Shield implements the persistent `sqlite` secret backend (the default) and the in-memory `env` backend, which it admits only in dev mode and which never reads the process environment. PostgreSQL and Vault secret storage are not implemented. Generic external-object placement remains design-only under [ADR-0015](../adr/0015-encrypted-external-object-offload.md); the Brain/Worker trace-artifact lifecycle is a separate implemented contract.
 
 ---
 

@@ -75,7 +75,7 @@ def mint_local_operator_token(
         agent_id=agent_id,
     )
     bearer = serialize_token(token, backend=backend)
-    verified = verify_token_string(bearer, backend)
+    verified = verify_token_string(bearer, backend, allow_expired=True)  # self-check of a fresh mint
     if verified is None:
         raise SecurityError("Local operator mint produced an unverifiable token", code="INVALID_TOKEN")
     exp = verified.exp_unix if verified.exp_unix is not None else 0.0

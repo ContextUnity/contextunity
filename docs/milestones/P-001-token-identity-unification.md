@@ -7,6 +7,7 @@ services:
   - core
   - shield
   - router
+  - brain
 release: "0.6"
 owners:
 - packages/core/src/contextunity/core/tokens.py
@@ -14,7 +15,6 @@ owners:
 - packages/core/src/contextunity/core/engram_service_binding.py
 - packages/core/src/contextunity/core/security/backend_resolver.py
 - packages/core/src/contextunity/core/authz/
-- services/shield/src/contextunity/shield/delegation.py
 - services/shield/src/contextunity/shield/service/handlers/pki_session.py
 - services/shield/src/contextunity/shield/service/handlers/pki_policy.py
 - services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_identity.py
@@ -44,7 +44,7 @@ The current issuers use several incompatible conventions:
 | Issuer or consumer | Current identity convention | Source |
 | --- | --- | --- |
 | Core root token | `secrets.token_urlsafe(32)` | [tokens.py](../../packages/core/src/contextunity/core/tokens.py), `TokenBuilder.mint_root` |
-| Shield delegation root | Caller-provided ID or `secrets.token_urlsafe(16)` | [delegation.py](../../services/shield/src/contextunity/shield/delegation.py) |
+| Shield delegation root | Caller-provided ID or `secrets.token_urlsafe(16)`; no request-path caller, deleted by [S-003](S-003-shield-service-hardening.md) | `services/shield/src/contextunity/shield/delegation.py` |
 | Shield session | `session:<project_id>:<integer timestamp>` | [pki_session.py](../../services/shield/src/contextunity/shield/service/handlers/pki_session.py) |
 | Core service token | Caller-provided stable name, also used by the service-token cache | [tokens.py](../../packages/core/src/contextunity/core/tokens.py), `mint_service_token` |
 | Engram service binding | Requires a UUID token ID | [engram_service_binding.py](../../packages/core/src/contextunity/core/engram_service_binding.py), `EngramServiceBinding.validate_token_claims` |
@@ -131,6 +131,15 @@ scope:
 - packages/core/src/contextunity/core/engram_service_binding.py
 - packages/core/tests/test_tokens.py
 - docs/architecture/security-model.md
+tags: [default]
+status: planned
+invariants:
+- INV-TOKEN-UUID
+- INV-TOKEN-AUTHORITY
+- INV-TOKEN-CRYPTOGRAPHY
+acceptance_criteria:
+- "GIVEN root, session, and service issuance WHEN a token is minted THEN its token_id is a canonical lowercase UUIDv4 and the token kind is a verified signed claim."
+- "GIVEN a URL-safe, named, or structured legacy token_id WHEN verified under the frozen old-token policy THEN it is accepted only inside the bounded compatibility window and is never rewritten into a synthetic principal."
 ```
 
 Inventory root, delegated, session, and service issuance and public consumers.
@@ -144,16 +153,24 @@ malformed input rejection, and the chosen compatibility boundary.
 
 ```yaml
 task_ref: shield-uuid-session-authority
-target: Issue UUID delegation and session token identities while preserving session renewal, rotation, and revocation authority through signed claims
+target: Issue UUID session token identities while preserving session renewal, rotation, and revocation authority through signed claims
 depends_on:
 - canonical-token-identity-contract
 scope:
-- services/shield/src/contextunity/shield/delegation.py
 - services/shield/src/contextunity/shield/service/handlers/pki_session.py
 - services/shield/src/contextunity/shield/service/handlers/pki_policy.py
 - packages/core/src/contextunity/core/security/backend_resolver.py
 - packages/core/tests/security/
 - services/shield/tests/test_pki_session.py
+tags: [default]
+status: planned
+invariants:
+- INV-TOKEN-UUID
+- INV-TOKEN-AUTHORITY
+- INV-TOKEN-ATTENUATION
+acceptance_criteria:
+- "GIVEN two session issuances for one project at the same clock second WHEN issued THEN they receive distinct UUIDs and both pass renewal, rotation, and revocation checks through signed claims."
+- "GIVEN a revoked parent, per-token revocation, project-epoch revocation, expiry, project mismatch, or tampered signed kind WHEN verified THEN verification fails closed regardless of token_id format."
 ```
 
 Migrate all default and caller-supplied issuance paths under the shared contract.
@@ -184,6 +201,14 @@ scope:
 - services/brain/src/contextunity/brain/service/handlers/engrams.py
 - services/brain/tests/test_engram_service_binding.py
 - tests/integration_inproc/test_runtime_evidence_trace_roundtrip.py
+tags: [default]
+status: planned
+invariants:
+- INV-TOKEN-UUID
+- INV-TOKEN-AUTHORITY
+acceptance_criteria:
+- "GIVEN a cached service token WHEN reused THEN the stable service identity hits the cache, and a replacement issuance receives a new UUID."
+- "GIVEN a verified userless service token WHEN Router builds runtime evidence THEN the verified token_id is the principal and protected capture without user_id is denied before execution in both capture modes."
 ```
 
 Trace service-token callers before editing and narrow the task Contract to exact
@@ -197,7 +222,7 @@ old-token policy, without fabricating a user or weakening protected capture.
 
 ```yaml
 task_ref: principal-token-identity-alignment
-target: Align runtime principal validation and propagation with the unified UUID token contract and its bounded old-token policy
+target: Prove runtime principal propagation against the unified UUID token contract and its bounded old-token policy without changing the principal validation grammar
 depends_on:
 - canonical-token-identity-contract
 - shield-uuid-session-authority
@@ -209,6 +234,13 @@ scope:
 - services/router/tests/unit/test_runtime_evidence_identity.py
 - tests/integration_inproc/test_runtime_evidence_trace_roundtrip.py
 - docs/architecture/debug_observability_baseline.md
+tags: [default]
+status: planned
+invariants:
+- INV-TOKEN-UUID
+acceptance_criteria:
+- "GIVEN UUID issuance and the old-token policy WHEN a verified token without user_id reaches validate_canonical_identifier THEN DEF-002 no longer reproduces and the validator grammar is unchanged."
+- "GIVEN a malformed principal id WHEN validated THEN it is rejected; user principal ids keep their own contract."
 ```
 
 Resolve `DEF-002` (where a verified token without `user_id` whose `token_id` begins with `_` or `-` is rejected by `validate_canonical_identifier`)
@@ -216,8 +248,9 @@ after UUID issuance and its old-token policy are defined. User principal IDs
 retain their own contract; migrating token IDs does not make user IDs UUID-only.
 Preserve verified principal values verbatim and extend existing identity and RPC
 tests for supported IDs, malformed IDs, ordinary service traces, and both
-protected-capture denials without a user. The temporary compatibility repair was
-cancelled; no production principal validation change is part of this admission.
+protected-capture denials without a user. This task changes no production
+principal validation grammar: UUID issuance plus the old-token policy close
+DEF-002, and the extended tests prove it.
 
 ## Acceptance and delivery evidence
 

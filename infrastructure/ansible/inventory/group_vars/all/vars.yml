@@ -1,5 +1,5 @@
 # ContextUnity Ansible -- shared variables for all hosts
-# Each service deploys to /opt/context<service> (isolated, no shared monorepo)
+# Each service deploys to /opt/contextunity/<service> (cu_install_prefix)
 
 # -- Python / uv --
 ansible_python_interpreter: /usr/bin/python3
@@ -35,6 +35,12 @@ redis_maxmemory_policy: "allkeys-lru"
 # -- Temporal --
 temporal_version: "1.27.2"
 temporal_ui_version: "2.34.0"
+# Temporal CLI release that runs `server start-dev` (bundles server 1.27.x).
+# The archive is verified against the release checksums.txt.
+temporal_cli_version: "1.3.0"
+# Internal interface only; never 0.0.0.0. Clients reach it through ufw rules
+# scoped to cu_app hosts (roles/common).
+temporal_bind_ip: "{{ ansible_host }}"
 
 # -- Logging --
 log_level: INFO

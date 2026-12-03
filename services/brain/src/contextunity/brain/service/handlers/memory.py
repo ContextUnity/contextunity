@@ -108,9 +108,10 @@ class MemoryHandlersMixin(BrainHandlerBase):
         )
         params = QueryConversationHistoryPayload.model_validate(unit.payload or {})
         validate_tenant_access(token, params.tenant_id, context)
-        if not (
-            isinstance(token, ContextToken) and token.has_permission(Permissions.ADMIN_READ)
-        ) and params.projection in {"recent", "session"}:
+        # Every projection is user-scoped for non-admin callers. ``older_than`` and
+        # ``trace_related`` carry no user selector, so user-bound tokens are denied
+        # them instead of reading other users' tenant records.
+        if not (isinstance(token, ContextToken) and token.has_permission(Permissions.ADMIN_READ)):
             validate_user_access(
                 token,
                 params.user_id,

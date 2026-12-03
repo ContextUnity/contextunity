@@ -1,6 +1,6 @@
 ---
 # TLS certificate deployment for a service (called from deploy_one.yml)
-# Certs stored at /opt/context<svc>/certs/
+# Certs stored at /opt/contextunity/<svc>/certs/
 
 - name: "{{ svc }} - Create TLS directory"
   file:

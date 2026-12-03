@@ -1,0 +1,26 @@
+---
+# Restrict one internal TCP port to explicit inventory client hosts.
+# Inputs: fw_label, fw_port, fw_source_hosts (inventory host names).
+- name: "Verify {{ fw_label }} firewall client inventory"
+  assert:
+    that:
+      - fw_source_hosts | length > 0
+      - hostvars[item].ansible_host is defined
+      - hostvars[item].ansible_host is match('^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$')
+    fail_msg: "{{ fw_label }} clients require explicit IP addresses in the inventory."
+  loop: "{{ fw_source_hosts }}"
+
+- name: "Allow {{ fw_label }} from each internal client host"
+  community.general.ufw:
+    rule: allow
+    proto: tcp
+    port: "{{ fw_port }}"
+    from_ip: "{{ hostvars[item].ansible_host }}"
+  loop: "{{ fw_source_hosts }}"
+
+- name: "Remove unrestricted {{ fw_label }} firewall rule"
+  community.general.ufw:
+    rule: allow
+    proto: tcp
+    port: "{{ fw_port }}"
+    delete: true

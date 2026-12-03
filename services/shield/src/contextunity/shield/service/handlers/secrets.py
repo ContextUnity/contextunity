@@ -50,7 +50,7 @@ def _prompt_project_id(path: str) -> str | None:
 
 def _is_api_key_path(path: str) -> bool:
     parts = [segment for segment in path.split("/") if segment]
-    return len(parts) >= 3 and parts[1] == "api_keys"
+    return len(parts) >= 3 and parts[1].lower() == "api_keys"
 
 
 def validate_secret_path(path: str) -> None:

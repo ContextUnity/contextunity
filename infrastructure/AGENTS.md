@@ -2,14 +2,10 @@
 
 - Run Ansible commands through `infrastructure/scripts/deploy.sh` or from
   `infrastructure/ansible/` as the selected runbook specifies.
-- For a Stage CellEdge cutover, follow
-  [deployment.md](deployment.md#offline-celledge-cutover). Run the one-shot
-  migration from `cu-brain` against PostgreSQL; do not run application code on
-  `cu-data`.
-- Take and verify the PostgreSQL rollback backup before stopping
-  `contextunity-brain`. A normal deploy or restart never performs this migration.
-- Keep DSNs out of commands, logs, and documentation. Keep the migration backup
-  and rejection report outside runtime tables.
+- Apply the Brain PostgreSQL schema as described in
+  [deployment.md](deployment.md#brain-schema); do not run application code on
+  `cu-data`. A normal deploy or restart never migrates data.
+- Keep DSNs out of commands, logs, and documentation.
 - The canonical document clean-start is a different one-shot procedure. It
   rejects legacy documentation Cells and source inventory before canonical
   schema initialization; it does not create, verify, retain, restore, or

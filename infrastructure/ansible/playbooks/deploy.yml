@@ -1,7 +1,7 @@
 ---
 # deploy.yml -- Sync code, reinstall locked dependencies, restart services
 # Does NOT install OS packages or configure data services.
-# Each service deploys into /opt/context<svc>/ (isolated).
+# Each service deploys into /opt/contextunity/<svc>/ (isolated).
 #
 # Usage:
 #   ansible-playbook playbooks/deploy.yml                     # Update all hosts

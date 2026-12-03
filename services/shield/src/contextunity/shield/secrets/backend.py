@@ -12,9 +12,8 @@ class SecretBackend(Protocol):
     """Pluggable secret storage backend.
 
     Implementations:
-    - EnvSecretStore  (dev — reads from env vars + in-memory cache)
-    - PgSecretStore   (production — PostgreSQL + app-level encryption)
-    - VaultSecretStore (enterprise — HashiCorp Vault KV v2)
+    - EnvSecretStore    (dev mode only — process-local in-memory map)
+    - SqliteSecretStore (persistent — Fernet-encrypted under SHIELD_MASTER_KEY)
     """
 
     async def get(self, path: str, *, version: int = 0, tenant_id: str = "") -> SecretValue | None:

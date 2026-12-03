@@ -142,7 +142,7 @@ Declare corresponding capability flags in `ModelCapability` (e.g., `RERANKING = 
 
 ### Step 2: Define Typed SDK Data Transfer Objects
 
-Define immutable request and response contracts in `packages/core/src/contextunity/core/sdk/types/`:
+Define immutable request and response contracts in `packages/core/src/contextunity/core/types.py` (canonical shared types) and re-export SDK-facing names from the module `packages/core/src/contextunity/core/sdk/types.py` (see [type-boundaries.md](../architecture/type-boundaries.md) §7):
 - Request DTO: Input data, context, parameters, and bounded options.
 - Response DTO: Typed decision/result, confidence score, usage metrics, and provenance.
 - Validation helper: Runtime boundary assertion (e.g. `validate_rerank_result`).
@@ -211,7 +211,7 @@ Model candidates execute under one of three strategies. Budget preflight and ded
 ### Where Do Budgets and Prices Originate?
 
 1. **Deployment Ceiling (C0)**: Operator-level limits in `RouterConfig` (`CU_ROUTER_VERDICT_MAX_COST_MICROS`).
-2. **Tenant Policy (C1)**: Tenant manifests (`contextunity.manifest.yaml`) declare project and pool ceilings via `budget: {max_cost_micros: <integer>, currency: USD}` on the conductor and model pools. Tool and caller `max_cost_micros` limits narrow the invocation ceiling.
+2. **Tenant Policy (C1)**: Tenant manifests (`contextunity.project.yaml`) declare project and pool ceilings via `budget: {max_cost_micros: <integer>, currency: USD}` on the conductor and model pools. Tool and caller `max_cost_micros` limits narrow the invocation ceiling.
 3. **Fail-Closed Narrowing**: C1 can only narrow C0 (`min(c1, c0)`), never widen it.
 4. **Cached Tokens**: Bounded counters are tracked via versioned provider schemas (`ProviderUsageDetails`, e.g. `anthropic.cache_read_input_tokens`, `openai.cached_input_tokens`). Pricing preflight and settlement distinguish between uncached input, cached reads (discounted at provider rates), and cache writes.
 

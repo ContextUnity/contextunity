@@ -1,6 +1,6 @@
 ---
 title: "Type Checking"
-doc_type: contract
+doc_type: guide
 ---
 
 # Type Checking

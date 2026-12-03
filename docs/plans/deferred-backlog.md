@@ -22,4 +22,12 @@ Central registry for out-of-scope defects, technical debt, and architectural fin
 
 ## Active Findings
 
-_No active deferred findings (`DEF-001` is tracked in [P-101](../milestones/P-101-cli-diagnostics-manifest-and-stream-hygiene.md) and `DEF-002` is tracked in [P-001](../milestones/P-001-token-identity-unification.md); `DEF-003`–`DEF-005` were resolved and removed)._
+`DEF-001` is tracked in [P-101](../milestones/P-101-cli-diagnostics-manifest-and-stream-hygiene.md) and `DEF-002` in [P-001](../milestones/P-001-token-identity-unification.md). The platform findings of the 2026-12-03 audit are admitted into milestones; the entries below have no platform owner.
+
+### DEF-006: host projects pin stale or missing platform packages
+
+- **Domain**: sibling host projects under `projects/` (not part of this repository).
+- **Location**: the library project pins `core>=0.8.1` and imports `contextunity.base.*` (renamed to the KB extension); the ethicalstylist project pins `>=0.7.0`; the nszu project references nonexistent paths and its manifest fails validation on `router.config.policy`.
+- **Failure condition**: those projects do not install or validate against the current lockstep platform release.
+- **Discovering source**: audit 2026-12-03 (`X4`).
+- **Owner action**: each project repository fixes its pins and manifest; the platform side is covered by the extension compatibility contract `BKL-CORE-012`.

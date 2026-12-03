@@ -1,7 +1,8 @@
 """Fail-closed guards for SHIELD_MASTER_KEY.
 
 Pins three contracts:
-1. ShieldService refuses to start without a master key outside dev mode.
+1. ShieldService refuses to start without a master key, or with the in-memory
+   env secret backend, outside dev mode.
 2. ShieldDB refuses plaintext private-key storage outside dev mode.
 3. ShieldConfig validates the key format at load time.
 """
@@ -36,6 +37,20 @@ def test_service_requires_master_key_outside_dev_mode(db_path: str) -> None:
         shield_db_path=db_path,
     )
     with pytest.raises(ConfigurationError, match="SHIELD_MASTER_KEY is required"):
+        ShieldService(config)
+
+
+def test_service_refuses_env_secret_backend_outside_dev_mode(db_path: str, master_key: str) -> None:
+    from contextunity.shield.config import SecretBackendType
+    from contextunity.shield.service.shield_service import ShieldService
+
+    config = ShieldConfig(
+        dev_mode=False,
+        shield_master_key=master_key,
+        shield_db_path=db_path,
+        shield_secret_backend=SecretBackendType.ENV,
+    )
+    with pytest.raises(ConfigurationError, match="SHIELD_SECRET_BACKEND=env"):
         ShieldService(config)
 
 

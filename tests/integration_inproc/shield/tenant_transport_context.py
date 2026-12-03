@@ -35,6 +35,19 @@ class ShieldTransport:
             dev_mode=False,
         ).create_project(project_id, hmac_secret=hmac_secret, permissions=permissions)
 
+    def set_tenant_ceiling(self, project_id: str, tenants: list[str]) -> ProjectPolicy:
+        """Seed a tenant ceiling through the platform-operator database path.
+
+        Project admin tokens may only narrow tenants over ``SyncProjectPolicy``;
+        widening is the platform operator's direct-database authority, which
+        the local ``contextshield project-policy`` CLI also uses.
+        """
+        return ShieldDB(
+            str(self.db_path),
+            master_key=self.master_key,
+            dev_mode=False,
+        ).update_policy(project_id, only_tenants=tenants)
+
     async def issue_session_token(
         self,
         payload: Mapping[str, object],

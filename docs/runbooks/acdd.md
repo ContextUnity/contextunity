@@ -6,18 +6,27 @@ doc_type: guide
 # ACDD local execution
 
 Run these commands from the ContextUnity checkout or worktree that owns `.acdd/state.sqlite`.
-ACDD 0.7.0 (`.acdd/profile.yaml` inheriting `code`) defines task gates (`build`, `review`, `deliver`, plus `rearchitect` on drift)
+ACDD workflows live in `.acdd/workflows/*.yaml` (`acdd.yaml` sets `workflows_dirs: [.acdd/workflows]`):
+
+| Workflow | File | Use |
+| --- | --- | --- |
+| `default` | `.acdd/workflows/default.yaml` (inherits the built-in `code` workflow) | Platform milestones in `docs/milestones/` and plans in `docs/plans/` |
+| `hotfix` | `.acdd/workflows/hotfix.yaml` (inherits `default`; drops `blueprint_synthesis` and `integration_review`) | Small localized fixes |
+| `docs_update` | `.acdd/workflows/docs_update.yaml` (inherits the built-in `documentation` workflow) | Documentation, ADR, README, and LLM-context updates |
+
+The `default` workflow defines task gates (`build`, `review`, `deliver`, plus `rearchitect` on drift)
 and run stages (`blueprint_synthesis.synthesize`, `blueprint_synthesis.review`, `tasks`, `run_tests`, `polish`, `integration_review`, `handoff`).
+Check the installed engine version with `acdd --version`.
 Plan taxonomy and proof rules are in [docs/AGENTS.md](../AGENTS.md).
 
 ## Validation and inspection
 
-Validate configuration, profiles, and milestone specs fail-closed:
+Validate `acdd.yaml`, the workflows, and milestone specs fail-closed (pass a
+workspace-relative file to validate only that file):
 
 ```sh
 acdd validate
-acdd validate .acdd/profiles/commerce.yaml
-acdd validate .acdd/profiles/hotfix.yaml
+acdd validate .acdd/workflows/hotfix.yaml
 acdd status
 ```
 
@@ -30,11 +39,14 @@ acdd context [<node-cursor>] [--run <run-name>] [--worker <worker-id>]
 
 ## Run lifecycle and stages
 
-Start an isolated milestone run (Commerce `EC-*` specs automatically inherit `.acdd/profiles/commerce.yaml` via `acdd.yaml`), or start a fast localized hotfix:
+Start an isolated milestone run (milestone specs use the `default` workflow
+configured in `acdd.yaml`), or start a fast localized hotfix or docs update with
+an explicit `--workflow`:
 
 ```sh
-acdd start <spec-path>
-acdd start --goal "<summary>" --profile hotfix --scope <path>
+acdd start <spec-path> --worktree
+acdd start --goal "<summary>" --workflow hotfix --scope <path>
+acdd start --goal "<summary>" --workflow docs_update --scope docs/
 ```
 
 > [!NOTE]
@@ -109,7 +121,7 @@ After all non-cancelled tasks are delivered and integrated into the run worktree
    acdd submit integration_review --action pass --worker <reviewer-id> --evidence '<review-evidence-json>'
    ```
 
-3. **`handoff`** (role: `coordinator`): Reconcile docs, run `./scripts/collect-llm-context.sh`, write `docs/memories/<spec.name>.md`, archive completed spec into its collection `archive/` directory (`docs/milestones/archive/` or `extensions/commerce/docs/milestones/archive/`), and prune operational run state into `run_tombstones`:
+3. **`handoff`** (role: `coordinator`): Reconcile docs, run `./scripts/collect-llm-context.sh`, write `docs/memories/<spec.name>.md`, archive completed spec into its collection `archive/` directory (`docs/milestones/archive/`), and prune operational run state into `run_tombstones`:
    ```sh
    acdd claim handoff --worker <coordinator-id> --worktree <run-worktree>
    acdd submit handoff --action pass --worker <coordinator-id>

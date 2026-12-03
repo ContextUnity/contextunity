@@ -9,13 +9,13 @@ User=temporal
 Group=temporal
 EnvironmentFile=/etc/temporal/temporal.env
 
-# start-dev with PostgreSQL backend
-# The --db-filename="" disables SQLite and --namespace creates "default"
-# For full production setup, replace with temporal-server binary + YAML config
+# start-dev: in-memory state (--db-filename ""), no TLS or client auth.
+# --namespace creates "default". A persistent, TLS-enabled deployment needs
+# the temporal-server binary with a YAML config.
 ExecStart=/usr/local/bin/temporal server start-dev \
     --namespace default \
     --db-filename "" \
-    --ip 0.0.0.0 \
+    --ip {{ temporal_bind_ip }} \
     --port 7233 \
     --ui-port 8080 \
     --log-format json \

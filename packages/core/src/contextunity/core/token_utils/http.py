@@ -197,12 +197,15 @@ def extract_and_verify_token_from_http_request(
     service_name: str = "service",
     config: SharedConfig | None = None,
 ) -> ContextToken | None:
-    """Extract and securely verify ContextToken from HTTP request."""
+    """Extract and verify a ContextToken from an HTTP request; return None if invalid or expired.
+
+    Revocation is not checked; async callers use ``security.backend_resolver.is_token_revoked``.
+    """
     try:
         token_str = extract_token_string_from_http_request(request)
         if not token_str:
             context_token = getattr(request, "context_token", None)
-            if isinstance(context_token, ContextToken):
+            if isinstance(context_token, ContextToken) and not context_token.is_expired():
                 return context_token
             return None
 

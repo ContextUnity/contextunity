@@ -22,10 +22,13 @@
     - /opt/temporal/config
     - /var/log/temporal
 
-# -- Install Temporal CLI (for admin commands) --
+# -- Install Temporal CLI (pinned release, checksum-verified) --
 - name: Download Temporal CLI
+  vars:
+    temporal_cli_release: "https://github.com/temporalio/cli/releases/download/v{{ temporal_cli_version }}"
   get_url:
-    url: "https://temporal.download/cli/archive/latest?platform=linux&arch=amd64"
+    url: "{{ temporal_cli_release }}/temporal_cli_{{ temporal_cli_version }}_linux_amd64.tar.gz"
+    checksum: "{{ temporal_cli_sha256 | default('sha256:' + temporal_cli_release + '/checksums.txt') }}"
     dest: /tmp/temporal-cli.tar.gz
     mode: "0644"
   register: temporal_cli_download
@@ -142,13 +145,16 @@
 
 - name: Wait for Temporal gRPC port
   wait_for:
+    host: "{{ temporal_bind_ip }}"
     port: 7233
     delay: 5
     timeout: 60
 
 # -- Create default namespace --
 - name: Check if default namespace exists
-  command: /usr/local/bin/temporal operator namespace describe default
+  command: >
+    /usr/local/bin/temporal operator namespace describe default
+    --address {{ temporal_bind_ip }}:7233
   register: ns_check
   failed_when: false
   changed_when: false
@@ -157,5 +163,5 @@
   command: >
     /usr/local/bin/temporal operator namespace create default
     --retention 72h
-    --address 127.0.0.1:7233
+    --address {{ temporal_bind_ip }}:7233
   when: ns_check.rc != 0

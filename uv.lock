@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.13.*"
 resolution-markers = [
     "sys_platform == 'win32'",
@@ -486,7 +486,7 @@ wheels = [
 
 [[package]]
 name = "contextunity"
-version = "0.6.0"
+version = "0.6.1"
 source = { virtual = "." }
 
 [package.dev-dependencies]
@@ -551,7 +551,7 @@ dev = [
 
 [[package]]
 name = "contextunity-brain"
-version = "0.6.0"
+version = "0.6.1"
 source = { editable = "services/brain" }
 dependencies = [
     { name = "click" },
@@ -758,7 +758,7 @@ migrations = [{ name = "alembic", specifier = ">=1.13.0" }]
 
 [[package]]
 name = "contextunity-cli"
-version = "0.6.0"
+version = "0.6.1"
 source = { editable = "packages/cli" }
 dependencies = [
     { name = "contextunity-brain", extra = ["embeddings-onnx", "sqlite-vectors"] },
@@ -788,7 +788,7 @@ requires-dist = [
 
 [[package]]
 name = "contextunity-core"
-version = "0.6.0"
+version = "0.6.1"
 source = { editable = "packages/core" }
 dependencies = [
     { name = "cryptography" },
@@ -858,7 +858,7 @@ dev = [
 
 [[package]]
 name = "contextunity-django"
-version = "0.6.0"
+version = "0.6.1"
 source = { editable = "packages/django" }
 dependencies = [
     { name = "contextunity-core" },
@@ -885,7 +885,7 @@ dev = [
 
 [[package]]
 name = "contextunity-forge"
-version = "0.6.0"
+version = "0.6.1"
 source = { editable = "services/forge" }
 dependencies = [
     { name = "contextunity-core" },
@@ -928,7 +928,7 @@ dev = [
 
 [[package]]
 name = "contextunity-router"
-version = "0.6.0"
+version = "0.6.1"
 source = { editable = "services/router" }
 dependencies = [
     { name = "click" },
@@ -1178,7 +1178,7 @@ dev = [
 
 [[package]]
 name = "contextunity-shield"
-version = "0.6.0"
+version = "0.6.1"
 source = { editable = "services/shield" }
 dependencies = [
     { name = "contextunity-core" },
@@ -1230,7 +1230,7 @@ provides-extras = ["kms", "presidio", "telemetry", "redis", "dev"]
 
 [[package]]
 name = "contextunity-worker"
-version = "0.6.0"
+version = "0.6.1"
 source = { editable = "services/worker" }
 dependencies = [
     { name = "boto3" },

@@ -5,19 +5,20 @@ doc_type: contract
 status: planned
 services:
   - worker
-  - shield
+  - brain
   - core
 release: "0.11"
 owners:
   - packages/core/src/contextunity/core/sdk/testman.py
   - services/worker/src/contextunity/worker/testman/
   - services/worker/src/contextunity/worker/auditor/
+  - services/brain/src/contextunity/brain/audit_scope.py
 depends_on:
   - W-102
   - S-201
 invariants:
   - "INV-TESTMAN-EVIDENCE-BOUND: TestMan emits typed TestRunRecord and EvaluationSummary bound to exact candidate/suite/golden digests and never fabricates passing scores when deterministic or oracle checks are skipped."
-  - "INV-AUDITOR-SIGNED-DERIVED-ONLY: WorkerAuditor publishes strictly Shield-signed _audit finding envelopes (S-201) without mutating domain records or self-approving remediations."
+  - "INV-AUDITOR-SIGNED-DERIVED-ONLY: WorkerAuditor is the only publisher into the Brain _audit scope; it publishes strictly Shield-signed (S-201) metadata-only derived findings keyed by subject_tenant_id, raw tenant evidence stays in its owning store, and Brain rejects any unsigned or raw-evidence _audit write. Later milestones (B-201 Memory Linter) run as Auditor policies and reference this invariant instead of restating it."
 ---
 
 # `WorkerTestMan` Evaluation Gates and `WorkerAuditor` Signed Findings
@@ -28,6 +29,7 @@ Implement the two verification/assurance actors in `0.11`:
 
 1. **`WorkerTestMan`**: deterministic, neural/LLM-oracle (calibrated), and hybrid evaluation suites executing safely over `WorkerSandman`, producing `TestRunRecord` and `EvaluationSummary` consumed by Lab Mode, Governance, and Forge Evaluation views.
 2. **`WorkerAuditor`**: scheduled/on-demand audit workflows inspecting operational/memory/security evidence and emitting Shield-signed `_audit` findings (`S-201`).
+3. **Brain `_audit` admission**: Brain accepts `_audit` writes only with a valid S-201 signature, so the `_audit` contract is complete in `0.11`. [B-201](B-201-governed-memory-lifecycle-dualgating-threads-and-linter.md) (`0.12`) adds the Memory Linter as one more Auditor policy.
 
 ---
 
@@ -64,9 +66,10 @@ subtasks:
 ```yaml
 task_ref: worker-auditor-signed-findings
 target: "Implement WorkerAuditor actor workflows emitting Shield-signed _audit finding envelopes via S-201 without mutating domain state"
-contract_revision: 1
+contract_revision: 2
 depends_on:
   - S-201
+  - brain-audit-scope-signed-admission
 tags: [default]
 scope:
   - services/worker/src/contextunity/worker/auditor/
@@ -82,4 +85,27 @@ subtasks:
     title: "Implement WorkerAuditor actor workflow and Shield signed-finding publication seam"
   - subtask_ref: auditor-fail-closed-tests
     title: "Add tests verifying signed finding emission, tenant isolation, and unsigned-rejection fail-closed"
+```
+
+### task: brain-audit-scope-signed-admission
+
+```yaml
+task_ref: brain-audit-scope-signed-admission
+target: "Make Brain admit writes into the _audit scope only when they carry a valid S-201 signed finding envelope with metadata-only content"
+contract_revision: 1
+depends_on:
+  - S-201:signed-audit-finding-envelope
+tags: [default]
+scope:
+  - services/brain/src/contextunity/brain/audit_scope.py
+  - services/brain/src/contextunity/brain/service/handlers/cell_write.py
+  - services/brain/tests/test_audit_scope_admission.py
+status: planned
+invariants:
+  - "INV-AUDITOR-SIGNED-DERIVED-ONLY"
+acceptance_criteria:
+  - "GIVEN a write into _audit WHEN the envelope is unsigned, forged, cross-tenant, or carries raw-evidence fields THEN Brain rejects it; a valid S-201 envelope from WorkerAuditor is stored keyed by subject_tenant_id."
+subtasks:
+  - subtask_ref: audit-scope-admission-check
+    title: "Add the Brain _audit admission check over S-201 envelope verification with rejection tests"
 ```

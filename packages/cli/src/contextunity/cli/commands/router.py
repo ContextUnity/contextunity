@@ -22,7 +22,7 @@ def validate(
     manifest: Annotated[Path, typer.Option("--manifest", exists=True, dir_okay=False)],
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
-    """Validate a project manifest against the current v1alpha8 contract."""
+    """Validate a project manifest against the current v1alpha10 contract (v1alpha8 is still accepted)."""
     try:
         with manifest.open("r", encoding="utf-8") as handle:
             raw = yaml_load(handle)

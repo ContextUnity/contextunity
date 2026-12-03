@@ -71,7 +71,7 @@ async def test_module_filtered_poller_does_not_register_unserved_embedding_sched
         ),
     )
 
-    await worker_runtime.run_workers(modules=["orchestrator"])
+    await worker_runtime.run_workers(modules=["memory-synthesis"])
 
     assert recorded == []
 

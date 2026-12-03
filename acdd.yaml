@@ -32,7 +32,7 @@ specs:
         type: array
         items:
           type: string
-          enum: [core, cli, django, router, brain, shield, worker, forge]
+          enum: [core, sdk, cli, django, router, brain, shield, worker, forge]
       release:
         type: string
         enum: ["0.6", "0.7", "0.8", "0.9", "0.10", "0.11", "0.12", "0.13", "0.14", "0.15+"]
@@ -56,7 +56,7 @@ specs:
         type: array
         items:
           type: string
-          enum: [core, cli, django, router, brain, shield, worker, forge]
+          enum: [core, sdk, cli, django, router, brain, shield, worker, forge]
   backlog:
     paths:
       - docs/plans/backlog
@@ -100,6 +100,7 @@ excluded_file_names:
 owners:
   "packages/cli": cli
   "packages/core": core
+  "packages/sdk": sdk
   "packages/django": django
   "services/brain": brain
   "services/forge": forge
@@ -112,6 +113,7 @@ aliases:
   cli: cli
   django: django
   core: core
+  sdk: sdk
   forge: forge
   router: router
   shield: shield

@@ -1,6 +1,6 @@
 ---
 title: "Phase 0 Rollback and Change Control Rules"
-doc_type: contract
+doc_type: guide
 ---
 
 # Phase 0 Rollback and Change Control Rules

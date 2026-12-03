@@ -60,13 +60,19 @@ if result.blocked:
     print(f"Blocked: {result.reason} (severity: {result.severity.name})")
 ```
 
-### Remote Policy Management
+### Policy Management
 
 ```bash
+# Platform operator on the Shield host (SHIELD_MASTER_KEY): may widen
+contextshield project-policy my-project --set "brain:read,brain:write,router:execute"
+
+# Project admin token over gRPC: may only keep or narrow --set/--tenants
 contextshield project-policy my-project \
   --admin-token "shield-admin:my-project:Token..." \
-  --permissions "brain:read,brain:write,router:execute"
+  --set "brain:read,router:execute"
 ```
+
+See [Shield policy sync](../../docs/runbooks/shield-policy-sync.md).
 
 ---
 

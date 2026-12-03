@@ -13,7 +13,7 @@ owners:
   - packages/core/protos/shield.proto
   - packages/core/src/contextunity/core/sdk/effects.py
   - services/shield/src/contextunity/shield/crypto/
-  - services/shield/src/contextunity/shield/policy.py
+  - services/shield/src/contextunity/shield/effects/
   - services/brain/src/contextunity/brain/offload/
   - services/worker/src/contextunity/worker/jobs/offload.py
 depends_on:
@@ -30,11 +30,22 @@ invariants:
 
 ## Outcome and Purpose
 
-Deliver the paired architectural gate required by `ADR-0015` and `ARCHITECTURE_DEPENDENCY_MODEL.md` §2.2 using Brain's `ExecutionTraceArtifact/v1` cold-archive path (`P-002` / `S3TraceArtifactArchive`) as the first real production caller:
+Deliver the paired architectural gate required by [ADR-0015](../adr/0015-encrypted-external-object-offload.md) using Brain's `ExecutionTraceArtifact/v1` cold-archive path (`P-002` / `S3TraceArtifactArchive`) as the first real production caller:
 
 1. **Core/Shield Effect Authorization (`shield.yml: effects.authorization_gate_enabled`, `effects.policy_bundle_ref`)**: closed typed `ExternalObjectWriteIntent`, `EffectAuthorizationDecision` (`allow | deny | request_human_review`), deadline/attempt/idempotency binding, and Shield evaluation backed by atomic `SecurityAuditRecord` commits.
 2. **ADR-0015 Envelope Encryption (`shield.yml: cipher.external_object.enabled`)**: discriminated `ObjectRef` union (`TrustedLocalObjectRef` vs `EncryptedExternalObjectRef`), Shield `KEK`-wrapped ephemeral per-object `DEK` (`(wrapping_key_epoch, wrapped_dek)`), chunked `AES-256-GCM` streaming cipher whose AAD binds immutable payload identity `(tenant, project, purpose, object_id, schema_version, chunk_index)` (kept distinct from mutable `wrapping_key_epoch` so `S-201` metadata-only `KEK` re-wraps preserve ciphertext decryptability), and signed `ObjectProtectionReceipt` (preserving bounded `TraceArtifactProtector` capture non-regressed).
 3. **Brain -> Worker (`PATH L`/`PATH T`) -> Shield -> S3/MinIO -> Brain vertical slice (`brain.yml: external_object_offload.enabled`, `worker.yml: object_offload.*`)**: extend Brain trace-artifact cold archiving over `W-001` dual-runtime with pre-PUT decision verification, ciphertext readback verification, signed receipt validation, and Brain revision-checked CAS `cold` transition.
+
+The effect policy evaluator lives in a new `shield/effects/` package. The old
+`shield/policy.py` PolicyEngine had no request-path caller and is deleted by
+[S-003](S-003-shield-service-hardening.md); nothing here revives it.
+
+`packages/core/protos/shield.proto` sequencing: S-101 edits it first in `0.10`,
+then [S-202](S-202-constitution-lab-artifact-gate.md) and
+[S-301](S-301-tenant-lifecycle-authority.md) (both `0.10`, serialized by task
+dependencies), then [S-201](S-201-atomic-shadow-swap-and-security-evidence.md)
+(`0.11`) and [S-302](S-302-tenant-erasure-authority.md) (`0.14`). Each adds
+messages and RPCs only and never renumbers existing fields.
 
 ---
 
@@ -53,7 +64,7 @@ scope:
   - packages/core/protos/shield.proto
   - packages/core/src/contextunity/core/sdk/effects.py
   - services/shield/src/contextunity/shield/config.py
-  - services/shield/src/contextunity/shield/policy.py
+  - services/shield/src/contextunity/shield/effects/
   - services/shield/src/contextunity/shield/service/handlers/effects.py
   - services/shield/tests/test_effect_authorization.py
 status: planned

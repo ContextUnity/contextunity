@@ -2,7 +2,7 @@
 # Deploy a single ContextUnity service.
 # Called from main.yml with loop_var: svc, vars: svc_cfg
 #
-# Each service lives in /opt/context<svc>/
+# Each service lives in /opt/contextunity/<svc>/
 
 - name: "{{ svc }} - Set install directory"
   set_fact:

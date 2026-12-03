@@ -5,7 +5,6 @@ doc_type: contract
 status: planned
 services:
   - worker
-  - shield
   - core
 release: "0.11"
 owners:
@@ -52,6 +51,7 @@ invariants:
 acceptance_criteria:
   - "GIVEN untrusted code executed through the Linux sandbox provider on PATH L or PATH T WHEN run THEN filesystem writes stay confined to an ephemeral workspace, network egress is blocked by default, descendants terminate on timeout/cancel, and unconditional cleanup leaves zero leaked state."
   - "GIVEN sandman.provider=none, worker.sandman.enabled=false, or missing kernel isolation prerequisites WHEN invoked THEN preparation fails closed without falling back to bare subprocess execution."
+  - "W6 (sandbox passthrough of the whole contextunity namespace): GIVEN a sandboxed process WHEN it imports modules THEN only an explicit allowlist is importable and contextunity service internals are not visible."
 subtasks:
   - subtask_ref: sandbox-provider-interface-and-linux-impl
     title: "Define SandboxProvider/SandboxProfile/SandboxResult contracts and isolated Linux ephemeral process adapter"
@@ -82,6 +82,7 @@ invariants:
 acceptance_criteria:
   - "GIVEN ExecuteCode with a valid signed execution manifest, S-202 allow_sandbox Constitution verdict, and fresh S-101 EffectAuthorizationDecision WHEN processed by WorkerSandman THEN code runs in the ephemeral sandbox and returns bounded result or ciphertext-only ADR-0015 EncryptedExternalObjectRef."
   - "GIVEN denied/missing Constitution verdict, denied/stale/review Shield EffectAuthorizationDecision, or Sandman disabled WHEN ExecuteCode is called THEN zero sandbox processes and zero S3 calls occur."
+  - "W8 (ExecuteCode always raises; timeout_seconds ignored): GIVEN an allowed ExecuteCode request with timeout_seconds WHEN it runs past the timeout THEN the sandbox process tree is killed at that timeout and a typed timeout result returns; the unconditional raise is gone."
 subtasks:
   - subtask_ref: sandman-intent-constitution-and-rpc-wiring
     title: "Enforce token-derived tenant, signed manifest + S-202 Constitution check, S-101 SandboxExecutionIntent gate, and ADR-0015 external output ref on ExecuteCode"

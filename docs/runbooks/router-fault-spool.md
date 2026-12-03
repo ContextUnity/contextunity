@@ -37,25 +37,29 @@ runs bounded replay with tenant-attenuated service authority.
 
 ## Inspect and operate
 
-Use a token with `admin:read` for state and `admin:write` for mutations:
+Use a token with `admin:read` for state. The CLI exposes only the read
+commands:
 
 ```bash
 contextunity fault-spool status --json
 contextunity fault-spool list --limit 20 --json
-contextunity fault-spool replay --json
-contextunity fault-spool discard \
-  --record-id <uuid> \
-  --disposition-id <change-or-incident-id> \
-  --reason-code operator.not_replayable --json
-contextunity fault-spool purge-terminal --json
 ```
+
+Mutations require `admin:write` and are available only as Router gRPC RPCs
+through the SDK
+[`RouterClient`](../../packages/core/src/contextunity/core/sdk/clients/router/async_client.py)
+methods `replay_fault_spool` (`ReplayFaultSpool`), `discard_fault_spool_record`
+(`DiscardFaultSpoolRecord`, with record id, disposition id, and reason code),
+and `purge_fault_spool_terminal_records` (`PurgeFaultSpoolTerminalRecords`).
+The `contextunity` CLI has no replay, discard, or purge command.
 
 `status`/`list` and Forge's `fault-spool-status`/`fault-spool-records` display
 only bounded projections: no tenant IDs, delivery payload, filesystem path,
 raw prompt, response, secret, or remote exception text. Forge is intentionally
 read-only; it cannot replay, discard, or purge.
 
-- `pending`: wait for the runner or request one bounded `replay` batch.
+- `pending`: wait for the runner or request one bounded replay batch
+  (`ReplayFaultSpool`).
 - `poison`: inspect its bounded code/attempt metadata. Preserve it unless an
   authorized policy decision supplies an operator disposition receipt.
 - `replayed`: Brain returned the typed `DebugCase` receipt. It will not replay.
@@ -65,14 +69,15 @@ read-only; it cannot replay, discard, or purge.
 ## Retention and capacity
 
 The C0 `terminal_retention_seconds` applies only to `replayed` and
-`discarded_by_policy` records. `purge-terminal` records an immutable
+`discarded_by_policy` records. `PurgeFaultSpoolTerminalRecords` records an immutable
 actor/time/retention/batch receipt and removes at most one C0 batch of aged
 terminal rows. Pending and poison rows are never deleted by retention. The
 retention receipt table is itself bounded by C0.
 
 If status is `near_limit` or `full`, first restore Brain UDB availability and
 replay safely. Do not delete SQLite, WAL, SHM, or JSONL files manually. If an
-item is truly non-replayable, use the explicit authorized `discard` operation;
+item is truly non-replayable, use the explicit authorized
+`DiscardFaultSpoolRecord` RPC;
 only then can normal terminal retention remove it. A full spool fails a new
 append closed and preserves prior deliveries.
 

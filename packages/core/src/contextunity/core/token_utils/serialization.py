@@ -10,7 +10,7 @@ from contextunity.core.parsing import json_dumps, json_loads
 from contextunity.core.types import JsonValue, is_json_dict, is_json_value
 from pydantic import ValidationError
 
-from ..engram_service_binding import EngramServiceBinding
+from ..engram_service_binding import EngramServiceBinding, is_finite_timestamp
 from ..logging import get_contextunit_logger
 from ..tokens import ContextToken, PlatformBound, ProjectBinding, ProjectBound
 from .contracts import TokenPayloadDict, TokenSessionDict, is_token_payload_dict
@@ -166,8 +166,23 @@ def serialize_token(
 def verify_token_string(
     token_str: str,
     verifier_backend: TokenVerifier,
+    *,
+    allow_expired: bool = False,
 ) -> ContextToken | None:
-    """Securely verify token string and parse it."""
+    """Verify a serialized token's signature, parse it, and reject expired tokens.
+
+    Args:
+        token_str: Serialized token, optionally prefixed with ``Bearer``.
+        verifier_backend: Backend that checks the signature and returns the payload.
+        allow_expired: Return a signature-verified token even when ``exp_unix``
+            has passed. Only ``ServicePermissionInterceptor`` sets it, because it
+            enforces expiry itself with a distinct ``token expired`` denial.
+
+    Returns:
+        The verified token, or ``None`` when the signature or payload is invalid,
+        ``exp_unix`` is not a finite number, or the token is expired. Revocation is not checked here; async callers
+        use ``contextunity.core.security.backend_resolver.is_token_revoked``.
+    """
     if not token_str or not token_str.strip():
         return None
 
@@ -185,10 +200,17 @@ def verify_token_string(
         if not is_token_payload_dict(decoded):
             logger.warning("Failed to decode token payload after verification")
             return None
-        return token_from_payload_dict(decoded)
+        token = token_from_payload_dict(decoded)
     except (JSONDecodeError, UnicodeDecodeError, ValidationError, ValueError):
         logger.warning("Failed to decode token payload after verification")
         return None
+    if token.exp_unix is not None and not is_finite_timestamp(token.exp_unix):
+        logger.warning("Token has a malformed exp_unix. Rejecting token.")
+        return None
+    if not allow_expired and token.is_expired():
+        logger.warning("Token is expired. Rejecting token.")
+        return None
+    return token
 
 
 def parse_token_string(token_str: str) -> ContextToken | None:

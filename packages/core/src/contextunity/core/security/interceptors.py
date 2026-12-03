@@ -197,7 +197,8 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
 
             backend = await self._build_verifier_backend(token_str)
             if backend:
-                token = verify_token_string(token_str, backend)
+                # Expiry is enforced below with a distinct "token expired" denial.
+                token = verify_token_string(token_str, backend, allow_expired=True)
 
                 # ── Key-refresh retry for session tokens ──────────
                 # If verification failed, the cached public key in Redis
@@ -359,7 +360,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             from contextunity.core.ed25519 import Ed25519Backend as _Ed
 
             fresh_backend = _Ed(public_key_b64=pub_b64, kid=ret_kid)
-            token = verify_token_string(token_str, fresh_backend)
+            token = verify_token_string(token_str, fresh_backend, allow_expired=True)
             if token:
                 from .backend_resolver import cache_session_verifier
 

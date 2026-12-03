@@ -1,39 +1,33 @@
-# Brain Storage Provider
+---
+title: "Router storage providers"
+doc_type: guide
+---
 
-The Brain provider delegates retrieval and storage operations to the `ContextBrain` service. It is the primary way `ContextRouter` interacts with indexed knowledge.
+# Router storage providers
+
+Router storage providers implement [`BaseProvider`](../../../core/interfaces.py)
+for generic read and write operations. Router does not own canonical memory:
+the built-in provider delegates to the ContextBrain gRPC service.
+
+| Provider | Registry name | Module | Purpose |
+| --- | --- | --- | --- |
+| [`BrainProvider`](brain.py) | `brain` | `brain.py` | Searches and upserts BrainCells through `BrainClient` with a tenant-scoped Brain service token. |
+| [`GCSProvider`](gcs.py) | — | `gcs.py` | Uploads, downloads, and lists Google Cloud Storage objects for the GCS tools. |
+
+[`ComponentFactory.create_provider`](../../../core/registry.py) resolves a
+provider by name: registered dynamic factories first, then the built-in
+`brain` provider. Unknown names fail with `RouterRegistryError`.
 
 ## Configuration
 
-The provider supports two modes of operation, controlled by environment variables or configuration:
+| Variable | Default | Read by | Purpose |
+| --- | --- | --- | --- |
+| `CU_BRAIN_GRPC_URL` | `localhost:50051` | Shared config (`brain_url`) | Brain gRPC endpoint used by `BrainProvider`. A database URL is rejected with `ConfigurationError`. |
+| `GCS_DEFAULT_BUCKET` | empty | Router config (`router.gcs_default_bucket`) | Default bucket for the GCS tools when a call names no bucket. |
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `BRAIN_MODE` | Integration mode: `local` or `grpc` | `local` |
-| `BRAIN_GRPC_ENDPOINT` | Address of the Brain gRPC service (required for `grpc` mode) | `localhost:50051` |
-| `POSTGRES_DSN` | PostgreSQL connection string (or `postgres_dsn` configuration setting, required for `local` mode) | - |
+`BrainProvider.read` requires an explicit `tenant_id` filter and raises
+`SecurityError` without one. Every Brain call runs with a service token scoped
+to that tenant.
 
-### Local Mode (`local`)
-
-In this mode, `ContextRouter` imports `ContextBrain` as a library and runs the `BrainService` logic within its own process. This is ideal for monolithic deployments or local development where you want to avoid network overhead.
-
-**Requirements**:
--   `ContextBrain` must be installed in the same environment.
--   Database credentials must be provided through `POSTGRES_DSN` or the equivalent `postgres_dsn` configuration setting.
-
-### gRPC Mode (`grpc`)
-
-In this mode, `ContextRouter` acts as a client and sends requests to a standalone `ContextBrain` service via gRPC. This is ideal for microservices architectures and allows scaling Brain independently from Router.
-
-**Requirements**:
--   `ContextBrain` service must be running and accessible at the specified endpoint.
--   Protos must be compiled in `ContextCore`.
-
-## Usage
-
-To use this provider in the RAG pipeline, set the following in your `.env`:
-
-```bash
-RAG_PROVIDER=brain
-BRAIN_MODE=grpc
-BRAIN_GRPC_ENDPOINT=10.0.0.5:50051
-```
+See [the environment reference](../../../../../../../../docs/environment.md)
+for the complete variable list.

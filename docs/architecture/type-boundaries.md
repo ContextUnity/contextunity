@@ -406,7 +406,7 @@ Runtime JSON enforcement happens **before** `ContextUnityProject.model_validate`
 packages/core/src/contextunity/core/types.py     ← canonical definitions
 packages/core/src/contextunity/core/sdk/types.py ← SDK re-exports only
 services/*/src/...                               ← import, never redefine
-extensions/*/src/...                             ← import, never redefine
+<sibling extension repo>/src/...                 ← import, never redefine (e.g. ../contextunity-ext-commerce)
 ```
 
 | Need | Import from |
@@ -528,9 +528,9 @@ uv run --package contextunity-worker pytest services/worker/tests/test_engine_im
 | `packages/core/tests/test_security.py` → `TestMetadataNormalization` | `_metadata_as_dict` for `list`, `tuple`, `grpc.aio.Metadata` |
 | `packages/core/tests/test_contract_boundaries.py` | `JsonValue` is `TypeAliasType`; synthetic cross-module Pydantic probe; router `ModelRequest` |
 | `services/worker/tests/test_engine_imports.py` | Engine modules import without `NameError` |
-| `extensions/commerce/tests/test_orm_contracts.py` | Tier B: all 9 pyright guard modules — ORM JSON, views, admin forms |
-| `extensions/commerce/tests/test_django_imports.py` | Tier A: guard modules import after `django.setup` |
-| `tests/test_commerce_contract_boundaries.py` | L2/L3 JSON guards without Django (TypedDict samples, static bypass) |
+| `contextunity-ext-commerce`: `tests/test_orm_contracts.py` | Tier B: all 9 pyright guard modules — ORM JSON, views, admin forms |
+| `contextunity-ext-commerce`: `tests/test_django_imports.py` | Tier A: guard modules import after `django.setup` |
+| `contextunity-ext-commerce`: `tests/test_commerce_contract_boundaries.py` | L2/L3 JSON guards without Django (TypedDict samples, static bypass) |
 
 When adding interceptor or auth tests, **never** pass metadata only as `list` — parametrize
 `list` / `tuple` / `grpc.aio.Metadata` (see `_METADATA_KINDS` in `test_security.py`).
@@ -554,8 +554,8 @@ uv run pytest packages/core/tests -v --tb=short
 # Runtime regression guards (§8.1) — required after typing/security refactors
 uv run pytest packages/core/tests/test_contract_boundaries.py packages/core/tests/test_security.py -q
 uv run --package contextunity-worker pytest services/worker/tests/test_engine_imports.py -q
-uv run pytest tests/test_commerce_contract_boundaries.py -q
-cd extensions/commerce && uv run pytest tests/test_django_imports.py tests/test_orm_contracts.py -q
+# Commerce guards live in the sibling repository ../contextunity-ext-commerce
+(cd ../contextunity-ext-commerce && uv run pytest tests/test_commerce_contract_boundaries.py tests/test_django_imports.py tests/test_orm_contracts.py -q)
 
 # Architecture invariants (JSON boundary, protos, getenv, etc.)
 uv run pytest tests/test_architecture_conformance.py tests/contracts/test_architecture_*.py -v

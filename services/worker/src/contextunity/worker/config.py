@@ -92,6 +92,26 @@ class WorkerConfig(ServiceConfig):
         default="default",
         description="Temporal namespace",
     )
+    temporal_tls_enabled: bool = Field(
+        default=False,
+        description="Connect to the Temporal frontend over TLS",
+    )
+    temporal_tls_ca_cert: str | None = Field(
+        default=None,
+        description="PEM CA bundle for the Temporal frontend; system roots when unset",
+    )
+    temporal_tls_client_cert: str | None = Field(
+        default=None,
+        description="PEM client certificate for Temporal mTLS (requires temporal_tls_client_key)",
+    )
+    temporal_tls_client_key: str | None = Field(
+        default=None,
+        description="PEM client private key for Temporal mTLS (requires temporal_tls_client_cert)",
+    )
+    temporal_tls_server_name: str | None = Field(
+        default=None,
+        description="TLS server name override for the Temporal frontend certificate",
+    )
 
     # Worker service
     port: int = 50052
@@ -188,6 +208,15 @@ class WorkerConfig(ServiceConfig):
         profile_ids = tuple(profile.profile_id for profile in self.trace_artifact_offload_profiles)
         if len(profile_ids) != len(set(profile_ids)):
             raise ValueError("trace artifact offload profile ids must be unique")
+        if bool(self.temporal_tls_client_cert) != bool(self.temporal_tls_client_key):
+            raise ValueError("TEMPORAL_TLS_CLIENT_CERT and TEMPORAL_TLS_CLIENT_KEY must be set together")
+        tls_material = (
+            self.temporal_tls_ca_cert,
+            self.temporal_tls_client_cert,
+            self.temporal_tls_server_name,
+        )
+        if any(tls_material) and not self.temporal_tls_enabled:
+            raise ValueError("Temporal TLS settings require TEMPORAL_TLS_ENABLED=true")
         tenants = self.tenant_ids
         if self.embedding_enrichment.enabled:
             if not tenants:
@@ -254,6 +283,11 @@ def load_config(config_path: str | None = None) -> WorkerConfig:
         "WORKER_EMBEDDING_SCHEDULE_CRON": "embedding_enrichment.schedule_cron",
         "WORKER_EMBEDDING_DLQ_PATH": "embedding_enrichment.dlq_path",
         "TEMPORAL_NAMESPACE": "temporal_namespace",
+        "TEMPORAL_TLS_ENABLED": "temporal_tls_enabled",
+        "TEMPORAL_TLS_CA_CERT": "temporal_tls_ca_cert",
+        "TEMPORAL_TLS_CLIENT_CERT": "temporal_tls_client_cert",
+        "TEMPORAL_TLS_CLIENT_KEY": "temporal_tls_client_key",
+        "TEMPORAL_TLS_SERVER_NAME": "temporal_tls_server_name",
     }
 
     return load_service_config(

@@ -1,6 +1,6 @@
 ---
 title: "Agent Boundaries"
-doc_type: contract
+doc_type: guide
 ---
 
 # Agent Boundaries

@@ -7,6 +7,7 @@ services:
   - router
   - brain
   - core
+  - cli
   - forge
 release: "0.14"
 owners:
@@ -29,6 +30,12 @@ invariants:
 ## Outcome and Purpose
 
 Promote Phase 5's `toon_evaluation.py` feasibility evidence into production `ContextProjection` routing (`CU-307` + `CU-305`): Core lossless TOON codec, Router `ProjectionResolver` (`semantic -> EngramIndex`, `tabular -> TOON`, `mixed -> dual`, JSON/Markdown safe fallback), observable `engram_index.pin.*` trace transitions, and reproducible token-savings benchmarks + Forge compression analytics.
+
+`toon_evaluation.py` has no production caller today (audit `R18`). This
+milestone either promotes its logic into `ContextProjection` or deletes it;
+no evaluation-only module remains afterward. `ContextSeed` payloads ship in the
+same release ([B-501](B-501-contextseed-universal-package-and-ecosystem-registry.md))
+and are not a fixture here; seed lists join the projection once B-501 lands.
 
 ---
 
@@ -56,7 +63,7 @@ invariants:
   - "INV-ENGRAM-MARKDOWN-CANONICAL"
   - "INV-PROJECTION-FLAGS-EXPLICIT"
 acceptance_criteria:
-  - "GIVEN compression.enabled=true and compression.router_enabled=true WHEN Router serializes eligible structured payloads (cells/edges/synapses/engram structured evidence/audit/seed lists) THEN TOON encodes losslessly (decode(encode(x)) == x) while semantic Engram views use EngramIndexReader focus/expand with Markdown/JSON fallback."
+  - "GIVEN compression.enabled=true and compression.router_enabled=true WHEN Router serializes eligible structured payloads (cells/edges/synapses/engram structured evidence/audit lists) THEN TOON encodes losslessly (decode(encode(x)) == x) while semantic Engram views use EngramIndexReader focus/expand with Markdown/JSON fallback."
   - "GIVEN gate-off posture or codec/hash/redaction/budget failure WHEN projection runs THEN JSON/Markdown fallback succeeds and emits typed projection/pin trace steps (engram_index.pin.set|degraded|stale|refreshed)."
 subtasks:
   - subtask_ref: core-lossless-toon-codec
@@ -85,7 +92,7 @@ status: planned
 invariants:
   - "INV-TOON-LOSSLESS-FALLBACK"
 acceptance_criteria:
-  - "GIVEN fixed CP-10 fixture datasets (BrainCell, CellEdges, BrainSynapse, Engram View, _audit, ContextSeed) WHEN compression benchmarks run THEN TOON achieves verified round-trip fidelity and target token savings (>=18%, target 25%+) within encode/decode latency budgets."
+  - "GIVEN fixed CP-10 fixture datasets (BrainCell, CellEdges, BrainSynapse, Engram View, _audit) WHEN compression benchmarks run THEN TOON achieves verified round-trip fidelity and target token savings (>=18%, target 25%+) within encode/decode latency budgets."
   - "GIVEN Forge compression analytics dashboard and CLI stats WHEN queried THEN bounded aggregate selection, focus/expand, pin-degradation, and fallback rates render with zero raw tenant payloads."
 subtasks:
   - subtask_ref: cp10-compression-benchmark-suite

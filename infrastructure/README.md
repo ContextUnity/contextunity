@@ -1,14 +1,18 @@
----
 # Infrastructure
 
-Deploy and run scripts for the ContextUnity monorepo. Replaces the previous top-level `deploy/` and `scripts/` (breaking change).
+Deploy and run scripts for the ContextUnity monorepo.
 
 ## Layout
 
 - **pulumi/** — Proxmox LXC container provisioning (IaC). See [pulumi/README.md](pulumi/README.md)
 - **ansible/** — Configuration management & service deployment. See [ansible/README.md](ansible/README.md)
-- **scripts/** — Utility scripts: cert generation, local service startup, wheel builds
-- **deploy/** — Docker Compose (legacy local dev)
+- **docker/** — Dockerfile helpers, Compose overrides, and test/live-gate scripts used with the root `docker-compose.yml`
+- **scripts/** — Utility scripts: cert generation, local service startup, wheel builds, PyPI publishing
+- **.env.services.example** — Local `.env` fallback block for service processes
+
+The prod-like Compose stack (PATH T) is the root [`docker-compose.yml`](../docker-compose.yml);
+the CLI local stack (PATH L) is `contextunity local up`. See
+[deployment.md](deployment.md) and the [environment reference](../docs/environment.md).
 
 ## Ansible Ops
 
@@ -23,19 +27,17 @@ uv run ansible-playbook -i inventory/hosts.yml playbooks/set_root_password.yml
 
 ## How infrastructure is started
 
-All commands from repo root (or with `PROJECTS_ROOT` set if projects live elsewhere, e.g. `cu-projects`):
+All commands run from the repository root. Project directories resolve to
+`$PROJECTS_ROOT/<project>`; `PROJECTS_ROOT` defaults to `$HOME/Projects/cu-projects`.
 
 | Command | What runs |
 |---------|-----------|
-|--------|------------|
-| `./infrastructure/scripts/start_contextunity_services.sh **services**` | Shared services only: Brain (:50051), Router (:50050), Worker (:50052). No Docker, no project. |
-| `./infrastructure/scripts/start_contextunity_services.sh **infrastructure** [project]` | Docker infra for one project (default `traverse`): PostgreSQL, Redis, Temporal. Does **not** start Brain/Router/Worker or ContextForge. |
-| `./infrastructure/scripts/start_contextunity_services.sh **all** [project]` | Services + infrastructure for that project. Use `START_FORGE=1` to also start ContextForge. |
-| `./infrastructure/scripts/start_contextunity_services.sh **forge**` | ContextForge dashboard only (Starlette on :8300). Optional; not started by `all` unless `START_FORGE=1`. |
-| `./infrastructure/scripts/start_contextunity_services.sh **view**` | Deprecated alias for `forge`. |
-| `./infrastructure/scripts/start_contextunity_services.sh **status**` | Prints status (ports/processes) for Brain, Router, Worker, ContextForge, Redis, Temporal. |
-
-**ContextForge with infrastructure:** run `START_FORGE=1 ./infrastructure/scripts/start_contextunity_services.sh all [project]` to start the dashboard together with services and infra.
+| `./infrastructure/scripts/start_contextunity_services.sh services` | Shared services only: Brain (:50051), Router (:50050), Worker (:50052). No Docker, no project. |
+| `./infrastructure/scripts/start_contextunity_services.sh infrastructure [project]` | Docker infra for one project (default project name `traverse`): PostgreSQL, Redis, Temporal. Does **not** start Brain/Router/Worker or ContextForge. |
+| `./infrastructure/scripts/start_contextunity_services.sh all [project]` | Services + infrastructure for that project. Use `START_FORGE=1` to also start ContextForge. |
+| `./infrastructure/scripts/start_contextunity_services.sh forge` | ContextForge dashboard only (Starlette on :8300). Optional; not started by `all` unless `START_FORGE=1`. |
+| `./infrastructure/scripts/start_contextunity_services.sh view` | Deprecated alias for `forge`. |
+| `./infrastructure/scripts/start_contextunity_services.sh status` | Prints status (ports/processes) for Brain, Router, Worker, ContextForge, Redis, Temporal. |
 
 ## Quick start
 
@@ -45,36 +47,37 @@ From repo root:
 # Start shared services (Brain, Router, Worker)
 ./infrastructure/scripts/start_contextunity_services.sh services
 
-# Start infrastructure for a project (default: traverse). Set PROJECTS_ROOT if projects live elsewhere (e.g. cu-projects).
-export PROJECTS_ROOT=/path/to/cu-projects  # optional
-./infrastructure/scripts/start_contextunity_services.sh infrastructure traverse
+# Start infrastructure for a project. Set PROJECTS_ROOT if projects live elsewhere.
+export PROJECTS_ROOT=/path/to/projects  # optional
+./infrastructure/scripts/start_contextunity_services.sh infrastructure <project>
 
 # Start everything for a project (optionally with ContextForge)
-./infrastructure/scripts/start_contextunity_services.sh all traverse
-START_FORGE=1 ./infrastructure/scripts/start_contextunity_services.sh all traverse   # includes dashboard
+./infrastructure/scripts/start_contextunity_services.sh all <project>
+START_FORGE=1 ./infrastructure/scripts/start_contextunity_services.sh all <project>   # includes dashboard
 
 # Status
 ./infrastructure/scripts/start_contextunity_services.sh status
 ```
 
-Services run from `services/brain`, `services/router`, etc. Project dir is `$PROJECTS_ROOT/$PROJECT` (default `$REPO_ROOT/projects/$PROJECT`).
+Services run from `services/brain`, `services/router`, etc.
 
 ### Projects and gRPC
 
-Application projects (e.g. in `cu-projects`) talk to Brain, Router, and Worker **only via gRPC** and env:
+Application projects talk to Brain, Router, and Worker **only via gRPC** and env:
 
-- Install **contextunity.core** (PyPI or local wheel); it provides `BrainClient`, `WorkerClient`, and gRPC stubs.
-- Set `REDIS_URL` (for example, `rediss://redis.example.com:6379`) in the project environment when using service discovery.
-- Use the SDK clients. They will automatically discover the correct gRPC endpoints via Redis. You do **not** need to hardcode `CU_BRAIN_GRPC_URL`, `CU_ROUTER_GRPC_URL`, etc. unless you explicitly want to bypass auto-discovery.
+- Install `contextunity-core` (PyPI or local wheel); it provides `BrainClient`, `WorkerClient`, and gRPC stubs.
+- Set `CU_ROUTER_GRPC_URL`, `CU_BRAIN_GRPC_URL`, `CU_WORKER_GRPC_URL`, and
+  `CU_SHIELD_GRPC_URL` for remote deployments; unset values fall back to the
+  `localhost` defaults listed in the [environment reference](../docs/environment.md).
 
 The start script can write a project `.env` with these URLs when creating or updating project config.
 
-**Configuration rule:** Project `.env` is **only** applied by this script (it `source`s the file before starting each process). Services must not load any project path `.env` themselves; they only load their own config (and optionally their own service `.env`). See AGENTS.md § Configuration.
+**Configuration rule:** This script applies the project `.env` (it `source`s the file before starting each process). Service config loading also reads the nearest `.env` from the working directory or its parents without overriding already-set variables ([`load_dotenv_chain`](../packages/core/src/contextunity/core/config/env.py)).
 
 ### Build, mirror, and PyPI
 
-- **Build wheels**: `./infrastructure/scripts/build-wheel.sh` (all packages) or `./infrastructure/scripts/build-wheel.sh router` (one service).
-- **Publish to PyPI (local)**: `./infrastructure/scripts/publish-pypi.sh router` (requires twine and PyPI credentials). Use `--test` for Test PyPI.
+- **Build wheels**: `./infrastructure/scripts/build-wheel.sh` (all packages) or `./infrastructure/scripts/build-wheel.sh router` (one package).
+- **Publish to PyPI (local)**: `./infrastructure/scripts/publish-pypi.sh <name>` (requires twine and PyPI credentials). Use `--test` for Test PyPI.
 
 Full release workflow: [docs/development/release.md](../docs/development/release.md).
 
@@ -82,17 +85,23 @@ Full release workflow: [docs/development/release.md](../docs/development/release
 
 | Stage | Jobs | Trigger |
 |-------|------|---------|
-| Detect changes | `changes` | path filters per package; detects per-service release tags |
+| Detect changes | `changes` | Path filters per package; detects a `v*` release tag |
 | Quality | `lint`, `typecheck` | Python/tooling changes **or** release tag push |
-| Build & test | `build-*` per package | changed package **or** tagged release service |
-| Integration | `integration` | after lint/typecheck + required builds succeed |
-| Docs deploy | `deploy-docs` | `website/**` on push to `main` |
-| Mirror | `mirror-contextcore`, `mirror-contextbrain`, `mirror-contextrouter`, `mirror-contextworker` | push to `main` after integration; **path-filtered commit message** per repo |
-| PyPI publish | `publish-contextcore`, `publish-cli`, `publish-contextbrain`, `publish-contextrouter`, `publish-contextworker` | per-service tag (`contextrouter-v*`, etc.) after CI gate; creates GitHub Release in mirror repo |
+| Build & test | `build-*` per package, `build-integration-tests`, `build-tooling-tests` | Changed package **or** release tag |
+| Integration | `integration` | After lint, typecheck, and the per-package builds succeed and a package changed |
+| Release | `publish-release` | `v*` tag push after lint, typecheck, and integration succeed: verifies the tag matches every `pyproject.toml`, builds all workspace packages, publishes with `uv publish`, and creates a GitHub Release |
 
-**Release tags** (monorepo): `contextcore-v*`, `contextbrain-v*`, `contextrouter-v*`, `contextworker-v*`, `contextunity-cli-v*`. Tag version must match the package `pyproject.toml`. Example:
+`.github/workflows/notify-website.yml` dispatches a docs-sync event to the
+website repository when `docs/**`, `README.md`, or `TESTS.md` change on `main`.
+
+**Release tags** are lockstep: one annotated `vX.Y.Z` tag releases every
+workspace package at the same version:
 
 ```bash
-git tag -a contextrouter-v0.20.1 -m "fix(router): federated skip handling"
-git push origin contextrouter-v0.20.1
+git tag -a v0.6.0 -m "Release v0.6.0"
+git push origin v0.6.0
 ```
+
+### Systemd Credentials (Production)
+
+In production, critical secrets can be encrypted via `systemd-creds`. Services resolve config secrets through `read_credential()` in `contextunity.core.config`, which reads `$CREDENTIALS_DIRECTORY/<name>` first and then falls back to the matching upper-case env var. The Ansible `cu_service` role installs each service's credentials with `LoadCredentialEncrypted`.

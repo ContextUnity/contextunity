@@ -1,7 +1,7 @@
 """contextunity.shield Secrets Subsystem.
 
 Provides encrypted secret storage, retrieval, rotation, and audit.
-Pluggable backends: env (dev), postgres (production), vault (enterprise).
+Implemented backends: sqlite (persistent, default) and env (in-memory, dev mode only).
 """
 
 from contextunity.shield.secrets.backend import SecretBackend

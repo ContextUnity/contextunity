@@ -1,4 +1,4 @@
-"""Worker background job definitions and orchestrators."""
+"""Worker background job definitions."""
 
 from __future__ import annotations
 
@@ -6,12 +6,10 @@ from contextunity.worker.core.registry import WorkerRegistry
 
 from .embedding_enrichment import register_all as register_embedding_enrichment
 from .memory_synthesis import register_all as register_memory_synthesis
-from .orchestrator import register_all as register_orchestrator
 
 
 def register_all(registry: WorkerRegistry) -> None:
-    """Register all job workflows and activities into the worker registry."""
-    register_orchestrator(registry)
+    """Register the built-in memory-synthesis and embedding-enrichment modules."""
     register_memory_synthesis(registry)
     register_embedding_enrichment(registry)
 

@@ -187,7 +187,8 @@ async def issue_session_token(
                     "error": "permission_denied",
                     "message": (
                         f"Requested token tenant scope exceeds project policy: {sorted(denied_tenants)}. "
-                        "Sync project policy (set_tenants) before issuing a session token."
+                        "A platform operator must widen the project tenant ceiling "
+                        "(local `contextshield project-policy --tenants`) before issuing a session token."
                     ),
                 }
             )

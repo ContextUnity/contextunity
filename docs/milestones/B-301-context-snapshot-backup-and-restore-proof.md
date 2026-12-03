@@ -6,7 +6,6 @@ status: planned
 services:
   - brain
   - worker
-  - shield
   - core
 release: "0.13"
 owners:
@@ -17,8 +16,10 @@ depends_on:
   - S-101
   - W-101
   - B-201
-  - F-001
+  - B-202
+  - B-401
 invariants:
+  - "INV-SNAPSHOT-FAMILY-REGISTRY-OWNED: The ContextSnapshot/v1 family-disposition registry is the single list of persisted Brain families; any later milestone that adds a Brain table registers its disposition in the same task that adds the table, so a snapshot never meets UNCLASSIFIED_DOMAIN in a released build."
   - "INV-SNAPSHOT-V1-SEALED: ContextSnapshot/v1 produces a complete signed logical-family manifest (including zero-count entries and explicit authoritative | derived_regenerate | external_reference | ephemeral_excluded dispositions; unknown family is UNCLASSIFIED_DOMAIN) and canonical chunks with verified digests."
   - "INV-BACKUP-ADR0015-CIPHERTEXT: External S3/R2/MinIO backup payloads (brain.yml backup.store.kind=encrypted_object_store) are S-101 envelope-encrypted ciphertext only with signed metadata manifests; plaintext is permitted solely under explicit backup.store.kind=trusted_filesystem and never as fallback."
   - "INV-RESTORE-ANTI-RESURRECTION: Isolated restore verifies manifest signatures, reconciles against current B-201 governance/tombstone/revocation authority so deleted or purged sources never resurrect, and aborts fail-closed on >50% anomalous drop safeguards."
@@ -30,6 +31,19 @@ invariants:
 
 Deliver the `CP-9R` backup & recovery substrate in `0.13` (`brain.yml: backup.enabled=false`, `backup.restore_drill_enabled=false`, `backup.strategy.kind=baseline`, `backup.store.kind=trusted_filesystem|encrypted_object_store`): canonical `ContextSnapshot/v1` builder/verifier across all governed Brain families (`B-201`), trusted-local and `ADR-0015` encrypted-external backup stores over `WorkerStrongman` (`W-101` `PATH L`/`PATH T`), isolated restore drill with tombstone anti-resurrection and 50% drop safeguards, and measured RTO/RPO receipts — forming the sealed input contract for `S-302`, `B-501`, and `B-502`.
 
+Ordering: this milestone follows [B-202](B-202-contextrank-procedures-eval-governance-and-cli.md)
+and [B-401](B-401-engram-path-scope-rls-isolation.md) in `0.13`, so the first
+family registry covers every Brain table through `0.13` (governance, threads,
+ContextRank, procedures, evaluation refs) and the snapshot reader runs under
+the final path-scope RLS model. `0.14` milestones that add Brain tables
+([S-302](S-302-tenant-erasure-authority.md) retirement records,
+[B-501](B-501-contextseed-universal-package-and-ecosystem-registry.md) seeds and
+registry) register their dispositions in their own tasks.
+
+Scope: this milestone backs up Brain only. Shield authority recovery is proven
+by [S-002](S-002-signer-cross-tenant-policy-and-recovery.md); Shield vault and
+Worker run-record backup, HA, and PITR are tracked in `BKL-SHIELD-006`.
+
 ---
 
 ## Tasks in this milestone
@@ -39,10 +53,11 @@ Deliver the `CP-9R` backup & recovery substrate in `0.13` (`brain.yml: backup.en
 ```yaml
 task_ref: context-snapshot-v1-builder-and-verifier
 target: "Implement canonical ContextSnapshot/v1 complete family-disposition registry, chunk serializer, signed manifest, and strict integrity verifier"
-contract_revision: 2
+contract_revision: 3
 depends_on:
   - B-201
-  - F-001
+  - B-202
+  - B-401
 tags: [default]
 scope:
   - packages/core/src/contextunity/core/sdk/snapshot.py
@@ -51,7 +66,9 @@ scope:
 status: planned
 invariants:
   - "INV-SNAPSHOT-V1-SEALED"
+  - "INV-SNAPSHOT-FAMILY-REGISTRY-OWNED"
 acceptance_criteria:
+  - "GIVEN the Brain schema catalog on SQLite and PostgreSQL WHEN a contract test compares it with the family registry THEN every table has exactly one disposition, so a table added without registration fails CI before release."
   - "GIVEN a SQLite or PostgreSQL Brain database WHEN ContextSnapshot/v1 builds and seals a snapshot THEN every persisted family (including B-201 governance/threads/tombstones) registers an explicit disposition, serializes canonical chunks, and signs a Shield manifest; any unclassified family fails closed with UNCLASSIFIED_DOMAIN."
   - "GIVEN a tampered chunk, missing family disposition, or invalid signature WHEN verified THEN verification fails closed."
 subtasks:

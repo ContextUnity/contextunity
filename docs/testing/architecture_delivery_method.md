@@ -1,6 +1,6 @@
 ---
 title: "Architecture Delivery Method"
-doc_type: contract
+doc_type: guide
 ---
 
 # Architecture Delivery Method

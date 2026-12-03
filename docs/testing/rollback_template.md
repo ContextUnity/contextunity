@@ -1,6 +1,6 @@
 ---
 title: "Rollback Template"
-doc_type: contract
+doc_type: guide
 ---
 
 # Rollback Template

@@ -26,6 +26,9 @@ invariants:
 depends_on:
 - R-102
 - P-001
+- S-003
+- B-002
+- R-104
 ---
 
 # Service Principal Execution Trace Artifact Identity and Authorization
@@ -112,7 +115,12 @@ scope:
 - packages/core/src/contextunity/core/sdk/types.py
 - packages/core/src/contextunity/core/sdk/execution_trace.py
 - packages/core/tests/test_execution_trace_artifacts.py
+tags: [default]
 status: planned
+invariants:
+- INV-ARTIFACT-SERVICE-PRINCIPAL
+acceptance_criteria:
+- "GIVEN a verified service principal WHEN ExecutionTraceArtifactIdentity is built and serialized THEN user_id stays None, the typed principal kind and id round-trip, and owner/digest conflicts on the ADR-0018 key are rejected."
 ```
 
 #### Contract and Acceptance Criteria
@@ -132,6 +140,8 @@ target: Authorize service tokens in Brain LogTrace and artifact reservation, val
 contract_revision: 2
 depends_on:
 - artifact-identity-service-principal
+- S-003:master-key-purpose-separation
+- B-002:brain-handler-authorization-closure
 scope:
 - services/brain/src/contextunity/brain/service/helpers.py
 - services/brain/src/contextunity/brain/service/handlers/traces.py
@@ -158,7 +168,13 @@ scope:
 - services/brain/src/contextunity/brain/payloads/terminal_trace_identity.py
 - services/brain/tests/test_terminal_trace_v1.py
 - services/brain/tests/test_trace_artifact_storage.py
+tags: [default]
 status: planned
+invariants:
+- INV-BRAIN-SERVICE-TRACE-AUTH
+- INV-FAIL-CLOSED-PRINCIPAL-ISOLATION
+acceptance_criteria:
+- "GIVEN a verified service token with trace:write in its bound project WHEN it reserves and finalizes an artifact THEN Brain stores the typed principal binding; a wrong principal kind, tenant, project, or missing capability fails closed on SQLite and PostgreSQL."
 ```
 
 #### Contract and Acceptance Criteria
@@ -178,6 +194,7 @@ target: Update Router model I/O capture and execution trace finalization to emit
 contract_revision: 2
 depends_on:
 - brain-trace-artifact-service-auth
+- R-104:router-dead-code-layering-and-perf
 scope:
 - services/router/src/contextunity/router/modules/models/model_io_capture.py
 - services/router/src/contextunity/router/service/mixins/execution/execution_trace_finalization.py
@@ -187,7 +204,12 @@ scope:
 - services/router/tests/unit/test_execute_tool_traces.py
 - services/router/tests/models/test_model_io_capture.py
 - services/router/tests/unit/test_runtime_evidence_identity.py
+tags: [default]
 status: planned
+invariants:
+- INV-ARTIFACT-SERVICE-PRINCIPAL
+acceptance_criteria:
+- "GIVEN a userless service token WHEN Router captures model I/O THEN the artifact identity carries user_id=None and the service principal, and authorization denial still happens before provider execution in both capture modes."
 ```
 
 #### Contract and Acceptance Criteria
@@ -214,7 +236,13 @@ scope:
 - services/worker/tests/test_trace_artifact_archive.py
 - services/worker/tests/trace_artifact_archive_support.py
 - tests/integration_inproc/worker/test_trace_artifact_archive_inproc.py
+tags: [default]
 status: planned
+invariants:
+- INV-ARTIFACT-SERVICE-PRINCIPAL
+- INV-FAIL-CLOSED-PRINCIPAL-ISOLATION
+acceptance_criteria:
+- "GIVEN ExecuteTool and ExecuteAgent under an authenticated userless service token WHEN the in-process roundtrip runs THEN capture, Brain readback, Worker archive/restore, and purge evidence preserve the service owner binding."
 ```
 
 #### Contract and Acceptance Criteria

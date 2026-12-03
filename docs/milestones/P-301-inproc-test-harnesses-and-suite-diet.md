@@ -1,10 +1,9 @@
 ---
-id: P-203
+id: P-301
 title: Declarative in-process test harnesses and test-suite diet
 doc_type: contract
 status: planned
 services:
-  - core
   - router
   - brain
 release: "0.6"
@@ -17,7 +16,7 @@ invariants:
   - "INV-TEST-INPROC-HARNESS: In-process tests across Router and Brain utilize cohesive domain harnesses (RouterHarness, BrainHarness) encapsulating ephemeral gRPC servers, channels, and token minting, reducing procedural test boilerplate by > 70%."
   - "INV-TEST-HARNESS-ASSERTION-INTEGRITY: Domain test harnesses never swallow scenario assertions; test functions retain full ownership of observable contract validations and status code assertions."
   - "INV-TEST-CANONICAL-FIXTURES: Shared protobuf payloads, registration bundles, and traces are generated through typed builders and canonical fixtures rather than inlined dictionaries in test bodies."
-  - "INV-TEST-DECOMPOSITION-DIET: Monolithic test files (> 500 lines) in tests/integration_inproc/ are decomposed into single-responsibility test files adhering to the 40-line per-test ceiling."
+  - "INV-TEST-DECOMPOSITION-DIET: Test files this milestone migrates or decomposes in tests/integration_inproc/ end under 350 lines each with single-responsibility tests under the 40-line per-test ceiling; remaining files over 350 lines are listed in TESTS.md as the follow-up diet list."
 depends_on: []
 ---
 
@@ -34,7 +33,7 @@ While ContextUnity correctly recognized the value of in-process testing (`tests/
 2. **Monolithic Test Sprawl**: Due to lack of high-level harnesses, files in `tests/integration_inproc/` have grown into unmaintainable monoliths:
    - `test_engram_consolidation_inproc.py`: 973 lines
    - `test_router_inproc_grpc.py`: 830 lines (first 270 lines are pure setup and mock declarations)
-   - `test_engram_operation_receipts_inproc.py`: 793 lines
+   - `brain/test_engram_operation_receipts_inproc.py`: 793 lines
    - `test_graph_first_retrieval_contract.py`: 700 lines
 3. **Plumbing Leaks into Test Bodies**: Concrete test functions interleave low-level channel manipulation (`grpc.aio.insecure_channel`), Protobuf envelope packaging, and 20-line `TokenBuilder` invocations, obscuring the behavioral contract under test.
 
@@ -43,7 +42,9 @@ While ContextUnity correctly recognized the value of in-process testing (`tests/
 This milestone implements the **Production Seam Test** pattern governed by [`docs/architecture/testing-standards.md`](../architecture/testing-standards.md):
 - **`RouterHarness`**: Owns `DispatcherService`, in-memory Redis, ephemeral gRPC port allocation, registration bundle builder, and preset client authentication (`harness.client(role="executor")`).
 - **`BrainHarness`**: Owns `BrainService`, in-memory SQLite store, blackboard read/write wrappers, and tenant-isolated authentication tokens.
-- **Decomposition**: Reduces all test files in `tests/integration_inproc/` to < 350 lines, and individual `def test_*` functions to < 40 lines.
+- **Decomposition**: Reduces every test file this milestone migrates or decomposes to < 350 lines and individual `def test_*` functions to < 40 lines. About twenty other files in `tests/integration_inproc/` exceed 350 lines; this milestone lists them in `TESTS.md` and does not claim to shrink them.
+
+This milestone sits in the `P-30x` platform verification band; it changes tests and test documentation only.
 
 ---
 
@@ -138,7 +139,7 @@ subtasks:
 
 #### Acceptance
 
-1. No single test file in `tests/integration_inproc/` exceeds 350 lines.
+1. Every file produced from `router/test_engram_consolidation_inproc.py` and `test_graph_first_retrieval_contract.py` stays under 350 lines.
 2. Every individual `def test_*` function is under 40 lines and verifies a single contract invariant.
 3. Full test coverage and exact assertion behavior are preserved with zero skipped tests.
 
@@ -167,4 +168,4 @@ subtasks:
 #### Acceptance
 
 1. `test_architecture_testing_boundaries.py` fails closed if any test in `tests/integration_inproc/` bypasses domain harnesses to spawn raw gRPC servers or channels.
-2. Documentation in `TESTS.md` and `docs/architecture/testing-standards.md` accurately reflects all available domain harnesses and authoring standards.
+2. Documentation in `TESTS.md` and `docs/architecture/testing-standards.md` accurately reflects all available domain harnesses and authoring standards, and `TESTS.md` lists the remaining `tests/integration_inproc/` files over 350 lines.

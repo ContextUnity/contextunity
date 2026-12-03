@@ -11,11 +11,17 @@ Tools:
 
 from __future__ import annotations
 
+import asyncio
+
 from contextunity.core import ContextUnit, get_contextunit_logger
+from contextunity.core.authz import resolve_token_tenant
+from contextunity.core.exceptions import SecurityError
+from contextunity.core.project_binding import ProjectBound
 from contextunity.core.sdk.payload import get_int, get_str
 
 from contextunity.router.langchain_boundaries import tool
 from contextunity.router.modules.tools import register_tool
+from contextunity.router.modules.tools.auth_context import resolve_tool_context_token
 from contextunity.router.modules.tools.schemas import GCSResult
 
 logger = get_contextunit_logger(__name__)
@@ -26,6 +32,43 @@ def _get_default_bucket() -> str:
     from contextunity.router.core import get_core_config
 
     return get_core_config().router.gcs_default_bucket
+
+
+def _check_relative_path(path: str, *, allow_empty: bool) -> None:
+    """Reject absolute, traversal, empty-segment, or backslash paths."""
+    if not path:
+        if allow_empty:
+            return
+        raise SecurityError("GCS path must not be empty")
+    segments = path.split("/")
+    if allow_empty and segments[-1] == "":
+        segments = segments[:-1]  # list prefixes may end with "/"
+    if path.startswith("/") or "\\" in path or any(seg in ("", ".", "..") for seg in segments):
+        raise SecurityError(f"GCS path {path!r} escapes the project storage scope")
+
+
+def _scope_prefix() -> str:
+    """Return ``{tenant}/{project}/`` from the verified execution token.
+
+    Raises:
+        SecurityError: When no verified token, single tenant, or project binding
+            is available, or either identifier is not a single path segment.
+    """
+    token = resolve_tool_context_token()
+    binding = token.project_binding
+    if not isinstance(binding, ProjectBound):
+        raise SecurityError("GCS tools require a project-bound execution token")
+    tenant_id = resolve_token_tenant(token, boundary="GCS tool")
+    for segment in (tenant_id, binding.project_id):
+        if segment in ("", "*", ".", "..") or "/" in segment or "\\" in segment:
+            raise SecurityError("GCS tools require concrete single-segment tenant and project ids")
+    return f"{tenant_id}/{binding.project_id}/"
+
+
+def _scoped_name(path: str) -> str:
+    """Confine an agent-supplied relative blob path under the verified scope prefix."""
+    _check_relative_path(path, allow_empty=False)
+    return _scope_prefix() + path
 
 
 @tool
@@ -41,15 +84,22 @@ async def gcs_upload(
 
     Args:
         content: Text content to upload.
-        path: Blob path in the bucket (e.g., "exports/report.csv").
+        path: Blob path relative to the caller's project storage scope
+            (e.g., "exports/report.csv").
         bucket: GCS bucket name. Uses default if not specified.
         content_type: MIME type of the content.
 
     Returns:
-        Dictionary with upload status and GCS URI.
+        Dictionary with upload status and GCS URI, or an error when the path
+        leaves the caller's ``{tenant}/{project}/`` scope.
     """
 
     from contextunity.router.modules.providers.storage.gcs import GCSProvider
+
+    try:
+        blob_name = _scoped_name(path)
+    except SecurityError as e:
+        return GCSResult(success=False, status="error", error=e.message)
 
     _default = _get_default_bucket()
     if bucket and bucket != _default:
@@ -73,7 +123,7 @@ async def gcs_upload(
         payload={
             "content": content,
             "bucket": bucket,
-            "path": path,
+            "path": blob_name,
             "content_type": content_type,
         },
         provenance=["tool:gcs_upload"],
@@ -81,7 +131,7 @@ async def gcs_upload(
 
     try:
         await provider.write(unit)
-        gcs_uri = f"gs://{bucket}/{path}"
+        gcs_uri = f"gs://{bucket}/{blob_name}"
         return GCSResult(
             success=True,
             status="uploaded",
@@ -105,14 +155,21 @@ async def gcs_download(
     Use this tool to read files from GCS buckets.
 
     Args:
-        path: Blob path in the bucket (e.g., "exports/report.csv").
+        path: Blob path relative to the caller's project storage scope
+            (e.g., "exports/report.csv").
         bucket: GCS bucket name. Uses default if not specified.
 
     Returns:
-        Dictionary with content and metadata, or error.
+        Dictionary with content and metadata, or an error when the path leaves
+        the caller's ``{tenant}/{project}/`` scope.
     """
 
     from contextunity.router.modules.providers.storage.gcs import GCSProvider
+
+    try:
+        blob_name = _scoped_name(path)
+    except SecurityError as e:
+        return GCSResult(success=False, status="error", error=e.message)
 
     _default = _get_default_bucket()
     if bucket and bucket != _default:
@@ -133,7 +190,7 @@ async def gcs_download(
     provider = GCSProvider(default_bucket=bucket)
 
     try:
-        results = await provider.read(path, filters={"bucket": bucket})
+        results = await provider.read(blob_name, filters={"bucket": bucket})
         if not results:
             return GCSResult(success=True, status="not_found", path=path, bucket=bucket)
 
@@ -164,13 +221,22 @@ async def gcs_list(
     Use this tool to browse available files in a GCS bucket.
 
     Args:
-        prefix: Filter blobs by path prefix (e.g., "exports/").
+        prefix: Path prefix relative to the caller's project storage scope
+            (e.g., "exports/").
         bucket: GCS bucket name. Uses default if not specified.
         max_results: Maximum number of blobs to return.
 
     Returns:
-        Dictionary with list of blob names and metadata.
+        Dictionary with blob names relative to the caller's scope and metadata,
+        or an error when the prefix leaves the ``{tenant}/{project}/`` scope.
     """
+    try:
+        _check_relative_path(prefix, allow_empty=True)
+        scope = _scope_prefix()
+    except SecurityError as e:
+        return GCSResult(success=False, status="error", error=e.message)
+    scoped_prefix = scope + prefix
+
     _default = _get_default_bucket()
     if bucket and bucket != _default:
         return GCSResult(
@@ -190,7 +256,11 @@ async def gcs_list(
     try:
         from contextunity.router.modules.providers.storage.gcs import list_gcs_blobs
 
-        items = list_gcs_blobs(bucket, prefix=prefix, max_results=max_results)
+        items = await asyncio.to_thread(
+            list_gcs_blobs, bucket, prefix=scoped_prefix, max_results=max_results
+        )
+        for item in items:
+            item["name"] = item["name"].removeprefix(scope)
 
         return GCSResult(
             success=True,

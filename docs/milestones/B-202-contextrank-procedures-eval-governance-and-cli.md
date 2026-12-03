@@ -6,9 +6,9 @@ status: planned
 services:
   - brain
   - router
-  - worker
   - cli
   - core
+  - sdk
 release: "0.13"
 owners:
   - packages/core/protos/brain.proto
@@ -22,6 +22,8 @@ depends_on:
   - W-201
   - F-201
   - R-301
+  - P-004
+  - P-205
 invariants:
   - "INV-CONTEXTRANK-DERIVED-READONLY: ContextRank is computed exclusively as derived Brain metadata over governed signals and consumed read-only by RouterConductor/RetrieveContext/Forge/Registry; rank and optional epsilon-greedy exploration (exploration_rate=0.0 default) operate strictly within already policy- and budget-eligible candidates, record selection_mode (exploit | explore), and never grant token scopes, eligibility, or execution authority."
   - "INV-PROCEDURE-NEUROPATH-AND-RECALL: Procedure BrainEngram promotion validates all NeuroPath owner receipts (generated, Shield classified, TestMan evaluated, Forge reviewed), rejects any Agentic Ethos or Effect Authorization weakening, and surfaces durable procedures + UDB anti-patterns automatically in RetrieveContext/CompilerAutoInject and RouterArchitect."
@@ -38,6 +40,14 @@ Close the self-learning cognitive loop in `0.13`:
 2. Governed **Procedure `BrainEngram` promotion (`NeuroPath` profile 1) + Pre-Run Procedure & Immune Recall**: validate complete `NeuroPath` receipts to promote repeated successful trajectories into `durable` `Procedure BrainEngrams`, and wire `RetrieveContext` / `CompilerAutoInject` + `RouterArchitect` (`R-301`) to automatically surface matching `durable` procedures and active `UDB` negative anti-patterns on subsequent runs.
 3. **Evaluation baseline & golden-dataset governance** (human-calibrated LLM-judge oracle versioning) + **`contextunity governance` CLI**.
 
+`NeuroPath` receipts use the Core vocabulary owned by
+[P-004](P-004-neuropath-receipt-and-orchestration-vocabulary.md). Brain tables
+this milestone adds (ContextRank metadata, procedure promotion, evaluation
+governance refs) are registered in the `ContextSnapshot/v1` family registry by
+[B-301](B-301-context-snapshot-backup-and-restore-proof.md), which follows this
+milestone in `0.13`. [F-202](F-202-forge-supervised-lab-mode-adapters-and-cli.md)
+Lab Mode consumes the durable procedures delivered here.
+
 ---
 
 ## Tasks in this milestone
@@ -47,13 +57,14 @@ Close the self-learning cognitive loop in `0.13`:
 ```yaml
 task_ref: contextrank-projection-and-router-readonly-consumer
 target: "Compute Brain-owned derived ContextRank over governed signals and wire read-only ordering in RouterConductor and RetrieveContext"
-contract_revision: 2
+contract_revision: 3
 depends_on:
   - B-201
+  - P-205:sdk-package-extraction-and-wheel-proof
 tags: [default]
 scope:
   - packages/core/protos/brain.proto
-  - packages/core/src/contextunity/core/sdk/clients/brain/
+  - packages/sdk/src/contextunity/sdk/clients/brain/
   - services/brain/src/contextunity/brain/contextrank/
   - services/router/src/contextunity/router/conductor/
   - services/brain/tests/test_contextrank.py
@@ -76,12 +87,13 @@ subtasks:
 ```yaml
 task_ref: procedure-promotion-immune-recall-and-eval-governance
 target: "Close NeuroPath procedure BrainEngram promotion, wire automatic durable-procedure + UDB anti-pattern recall into Router, and ship TestMan baseline governance + CLI"
-contract_revision: 2
+contract_revision: 3
 depends_on:
   - contextrank-projection-and-router-readonly-consumer
   - W-201
   - F-201
   - R-301
+  - P-004:neuropath-and-orchestration-contract-models
 tags: [default]
 scope:
   - packages/core/src/contextunity/core/sdk/contextrank.py

@@ -1,6 +1,6 @@
 ---
 title: "Codebase inspection checklist"
-doc_type: contract
+doc_type: guide
 ---
 
 # Codebase inspection checklist

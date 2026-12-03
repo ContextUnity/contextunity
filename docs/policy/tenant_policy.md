@@ -1,6 +1,6 @@
 ---
 title: "Tenant policy"
-doc_type: contract
+doc_type: guide
 ---
 
 # Tenant policy

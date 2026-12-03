@@ -17,7 +17,8 @@ from .engram_audience import (
 from .project_binding import ProjectBinding, ProjectBound
 
 
-def _is_finite_timestamp(value: object) -> TypeGuard[int | float]:
+def is_finite_timestamp(value: object) -> TypeGuard[int | float]:
+    """Return whether ``value`` is a finite non-bool int or float."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
     try:
@@ -70,7 +71,7 @@ class EngramServiceBinding(BaseModel):
         agent_id: str | None,
     ) -> None:
         """Require the enclosing token to carry only this short-lived graph authority."""
-        if not _is_finite_timestamp(iat) or not _is_finite_timestamp(exp_unix):
+        if not is_finite_timestamp(iat) or not is_finite_timestamp(exp_unix):
             raise ValueError("Engram service token requires finite numeric timestamps")
         now = time.time()
         duration = exp_unix - iat
@@ -82,7 +83,7 @@ class EngramServiceBinding(BaseModel):
             or allowed_tenants != (self.tenant_id,)
             or permissions != ("brain:engram:consolidate",)
             or effective_permissions != frozenset({"brain:engram:consolidate"})
-            or not _is_finite_timestamp(duration)
+            or not is_finite_timestamp(duration)
             or duration <= 0
             or duration > 300
             or iat > now + 30
@@ -95,4 +96,4 @@ class EngramServiceBinding(BaseModel):
             raise ValueError("Engram service token id must be a UUID") from exc
 
 
-__all__ = ["EngramServiceBinding"]
+__all__ = ["EngramServiceBinding", "is_finite_timestamp"]

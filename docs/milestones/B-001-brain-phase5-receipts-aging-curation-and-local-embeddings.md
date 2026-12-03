@@ -6,23 +6,22 @@ status: planned
 services:
   - brain
   - cli
-  - worker
-  - core
 release: "0.6"
 owners:
   - services/brain/src/contextunity/brain/engrams/
   - services/brain/src/contextunity/brain/service/handlers/engrams.py
   - services/brain/src/contextunity/brain/storage/
-  - services/brain/src/contextunity/brain/modules/synapses/
+  - services/brain/src/contextunity/brain/synapse_aging.py
   - services/brain/src/contextunity/brain/embedding_space.py
   - packages/cli/src/contextunity/cli/commands/engrams.py
-  - packages/cli/src/contextunity/cli/local/up.py
-  - services/worker/src/contextunity/worker/jobs/synapse_aging.py
-depends_on: []
+  - packages/cli/src/contextunity/cli/local/runtime_env.py
+depends_on:
+  - P-001
+  - P-102
 invariants:
   - "INV-ENGRAM-EDGE-RECEIPT: Every StructuredCellEdgeRow materialized in Engram View is backed by an immutable subject-bound EngramCellEdgeSubjectReceipt validated across handler, Curator, storage protocol, and SQLite/PostgreSQL adapters."
   - "INV-SYNAPSE-Q-AGING-CANONICAL: Synapse Q-value aging updates only q_action, q_hypothesis, and q_relevance via the canonical Synapse API with q_composite strictly derived, excluding infra/upstream/policy/reference faults and _test/_doc by default."
-  - "INV-LOCAL-EMBEDDING-TRUTHFUL: contextunity local up enables Brain embedding enrichment by default while degrading cleanly to exact/lexical retrieval when optional sqlite-vec or provider packages are absent."
+  - "INV-LOCAL-EMBEDDING-TRUTHFUL: contextunity local up (packages/cli/src/contextunity/cli/main.py local_up_command, environment from local/runtime_env.py) enables Brain embedding enrichment by default while degrading cleanly to exact/lexical retrieval when optional sqlite-vec or provider packages are absent."
   - "INV-CELLEDGE-CURATION-FAILCLOSED: External CellEdge curation via CLI/MCP validates canonical endpoints, tenant scope, and token permissions through Brain handlers without bypassing revision immutability."
 ---
 
@@ -32,7 +31,7 @@ invariants:
 
 Close the remaining Phase 5 Brain tails in `0.6` with zero cross-service blockers:
 1. Reconcile and verify the A1–A3 acceptance matrix for `EngramCellEdgeSubjectReceipt` (`CU-380` follow-on) across SQLite and PostgreSQL.
-2. Ship default-off `Synapse Q-value aging` (`CU-388`) through the canonical Synapse API (`brain.yml: synapses.aging_enabled`).
+2. Ship default-off `Synapse Q-value aging` (`CU-388`) through the canonical Synapse API (`brain.yml: synapses.aging_enabled`). Brain owns the aging policy and the idempotent aging cycle; the scheduled Worker `synapse_aging` workflow is registered by [W-001](W-001-worker-actors-registry-and-dual-runtime-parity.md) in its closed workflow registry.
 3. Ship external `CellEdge` curation CLI/MCP tools over canonical `CreateCellEdges`/`ReviseCellEdges` handlers.
 4. Enable local Brain embedding enrichment by default in `contextunity local up` with truthful capability reporting and graceful lexical fallback when `sqlite-vec` is absent.
 
@@ -45,8 +44,9 @@ Close the remaining Phase 5 Brain tails in `0.6` with zero cross-service blocker
 ```yaml
 task_ref: engram-celledge-subject-receipt-closure
 target: "Complete and verify A1-A3 subject-bound EngramCellEdgeSubjectReceipt acceptance across SQLite and PostgreSQL"
-contract_revision: 1
-depends_on: []
+contract_revision: 2
+depends_on:
+  - P-001:service-and-runtime-token-identity
 tags: [default]
 scope:
   - services/brain/src/contextunity/brain/engrams/
@@ -69,15 +69,15 @@ subtasks:
 
 ```yaml
 task_ref: synapse-q-value-aging
-target: "Implement default-off BrainSynapse Q-value aging policy and canonical update cycle (CU-388)"
-contract_revision: 1
+target: "Implement default-off BrainSynapse Q-value aging policy and the Brain-owned idempotent aging cycle (CU-388); Worker scheduling is registered by W-001"
+contract_revision: 2
 depends_on: []
 tags: [default]
 scope:
-  - services/brain/src/contextunity/brain/modules/synapses/
-  - services/worker/src/contextunity/worker/jobs/synapse_aging.py
+  - services/brain/src/contextunity/brain/synapse_aging.py
+  - services/brain/src/contextunity/brain/service/handlers/synapses.py
+  - services/brain/src/contextunity/brain/core/config/main.py
   - services/brain/tests/test_synapse_aging.py
-  - services/worker/tests/test_synapse_aging.py
 status: planned
 invariants:
   - "INV-SYNAPSE-Q-AGING-CANONICAL"
@@ -96,12 +96,13 @@ subtasks:
 ```yaml
 task_ref: external-celledge-curation-and-local-embeddings
 target: "Expose bounded CLI/MCP CellEdge curation tools and enable default local Brain embeddings with truthful degradation"
-contract_revision: 1
-depends_on: []
+contract_revision: 2
+depends_on:
+  - P-102:profile-default-alignment
 tags: [default]
 scope:
   - packages/cli/src/contextunity/cli/commands/engrams.py
-  - packages/cli/src/contextunity/cli/local/up.py
+  - packages/cli/src/contextunity/cli/local/runtime_env.py
   - services/brain/src/contextunity/brain/cell_edges.py
   - services/brain/src/contextunity/brain/embedding_space.py
   - services/brain/tests/test_celledge_curation_and_embeddings.py

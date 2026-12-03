@@ -11,16 +11,17 @@ plan taxonomy, and gate order. Use [README.md](README.md) to navigate the docume
 
 ## Plans, backlog, and milestones
 
-`docs/roadmap.md` summarizes the incremental `0.6 → 1.0` platform release direction; run `acdd roadmap` or `acdd roadmap --group-by release` for the live dependency graph.
-`acdd.yaml` registers five ACDD 0.7.1 spec collections:
+`docs/roadmap.md` summarizes the incremental `0.6 → 0.14` platform release track (with `0.15+` as the backlog horizon); run `acdd roadmap` or `acdd roadmap --group-by release` for the live dependency graph.
+`acdd.yaml` registers three spec collections (`milestones`, `plans`, `backlog`) for the ACDD 0.8 release line (run `acdd --version` for the installed patch):
 
 - **Milestones (`roadmap: true`)**:
   - `docs/milestones/` (`P-`, `R-`, `B-`, `S-`, `W-`, `F-`) using `.acdd/workflows/default.yaml`.
-  - Frontmatter carries `id`, `title`, `doc_type: contract`, `status`, `services`, `release` (`"0.6"`..`"1.0"` or `"post-1.0"`), `owners`, `depends_on`, and `invariants` (no `priority` field).
+  - Frontmatter carries `id`, `title`, `doc_type: contract`, `status`, `services` (`core`, `sdk`, `cli`, `django`, `router`, `brain`, `shield`, `worker`, `forge`), `release` (`"0.6"`..`"0.14"` or `"0.15+"`), `owners`, `depends_on`, and `invariants` (no `priority` field).
+  - A milestone depends only on milestones in the same or an earlier release. Its `services` list names the owners of its task `scope` paths.
 - **Operational plans (`roadmap: false`)**: `docs/plans/` holds short-lived current operational lists (such as `docs/plans/deferred-backlog.md`). Frontmatter uses a descriptive slug `id`, `title`, `doc_type: plan`, `status` (`planned`, `active`, `completed`, `cancelled`), and `services` (no `priority` or `release`). Directories `archive/` and `backlog/` are ignored by `plans`.
 - **Backlog (`roadmap: false`)**: `docs/plans/backlog/<service>/` holds ideas, deferred work, research spikes, and open questions validated against `.acdd/specs/backlog.yaml` (`doc_type: backlog`, `services`, `kind: idea | deferred | research | question`, optional `priority`, `problem`, `trigger`, `depends_on`, `owners`; no `release`). Run `acdd roadmap --spec backlog` to inspect them.
 
-Do not add unknown frontmatter keys (`area`, `project`, `repository`) or legacy statuses (`queued`, `deferred`, `idea` as `status`) — ACDD 0.7.1 rejects unknown schema fields fail-closed.
+Do not add unknown frontmatter keys (`area`, `project`, `repository`) or legacy statuses (`queued`, `deferred`, `idea` as `status`) — ACDD rejects unknown schema fields fail-closed.
 
 `docs/plans/deferred-backlog.md` records out-of-scope defects, technical debt, and findings discovered during task execution or reviews that cannot be fixed under the discovering task's scope.
 - **On discovery**: When an out-of-scope defect is identified, record it in `docs/plans/deferred-backlog.md` with domain, location, failure condition, and discovering task. Do not make unauthorized cross-domain edits.
@@ -38,49 +39,42 @@ Do not step by tens (`010`, `020`).
 
 | Prefix | Band | Layer |
 | --- | --- | --- |
-| `P-` | `P-00x` | Core types, narrowing, and payload keys |
-| | `P-10x` | Shared CLI |
-| | `P-20x` | SDK bootstrap and the Django client |
+| `P-` | `P-00x` | Core types, token identity and verification, trace-artifact identity, and the NeuroPath/TaskDagPlan vocabulary |
+| | `P-10x` | Shared CLI diagnostics, credentials, and isolation |
+| | `P-20x` | SDK packaging, UI protocols, and the Django client |
+| | `P-30x` | Platform verification, deployment infrastructure, and release gates |
 | `R-` | `R-00x` | Project manifest router domains, registration, and toolkit identity |
-| | `R-10x` | Classification contracts and router-owned execution |
+| | `R-10x` | Classification contracts, router-owned execution, and Router runtime hardening |
 | | `R-20x` | Graph execution, channel transports, and coding handles |
 | | `R-30x` | RouterArchitect planning and immune memory recall |
 | | `R-40x` | Token economics and reconciliation |
 | | `R-50x` | ContextProjection, TOON routing, and compression analytics |
-| `B-` | `B-00x` | Scope paths, CellEdges, BrainEngram, Engram View |
-| | `B-10x` | Document lifecycle, ingestion, and Headless Lab kernel |
+| `B-` | `B-00x` | Scope paths, CellEdges, BrainEngram, Engram View, and Brain storage/handler hardening |
+| | `B-10x` | Headless Lab kernel and the `_doc` indexer |
 | | `B-20x` | Governed lifecycle, ProblemThread, Memory Linter, and ContextRank |
 | | `B-30x` | ContextSnapshot backup and restore proof |
-| | `B-40x` | Tenant retirement receipts and Engram path-scope RLS |
+| | `B-40x` | Engram path-scope RLS |
 | | `B-50x` | ContextSeed packages, Ecosystem Registry, and storage migration |
-| `S-` | `S-00x` | Vault, signer, and secrets |
+| `S-` | `S-00x` | Vault, signer, secrets, and Shield service hardening |
 | | `S-10x` | Effect authorization, encrypted offload, admin CLI, and OTLP audit |
 | | `S-20x` | Envelope KEK rotation / shadow swap, Constitution, and evidence query |
-| | `S-30x` | Tenant lifecycle and retirement authority |
-| `W-` | `W-00x` | Inherited execution kernel, Huey, and Temporal |
-| | `W-10x` | Cron, Strongman, and Sandman |
+| | `S-30x` | Tenant lifecycle and retirement authority, including Worker orchestration and Brain erasure |
+| `W-` | `W-00x` | Execution kernel, Huey, Temporal, cron, and Worker runtime hardening |
+| | `W-10x` | Strongman and Sandman |
 | | `W-20x` | TestMan, Auditor, and autonomous candidate pipeline |
-| | `W-30x` | Tenant lifecycle and retirement orchestration |
-| `F-` | `F-00x` | Legacy cleanup and bounded Brain/UDB/Lineage evidence views |
-| | `F-10x` | ForgeLibrarian continuous documentation sync and drift |
-| | `F-20x` | Security/Worker views, Review Queues, and supervised Lab Mode |
-| | `F-30x` | Centralized project registration and HITL policy sync |
-| `EC-`| `EC-00x`| Catalogue models, domain read models, and the Django package surface |
-| | `EC-10x`| Channel IO and sync |
-| | `EC-20x`| Matcher and federated toolkit registration |
-| | `EC-30x`| PIM workspace |
-| | `EC-40x`| Copilot and content toolkit |
-| | `EC-50x`| Storefront facets and publication |
-| `ER-`| `ER-10x`| RAG extension dynamic API, manifest domains, and UI |
+| `F-` | `F-00x` | Forge web hardening, legacy cleanup, and bounded Brain/UDB/Lineage evidence views |
+| | `F-10x` | ForgeLibrarian documentation drift detection |
+| | `F-20x` | Security/Worker views, Review Queues, supervised Lab Mode, and HITL policy sync |
 
 Service CLI and SDK surfaces belong to that service's band. `P-10x` and `P-20x` are the shared platform tools.
+Extension repositories keep their own taxonomies in their own `docs/AGENTS.md`: Commerce (`EC-`) in `contextunity-ext-commerce`, Knowledge Base (`BS-`) in `contextunity-ext-kb`.
 
 Set `status` to `planned` until the first accepted claim. ACDD then advances the milestone into active execution.
 Record `depends_on` as milestone ids or task coordinates. Put the same prerequisite on each blocked task's `depends_on`.
 
 ## Gates
 
-ACDD 0.7.1 defines task and run stages governed by `.acdd/workflows/default.yaml` (and `.acdd/workflows/hotfix.yaml` / `.acdd/workflows/docs_update.yaml`).
+ACDD defines task and run stages governed by `.acdd/workflows/default.yaml` (and `.acdd/workflows/hotfix.yaml` / `.acdd/workflows/docs_update.yaml`).
 `acdd_claim` / `acdd claim` returns `ClaimResp.contract` and `ClaimResp.guidance` for the claimed gate. Follow that guidance.
 
 | Task Gate | Role | Proof |

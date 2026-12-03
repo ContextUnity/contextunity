@@ -12,6 +12,7 @@ owners:
   - packages/core/src/contextunity/core/sdk/protocols/
 depends_on:
   - P-101
+  - R-104
 invariants:
   - "INV-AGUI-ENVELOPE-PRESERVED: AG-UI events travel strictly inside ContextUnit.payload without altering ContextUnit gRPC envelope or ContextToken authentication; AG-UI never becomes durable Execution Trace, UDB, or OTel storage."
   - "INV-A2UI-DETERMINISTIC-DATA: A2UI projections and GridViewSpec custom events carry only deterministic Python/API-sourced numbers and pure JSON-compatible data, never LLM-fabricated metrics or ORM/request objects."
@@ -40,6 +41,7 @@ target: "Harden AG-UI event models and ContextUnit.payload['agui'] mapping with 
 contract_revision: 1
 depends_on:
   - P-101
+  - R-104:router-dead-code-layering-and-perf
 tags: [default]
 scope:
   - services/router/src/contextunity/router/modules/protocols/agui/

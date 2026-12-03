@@ -21,7 +21,7 @@ _TENANT_B = "tenant-b"
 
 @pytest.fixture
 async def tenant_shield(shield_transport: ShieldTransport) -> ShieldTransport:
-    record = shield_transport.create_project(
+    shield_transport.create_project(
         _PROJECT,
         hmac_secret=_HMAC,
         permissions=[
@@ -31,10 +31,7 @@ async def tenant_shield(shield_transport: ShieldTransport) -> ShieldTransport:
             "admin:all",
         ],
     )
-    await shield_transport.sync_project_policy(
-        {"project_id": _PROJECT, "action": "set_tenants", "allowed_tenants": [_TENANT_A, _TENANT_B]},
-        (("authorization", f"Bearer {record.admin_token}"),),
-    )
+    shield_transport.set_tenant_ceiling(_PROJECT, [_TENANT_A, _TENANT_B])
     return shield_transport
 
 

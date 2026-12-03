@@ -6,6 +6,7 @@ status: planned
 services:
   - shield
   - core
+  - sdk
 release: "0.10"
 owners:
   - packages/core/protos/shield.proto
@@ -14,6 +15,8 @@ owners:
   - services/shield/src/contextunity/shield/service/handlers/constitution.py
 depends_on:
   - S-101
+  - P-004
+  - P-205
 invariants:
   - "INV-CONSTITUTION-DETERMINISTIC-GATE: Autonomous candidates (RouterArchitect DAG plans, Lab patches, executable scripts/manifests) must pass deterministic rule/AST classification and receive a signed Shield verdict before WorkerSandman (W-102) or WorkerTestMan (W-201) execution."
   - "INV-CONSTITUTION-HUMAN-LOCK: Policy-modifying, privilege-escalating, or high-risk autonomous candidates require explicit human approval and can never self-approve."
@@ -26,6 +29,13 @@ invariants:
 
 Establish the Shield `Constitution` (`ShieldSentry`) gate (`NeuroPath` Checkpoint 2) in **`0.10`** directly ahead of `WorkerSandman` (`W-102`) so untrusted code execution (`ExecuteCode`) and autonomous candidate pipelines (`W-202`) require a deterministic, signed Shield classification verdict from day one.
 
+The signed verdict is the `shield_classified` checkpoint of the P-004
+`NeuroPathReceipt` ([P-004](P-004-neuropath-receipt-and-orchestration-vocabulary.md)).
+A `require_human_review` verdict is terminal for the classifying call: the
+candidate becomes a Brain review item in [F-201](F-201-forge-worker-testman-views-and-review-queues.md)
+and an approval starts a new run. No workflow parks waiting for input, so
+durable wait-for-input (`BKL-WORKER-002`) is not needed here.
+
 ---
 
 ## Tasks in this milestone
@@ -35,9 +45,9 @@ Establish the Shield `Constitution` (`ShieldSentry`) gate (`NeuroPath` Checkpoin
 ```yaml
 task_ref: constitution-rule-and-ast-classifier
 target: "Implement deterministic Constitution policy/AST classifier for autonomous candidate artifacts returning closed risk tiers and required approval modes"
-contract_revision: 2
+contract_revision: 3
 depends_on:
-  - S-101
+  - S-101:effect-authorization-contracts-and-engine
 tags: [default]
 scope:
   - packages/core/src/contextunity/core/sdk/constitution.py
@@ -63,13 +73,16 @@ subtasks:
 ```yaml
 task_ref: constitution-gate-rpc-and-sdk
 target: "Expose signed candidate classification RPC in ShieldService and Core SDK client for WorkerSandman, RouterArchitect, and Forge consumers"
-contract_revision: 2
+contract_revision: 3
 depends_on:
   - constitution-rule-and-ast-classifier
+  - S-101:adr0015-envelope-dek-and-protection-receipts
+  - P-004:neuropath-and-orchestration-contract-models
+  - P-205:sdk-package-extraction-and-wheel-proof
 tags: [default]
 scope:
   - packages/core/protos/shield.proto
-  - packages/core/src/contextunity/core/sdk/clients/shield.py
+  - packages/sdk/src/contextunity/sdk/clients/shield.py
   - services/shield/src/contextunity/shield/service/handlers/constitution.py
   - services/shield/tests/test_constitution_rpc.py
 status: planned

@@ -71,15 +71,21 @@
       when: item.key in (cu_app_services | default([]))
       changed_when: false
 
-    - name: Allow PostgreSQL from internal network
-      command: ufw allow 5432/tcp
+    - name: Limit PostgreSQL to app and data hosts
+      include_tasks: internal_firewall.yml
+      vars:
+        fw_label: PostgreSQL
+        fw_port: "5432"
+        fw_source_hosts: "{{ ((groups['cu_app'] | default([])) + (groups['cu_data'] | default([]))) | unique | difference([inventory_hostname]) }}"
       when: "'postgresql' in (cu_data_services | default([]))"
-      changed_when: false
 
-    - name: Allow Temporal from internal network
-      command: ufw allow 7233/tcp
+    - name: Limit Temporal to app hosts
+      include_tasks: internal_firewall.yml
+      vars:
+        fw_label: Temporal
+        fw_port: "7233"
+        fw_source_hosts: "{{ groups['cu_app'] | default([]) }}"
       when: "'temporal' in (cu_data_services | default([]))"
-      changed_when: false
 
     - name: Set ufw default incoming policy
       command: ufw default deny incoming

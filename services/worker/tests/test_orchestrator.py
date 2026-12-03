@@ -10,8 +10,7 @@ from contextunity.core.sdk.toolkit import FederatedToolkit, ToolkitResolutionErr
 from contextunity.core.sdk.tools import FunctionTool, ToolRegistry
 from contextunity.core.types import ContextUnitPayload
 from contextunity.worker.config import WorkerConfig, reset_config, set_config
-from contextunity.worker.core.registry import WorkerRegistry
-from contextunity.worker.jobs import orchestrator, orchestrator_activities
+from contextunity.worker.jobs import orchestrator_activities
 
 pytestmark = pytest.mark.unit
 
@@ -101,20 +100,6 @@ class TestExecuteFederatedToolActivity:
     async def test_missing_tool_fails_closed(self, clean_registries: None) -> None:
         with pytest.raises(ContextUnityError, match="Unknown federated tool.*'missing_tool'"):
             await orchestrator_activities.execute_federated_tool("missing_tool", {}, "tenant-a")
-
-
-class TestRegisterAll:
-    def test_registers_tool_and_graph_workflows(self) -> None:
-        registry = WorkerRegistry()
-        orchestrator.register_all(registry)
-
-        module = registry.get_module("orchestrator")
-        assert module is not None
-        workflow_names = {wf.__name__ for wf in module.workflows}
-        activity_names = {activity.__name__ for activity in module.activities}
-
-        assert workflow_names == {"ExecuteToolWorkflow", "ExecuteGraphWorkflow"}
-        assert activity_names == {"execute_federated_tool", "execute_router_graph"}
 
 
 @pytest.mark.asyncio

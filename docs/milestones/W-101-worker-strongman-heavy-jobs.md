@@ -5,8 +5,6 @@ doc_type: contract
 status: planned
 services:
   - worker
-  - shield
-  - core
 release: "0.10"
 owners:
   - services/worker/src/contextunity/worker/strongman/

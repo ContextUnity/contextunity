@@ -193,7 +193,7 @@ src/contextunity/core/
 | `CU_PLATFORM_SECRET` | Shared HMAC root when Shield is disabled |
 | `CU_PROJECT_SECRET` | Per-project Shield bootstrap secret; temporary no-Shield alias only |
 | `CU_SHIELD_GRPC_URL` | Shield endpoint (Enterprise mode) |
-| `OTEL_ENABLED` | OpenTelemetry toggle |
+| `GRPC_TLS_ENABLED` | gRPC TLS/mTLS toggle; full list in [the environment reference](../../docs/environment.md) |
 
 ---
 

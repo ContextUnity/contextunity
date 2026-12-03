@@ -15,6 +15,8 @@ owners:
 depends_on:
   - R-103
   - P-205
+  - S-001
+  - R-104
 invariants:
   - "INV-CHANNEL-TRANSPORT-SEPARATION: Bidirectional channel transports implement a closed ChannelTransport contract distinct from ingestion BaseConnector and FlowManager."
   - "INV-CHANNEL-PROJECT-BOUND: Every inbound channel update resolves an authenticated project/tenant binding before invoking registered Router graphs; unverified updates fail closed."
@@ -26,6 +28,8 @@ invariants:
 
 Introduce a reusable Router-owned bidirectional channel-transport connector category (starting with Telegram) so consumer projects declare channel identity and conversation bindings without building bespoke bot servers or overloading ingestion `BaseConnector`.
 
+The Telegram bot token resolves through ShieldVault with the project/path authorization delivered by [S-001](S-001-shieldvault-pg-auth-parity-and-audit.md). The dead ingestion connector stubs in `modules/connectors/` (`api.py`, `web.py`) are removed by [R-104](R-104-router-runtime-hardening.md) first.
+
 ---
 
 ## Tasks in this milestone
@@ -35,10 +39,11 @@ Introduce a reusable Router-owned bidirectional channel-transport connector cate
 ```yaml
 task_ref: channel-transport-contract-and-lifecycle
 target: "Define closed bidirectional ChannelTransport contract and register it under Router connector lifecycle with authenticated project/tenant bindings"
-contract_revision: 1
+contract_revision: 2
 depends_on:
   - R-103
   - P-205
+  - R-104:router-dead-code-layering-and-perf
 tags: [default]
 scope:
   - packages/core/src/contextunity/core/sdk/interfaces.py
@@ -64,9 +69,10 @@ subtasks:
 ```yaml
 task_ref: telegram-channel-connector
 target: "Ship reusable Telegram ChannelTransport adapter (webhook + polling) with authenticated project/tenant dispatch and Shield/C0 secret resolution"
-contract_revision: 2
+contract_revision: 3
 depends_on:
   - channel-transport-contract-and-lifecycle
+  - S-001:live-secret-auth-parity
 tags: [default]
 scope:
   - services/router/src/contextunity/router/modules/connectors/

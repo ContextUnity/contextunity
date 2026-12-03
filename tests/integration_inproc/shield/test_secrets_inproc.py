@@ -22,7 +22,7 @@ _PATH = "tenant-a/api_keys/planner/model_secret_ref"
 
 @pytest.fixture
 async def shield(shield_transport: ShieldTransport) -> ShieldTransport:
-    record = shield_transport.create_project(
+    shield_transport.create_project(
         _PROJECT,
         hmac_secret=_HMAC,
         permissions=[
@@ -32,10 +32,7 @@ async def shield(shield_transport: ShieldTransport) -> ShieldTransport:
             f"shield:secrets:read:{_PATH}",
         ],
     )
-    await shield_transport.sync_project_policy(
-        {"project_id": _PROJECT, "action": "set_tenants", "allowed_tenants": [_TENANT, "tenant-b"]},
-        (("authorization", f"Bearer {record.admin_token}"),),
-    )
+    shield_transport.set_tenant_ceiling(_PROJECT, [_TENANT, "tenant-b"])
     return shield_transport
 
 
@@ -139,15 +136,12 @@ async def test_get_prompt_requires_project_node_identity(shield: ShieldTransport
 @pytest.mark.asyncio
 @pytest.mark.parametrize("path", (f"{_PROJECT}/prompts/planner", f"{_PROJECT}/prompts/default/planner"))
 async def test_get_prompt_requires_verified_project_owner(shield: ShieldTransport, path: str) -> None:
-    record = shield.create_project(
+    shield.create_project(
         "other-project",
         hmac_secret="other-project-bootstrap",
         permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.SHIELD_SECRETS_READ],
     )
-    await shield.sync_project_policy(
-        {"project_id": "other-project", "action": "set_tenants", "allowed_tenants": [_TENANT]},
-        (("authorization", f"Bearer {record.admin_token}"),),
-    )
+    shield.set_tenant_ceiling("other-project", [_TENANT])
     bearer = await _session(
         shield,
         project_id="other-project",
@@ -191,15 +185,12 @@ async def test_put_secret_allows_coarse_write_scope(shield: ShieldTransport) -> 
 async def test_put_prompt_rejects_foreign_project_with_shared_tenant_even_for_admin(
     shield: ShieldTransport,
 ) -> None:
-    record = shield.create_project(
+    shield.create_project(
         "attacker",
         hmac_secret="attacker-bootstrap",
         permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.SHIELD_SECRETS_WRITE, "admin:all"],
     )
-    await shield.sync_project_policy(
-        {"project_id": "attacker", "action": "set_tenants", "allowed_tenants": ["shared-tenant"]},
-        (("authorization", f"Bearer {record.admin_token}"),),
-    )
+    shield.set_tenant_ceiling("attacker", ["shared-tenant"])
     bearer = await _session(
         shield,
         project_id="attacker",

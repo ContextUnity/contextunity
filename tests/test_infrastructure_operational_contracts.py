@@ -233,3 +233,54 @@ def test_ansible_rotates_encrypted_credentials_atomically() -> None:
     assert "mv -f" in provisioning
     assert "Reject credentials with conflicting values" in provisioning
     assert "existing.get('value', credential.value)" in provisioning
+
+
+def render_ansible_template(relative: str, **variables: object) -> str:
+    from jinja2 import Environment, StrictUndefined
+
+    environment = Environment(undefined=StrictUndefined, autoescape=False)
+    # Ansible's `bool` filter, as used by the role templates.
+    environment.filters["bool"] = lambda value: str(value).strip().lower() in {"1", "true", "yes", "on"}
+    return environment.from_string(repository_text(f"infrastructure/ansible/roles/{relative}")).render(**variables)
+
+
+def test_deployed_shield_selects_persistent_secret_backend() -> None:
+    from contextunity.shield.config import SecretBackendType, ShieldConfig
+
+    compose_services = as_mapping(resolved_compose_config()["services"], label="Compose services")
+    compose_shield = as_mapping(compose_services["shield"], label="shield")
+    compose_env = as_mapping(compose_shield["environment"], label="shield environment")
+    rendered = render_ansible_template(
+        "cu_service/templates/shield.yml.j2",
+        service_ports={"shield": 50054},
+        log_level="INFO",
+        ansible_default_ipv4={"address": "192.168.77.122"},
+    )
+    ansible_config = ShieldConfig.model_validate(yaml.safe_load(rendered))
+
+    assert compose_env["SHIELD_SECRET_BACKEND"] == SecretBackendType.SQLITE
+    assert ansible_config.shield_secret_backend == SecretBackendType.SQLITE
+
+
+def test_ansible_temporal_and_postgres_are_internal_only() -> None:
+    variables = as_mapping(
+        yaml.safe_load(repository_text("infrastructure/ansible/inventory/group_vars/all/vars.yml")),
+        label="inventory vars",
+    )
+    unit = render_ansible_template(
+        "temporal/templates/temporal.service.j2", temporal_bind_ip="192.168.77.121", log_level="INFO"
+    )
+    environment = render_ansible_template(
+        "temporal/templates/temporal.env.j2", temporal_bind_ip="192.168.77.121", log_level="INFO"
+    )
+    temporal_tasks = repository_text("infrastructure/ansible/roles/temporal/tasks/main.yml")
+    common = repository_text("infrastructure/ansible/roles/common/tasks/main.yml")
+
+    assert variables["temporal_bind_ip"] == "{{ ansible_host }}"
+    assert "--ip 192.168.77.121" in unit
+    assert "TEMPORAL_ADDRESS=192.168.77.121:7233" in environment
+    assert "0.0.0.0" not in unit + environment
+    assert "archive/latest" not in temporal_tasks
+    assert "checksum:" in temporal_tasks
+    assert "ufw allow 5432" not in common
+    assert "ufw allow 7233" not in common

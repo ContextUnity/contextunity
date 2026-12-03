@@ -1,5 +1,5 @@
 ---
-# deploy_service.yml -- Sync a single service into /opt/context<svc>/
+# deploy_service.yml -- Sync a single service into /opt/contextunity/<svc>/
 # Called from main.yml with loop_var: svc
 #
 # Directory layout on remote:

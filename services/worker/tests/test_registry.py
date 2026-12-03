@@ -72,6 +72,18 @@ def test_builtin_jobs_register_memory_synthesis_module() -> None:
     assert module.activities
 
 
+def test_builtin_jobs_do_not_register_unauthenticated_orchestrator_workflows() -> None:
+    """Token-less tool/graph workflows must never be served from a built-in task queue."""
+    registry = WorkerRegistry()
+    register_all(registry)
+
+    modules = registry.get_all_modules()
+    workflow_names = {wf.__name__ for m in modules for wf in m.workflows}
+
+    assert {m.name for m in modules} == {"memory-synthesis", "embedding-enrichment"}
+    assert workflow_names.isdisjoint({"ExecuteToolWorkflow", "ExecuteGraphWorkflow"})
+
+
 def test_embedding_module_registers_split_temporal_activities() -> None:
     registry = WorkerRegistry()
     register_all(registry)

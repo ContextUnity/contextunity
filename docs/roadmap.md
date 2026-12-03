@@ -7,63 +7,92 @@ doc_type: guide
 
 ContextUnity delivers an open-source, modular AI service mesh across five core services (**ContextRouter**, **ContextBrain**, **ContextWorker**, **ContextShield**, **ContextForge**) and shared **Core**, **SDK**, **CLI**, and **Django** packages.
 
-All workspace packages ship under strict lockstep versioning (`v0.X.Y`) so cross-service contracts, schemas, and runtime invariants remain guaranteed compatible at every iteration. Live dependency waves and readiness are managed via [ContextUnity ACDD](https://acdd.contextunity.com) (`acdd roadmap --group-by release`).
+All workspace packages ship under strict lockstep versioning (`v0.X.Y`) so cross-service contracts, schemas, and runtime invariants stay compatible at every release. Live dependency waves and readiness come from [ContextUnity ACDD](https://acdd.contextunity.com) (`acdd roadmap --group-by release`).
 
 > [!NOTE]
-> ContextUnity uses continuous `0.x` minor iterations (`0.6 → 0.14+`) rather than a single monolithic `1.0` cutoff. Each release delivers a small, dependency-ordered, production-verifiable slice across coupled services. Report bugs or share feedback on [GitHub Issues](https://github.com/ContextUnity/contextunity/issues).
+> ContextUnity ships continuous `0.x` minor releases (`0.6 → 0.14`) instead of one large `1.0` cutoff. Each release is a small, dependency-ordered slice you can verify in production. Report bugs or share feedback on [GitHub Issues](https://github.com/ContextUnity/contextunity/issues).
 
-## Planned Release Track (`0.6 → 0.14`)
+## How to read the ids
 
-Each iteration strictly builds on `<= 0.(X-1)` dependencies and ships a cohesive vertical capability slice:
+- **Milestones** are planned work packages in [`docs/milestones/`](milestones/). The letter says which part of the platform owns the work:
+  `P-` platform-wide (Core types, CLI, SDK, tests, deployment), `R-` ContextRouter, `B-` ContextBrain, `S-` ContextShield, `W-` ContextWorker, `F-` ContextForge.
+  The number groups related work: the first digit is the layer, the last digit counts slices in that layer (`P-001`, `P-002`, then `P-101`).
+- **`BKL-…`** ids are backlog ideas, research, and open questions in [`docs/plans/backlog/`](plans/backlog/) (`acdd roadmap --spec backlog`). They are not scheduled yet.
+- Commerce (`EC-`) and Knowledge Base (`BS-`) milestones live in their own repositories.
 
-### `0.6` — Hardened Core, Local Brain & Dev Spine
-- **Core & CLI:** Unified token UUIDs (`P-001`), secret-safe CLI diagnostics, dead manifest field cleanup, and live BiDi stream contract (`P-101`).
-- **Router & Testing:** Operator-local CLI subscription adapters (`claude`/`codex`/`gemini`), `invocation_gateway` split, SQL read-only defense (`R-103`), and declarative in-process test harnesses (`P-203`).
-- **Brain:** Engram `CellEdge` subject receipts, default-off Synapse Q-value aging, CLI/MCP `CellEdge` curation, and default local embeddings (`B-001`).
+## Release order
 
-### `0.7` — Durable Runtime Spine (Worker + ShieldVault)
-- **Worker:** Durable CAS-versioned `WorkflowRunRecord` with `ADR-0008` recovery markers, five-actor C0 registry, and Huey `PATH L` cron scheduling (`W-001`).
-- **Shield:** ShieldVault PostgreSQL backend, live secret auth parity, canonical `SecurityAudit`, persistent `RouterShadower` PII keys (`S-001`), plus production Ed25519/KMS signer and cross-tenant policy authority (`S-002`).
-- **Trace Artifacts:** Verified service-principal execution trace artifacts across Core, Brain, Router, Shield, and Worker (`P-002`).
+A milestone depends only on milestones in the same or an earlier release; inside one release, ACDD orders milestones by their declared dependencies. `0.6` is a hardening release: it closes the 2026-12-03 audit findings before new capabilities build on the same code.
 
-### `0.8` — Developer Experience, SDK, Live UI & Lab
-- **Packaging & Protocols:** Lightweight `contextunity-sdk` with lazy imports + umbrella `pip install contextunity` metapackage (`P-205`), and AG-UI/A2UI/GridViewSpec protocol alignment (`P-204`).
-- **Headless Lab:** Read-only Brain/Router memory kernel and blueprint indexing over CLI and `lab://` MCP surfaces (`B-101`).
-- **Forge:** Legacy `admin.proto`/store decommission, bounded Graph Journey / UDB / Context Lineage views (`F-001`), and `ForgeLibrarian` continuous documentation sync & drift detection (`F-101`).
+### `0.6` — Hardened foundations
+In plain words: fix security and correctness problems in every service and the deployment scripts, and finish the work Brain already started.
+- **Core & CLI:** UUID token identities (`P-001`), verifier caching, signed-claim coverage, permission attenuation and gRPC transport posture (`P-003`), secret-safe CLI output, manifest cleanup and exception hygiene (`P-101`), and CLI credential targeting, profile defaults, atomic secret files and CLI isolation lint (`P-102`).
+- **Testing & deployment:** declarative in-process test harnesses (`P-301`) and hardened Ansible/Docker deployment with provisioned secrets and authenticated data stores (`P-302`).
+- **Router:** operator-local CLI subscriptions, `invocation_gateway` split and SQL validation (`R-103`), plus registration integrity, fail-closed execution admission, Router↔Shield token seams, resource bounds and dead-code removal (`R-104`).
+- **Brain:** Engram `CellEdge` receipts, default-off Synapse Q-aging, `CellEdge` curation and local embeddings (`B-001`), plus storage RLS role, handler authorization, synapse/embedding integrity and SQLite parity (`B-002`).
+- **Shield, Worker, Forge:** bounded scans, PKI and policy-sync safety, atomic secret store, purpose-derived keys and dead-module removal (`S-003`); Temporal id reuse, honest health, tenant schedules and tenant-scoped sessions (`W-002`); safe redirects, CSRF/CSP and one serving-posture guard (`F-002`).
 
-### `0.9` — Dynamic DAGs, Swarms, Channels & ACP
-- **Orchestration:** Stateless LangGraph 1.2 dynamic `TaskDagPlan`, `type: parallel` batch nodes, `BlackboardSticker/v1` admission, and `ADR-0016` durable Worker `RouterGraphDagWorkflow` (`R-201`).
-- **Channels & Coding:** Bidirectional `ChannelTransport` connectors with Telegram adapter (`R-202`), plus coding-graph runtime handles and ACP v1/v2 adapter (`R-203`).
-- **Planning:** `RouterArchitect` goal-to-DAG planning with pre-run Immune Memory Recall, `NeuroPath` Checkpoint 1, and `"verifier"` trajectory role tagging (`R-301`).
+### `0.7` — Durable runtime spine
+In plain words: Worker keeps workflow state across restarts, and Shield becomes a production secret store and signing authority.
+- **Worker:** durable `WorkflowRunRecord` with `ADR-0008` recovery markers, five-actor registry (including scheduled Synapse aging) and Huey cron (`W-001`).
+- **Shield:** ShieldVault PostgreSQL backend, project-scoped secret auth and `SecurityAudit` on every RPC (`S-001`); production Ed25519/KMS signer, the platform-admin principal, non-widening cross-tenant policy and recovery proof (`S-002`).
+- **Trace artifacts:** service-principal execution trace artifacts (`P-002`).
 
-### `0.10` — Citadel Effects, Tenancy & Constitution
-- **Citadel Security:** Paired Effect Authorization and `ADR-0015` envelope-encrypted external-object offload (`S-101`).
-- **Multi-Tenancy:** Shield tenant lifecycle state authority, instant suspend revocation, Worker provisioning/drain orchestration, and `contextunity tenant` CLI (`S-301`).
-- **Heavy Jobs & Constitution:** `WorkerStrongman` resource budgets and encrypted outputs (`W-101`), plus Shield `Constitution` AST gate with non-configurable `HarmlessInvariant` floor and fail-closed Escalation Protocol (`S-202`).
+### `0.8` — SDK, protocols, Lab and Forge foundation
+In plain words: a small installable SDK, typed UI protocols, a read-only "lab" that indexes docs into Brain, and a cleaned-up Forge.
+- **Packaging & contracts:** `contextunity-sdk` and the umbrella `contextunity` package with Core boundary cleanup (`P-205`), AG-UI/A2UI/GridViewSpec alignment (`P-204`), and the shared `NeuroPath`/`TaskDagPlan` vocabulary (`P-004`).
+- **Headless Lab:** read-only memory kernel and the single `_doc` indexer (`B-101`).
+- **Forge:** legacy store decommission and Graph Journey/UDB/Lineage views (`F-001`), and `ForgeLibrarian` drift detection driving the Lab indexer (`F-101`).
 
-### `0.11` — Sandboxed Execution, Eval Gates & Security Audit
-- **Key Rotation & Audit:** O(1) KEK rotation / shadow swap, signed `_audit` findings, `SecurityEvidenceQuery` (`S-201`), plus Shield admin CLI and direct OTLP audit export (`S-102`).
-- **Sandboxes & Assurance:** `WorkerSandman` ephemeral Linux sandbox (`W-102`), `WorkerTestMan` evaluation gates & `WorkerAuditor` signed findings (`W-201`), and autonomous candidate pipelines + Worker CLI/SDK (`W-202`).
+### `0.9` — Dynamic DAGs, channels, ACP and planning
+In plain words: Router can run task graphs (with Worker making them durable), talk over chat channels and IDE protocols, and propose plans.
+- **Orchestration:** LangGraph 1.2 pin, `TaskDagPlan` and `type: parallel` nodes, `BlackboardSticker/v1`, and Worker `RouterGraphDagWorkflow` (`R-201`).
+- **Channels & coding:** `ChannelTransport` with Telegram (`R-202`), and coding-graph handles with an assistive-only ACP adapter (`R-203`).
+- **Planning:** `RouterArchitect` with immune memory recall and the first `NeuroPath` checkpoint (`R-301`).
 
-### `0.12` — Forge HITL, Token Economics & Governed Memory
-- **Forge Control Plane:** Security/Tenant & Worker/TestMan views, deterministic Review Queues emitting Brain `ReportOutcomeObservation` (`F-201`), Supervised Lab Mode, and HITL manifest/policy sync + `forge` CLI (`F-202`).
-- **Economics:** Router agent token economics, OTel metrics, reconciliation, and TestMan economics gates (`R-401`).
-- **Governed Memory:** Signed lifecycle promotion gates, `DualGating`, first-class `no-change` states, lightweight `ProblemThread`, and `Memory Linter` (`B-201`).
+### `0.10` — Effects, tenancy and Constitution
+In plain words: every external write needs a Shield decision, tenants get a lifecycle, and generated code must pass a Shield rule check.
+- **Citadel security:** Effect Authorization and `ADR-0015` encrypted offload (`S-101`), and the Shield `Constitution` gate (`S-202`).
+- **Multi-tenancy:** tenant lifecycle authority, instant suspend and the `tenant` CLI (`S-301`).
+- **Heavy jobs:** `WorkerStrongman` budgets and encrypted output (`W-101`).
 
-### `0.13` — Adaptive Memory, Encrypted Backups & Path RLS
-- **Self-Learning Loop:** Derived `ContextRank`, durable `Procedure BrainEngram` promotion & auto-recall, default-off `epsilon-greedy` exploration in `RouterConductor`, and evaluation governance CLI (`B-202`).
-- **Recovery & Isolation:** `ContextSnapshot/v1` encrypted backup stores and isolated restore drills (`B-301`), plus Engram path-scope least-privilege PostgreSQL RLS isolation (`B-402`).
+### `0.11` — Sandboxes, evaluation and security evidence
+In plain words: untrusted code runs only in a sandbox, candidates get tested and audited, and keys rotate cheaply.
+- **Key rotation & evidence:** KEK rotation/shadow swap, signed `_audit` findings, `SecurityEvidenceQuery` (`S-201`), and the Shield admin CLI with OTLP audit export (`S-102`).
+- **Sandboxes & assurance:** `WorkerSandman` (`W-102`), `WorkerTestMan` and `WorkerAuditor` with signed `_audit` admission (`W-201`), and the candidate pipeline with the Worker CLI/SDK (`W-202`).
 
-### `0.14` — Portability, Compression, Retirement & Prod Parity
-- **Compression & Portability:** Production TOON `ContextProjection` & `EngramIndex` pinning (`R-501`), universal `NeuroPath`-verified `ContextSeed` packages & local-first Registry (`B-501`), and bidirectional SQLite ↔ PostgreSQL `ContextSnapshot` migration (`B-502`).
-- **Verified Retirement:** Multi-owner tenant retirement with legal holds, complete owner erasure receipts, `TenantRetirementProof`, and `tenant retire` CLI (`S-302`).
-- **Production Parity Gate:** `--phase` scaffold removal, live no-mocks `PATH L`/`PATH T` parity matrix, and cross-service `p95` performance baselines (`P-110`).
+### `0.12` — Review queues, token economics and governed memory
+In plain words: humans review candidates in Forge, token spend is measured and reconciled, and memory promotion follows signed rules.
+- **Forge control plane:** security/tenant and Worker/TestMan views, Brain-owned review records and Review Queues (`F-201`).
+- **Economics:** token metrics, reconciliation and release gates (`R-401`).
+- **Governed memory:** promotion gates, `DualGating`, `ProblemThread`, and the Memory Linter as an Auditor policy (`B-201`).
+
+### `0.13` — Adaptive memory, Lab Mode, path RLS and backups
+In plain words: Brain learns reusable procedures, Forge Lab turns them into reviewed candidates, memory is fenced by path, and Brain gets encrypted backups.
+- **Self-learning loop:** `ContextRank`, durable `Procedure BrainEngram` promotion and recall, evaluation governance CLI (`B-202`).
+- **Lab Mode & HITL sync:** supervised Forge Lab Mode, HITL policy sync and `forge` CLI (`F-202`), moved after `B-202` because it consumes its procedures.
+- **Isolation & recovery:** Engram path-scope RLS (`B-401`), then `ContextSnapshot/v1` encrypted backup and restore drills over the complete Brain schema (`B-301`).
+
+### `0.14` — Portability, compression, retirement and the parity gate
+In plain words: compress context, package knowledge for sharing, retire tenants with proof, migrate Brain between databases, and prove local and production behave the same.
+- **Compression & portability:** TOON `ContextProjection` (`R-501`), `ContextSeed` packages and the Brain-owned Registry (`B-501`), then bidirectional SQLite ↔ PostgreSQL migration over the final Brain schema (`B-502`).
+- **Verified retirement:** legal holds, owner erasure receipts and `TenantRetirementProof` (`S-302`).
+- **Release gate:** C0 flag conformance, the no-mocks `PATH L`/`PATH T` parity matrix and `p95` baselines (`P-303`). Each earlier milestone already proves parity for its own seam; this gate runs the combined matrix.
+
+## Open platform concerns (backlog)
+
+These have no milestone yet and are tracked as backlog specs:
+
+- Upgrade path and store migrations (`BKL-CORE-010`), protobuf/API versioning (`BKL-CORE-011`), and the extension compatibility contract (`BKL-CORE-012`).
+- Service observability and SLOs (`BKL-CORE-013`) and release operations (`BKL-CORE-014`).
+- Shield and Worker backup, HA and PITR (`BKL-SHIELD-006`); human user management (`BKL-CORE-007`); mTLS service identity (`BKL-SHIELD-004`).
+- Durable wait-for-input workflows (`BKL-WORKER-002`) stay deferred: human gates end the run with a review item and approval starts a new workflow.
 
 ## Evolutionary Horizon (`0.15+`)
 
 Long-term research and decentralized ecosystem capabilities follow the `0.6 → 0.14` foundation and are tracked as backlog specs in `docs/plans/backlog/` (`acdd roadmap --spec backlog`) and detailed in the [ContextUnity Manifesto](https://contextunity.dev/docs/getting-started/manifesto/):
 
-- **Teacher–Student RLM & LoRA Hot-Swapping:** Distilling high-Q-value trajectories into lightweight LoRA adapters served with zero-downtime hot-swapping (`BKL-WORKER-003`, `BKL-ROUTER-004`).
+- **Teacher–Student RLM & LoRA Hot-Swapping:** Distilling high-Q-value trajectories into lightweight LoRA adapters served with zero-downtime hot-swapping (`BKL-WORKER-003`).
 - **Wire CodecNegotiation & Dialectic Memory:** Immutable-envelope payload codec negotiation (`BKL-CORE-008`), iterative depth-escalating retrieval with Spreading Activation (`BKL-BRAIN-008`), and inter-agent Peer Representations (`BKL-BRAIN-009`).
 - **ContextStorage & Federated P2P Mesh:** WAL/CRDT differential edge sync (`BKL-CORE-009`), WireGuard/Tailscale P2P transport (`BKL-EXT-004`), and `ContextHub` governed seed exchange (`BKL-EXT-002`).
 - **M2M Economy & Escrow:** Temporal-backed agent hiring, Shield-governed wallets, and experience tokenization (`BKL-EXT-006`).

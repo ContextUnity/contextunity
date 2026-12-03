@@ -107,6 +107,32 @@ Worker execution permissions are `Permissions.ROUTER_EXECUTE` and
 See [Project and tenant registration](project-tenant-registration.md) for the
 registration and tenant-scope rules.
 
+### Synchronous verification helpers
+
+[`verify_token_string`](../../packages/core/src/contextunity/core/token_utils/serialization.py),
+`extract_and_verify_token_from_grpc_metadata`, and
+`extract_and_verify_token_from_http_request` return `None` for an invalid
+signature or payload, a non-finite `exp_unix`, or an expired token. The HTTP
+helper also rejects an expired `request.context_token`. Only
+`ServicePermissionInterceptor` and the local operator mint self-check pass
+`allow_expired=True`; the interceptor then enforces expiry itself with a
+distinct `token expired` denial.
+
+These helpers do not check revocation. Revocation is enforced by
+`ServicePermissionInterceptor` through `is_token_revoked`, and by Shield
+`IssueSessionToken` for a renewing parent session token. A handler that verifies
+a token only through a synchronous helper accepts a revoked but unexpired token.
+
+### Shield policy administration
+
+`SyncProjectPolicy` with a `shield-admin:{project}` token is attenuation-only:
+`set_permissions` and `set_tenants` may keep or narrow the stored ceiling (the
+project's own tenant is always allowed), and any added entry returns
+`forbidden`. Widening a permission or tenant ceiling is a platform-operator
+action through the local `contextshield project-policy` CLI, which writes the
+Shield database directly. See [Shield service](shield-service.md) and
+[Shield policy sync](../runbooks/shield-policy-sync.md).
+
 ### Revocation vs Key Resolution
 
 Redis-backed revocation and signing-key resolution intentionally have different
@@ -174,7 +200,22 @@ Prompt handling has two explicit modes. Both compute `prompt_version` from promp
 6. Shield permits prompt reads only when tenant scope matches, verified token `project_id` owns the prompt path, and `agent_id` matches the owning node. No prompt-specific read permission is required.
 7. Router verifies the fetched prompt hash against `prompt_version` before invoking the LLM.
 
-API-key reads remain stricter than prompt reads: Shield requires `shield:secrets:read:{tenant}/api_keys/{suffix}` for API-key paths. Bootstrap writes remain coarse (`shield:secrets:write`) so Shield project policy does not need per-path write permissions.
+API-key reads remain stricter than prompt reads: Shield requires `shield:secrets:read:{tenant}/api_keys/{suffix}` for API-key paths, and it matches the `api_keys` segment case-insensitively. Bootstrap writes remain coarse (`shield:secrets:write`) so Shield project policy does not need per-path write permissions.
+
+---
+
+## Data-scope confinement
+
+- **Router GCS tools**: [`gcs_upload`](../../services/router/src/contextunity/router/modules/tools/gcs_tools.py),
+  `gcs_download`, and `gcs_list` treat agent-supplied paths as relative to `{tenant}/{project}/`, derived from
+  the verified execution token's single tenant and `ProjectBound` binding.
+  Absolute, traversal, empty-segment, and backslash paths are rejected; a token
+  without a project binding or a single concrete tenant fails closed. `gcs_list`
+  returns names relative to that scope.
+- **Brain conversation history**: `QueryConversationHistory` applies the user
+  check to every projection for callers without `admin:read`. User-bound tokens
+  are therefore refused the `older_than` and `trace_related` projections, which
+  carry no user selector.
 
 ---
 

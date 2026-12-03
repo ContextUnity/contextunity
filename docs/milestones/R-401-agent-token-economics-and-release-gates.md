@@ -6,8 +6,6 @@ status: planned
 services:
   - router
   - worker
-  - brain
-  - core
 release: "0.12"
 owners:
   - services/router/src/contextunity/router/modules/observability/otlp_profile.py
@@ -29,6 +27,10 @@ invariants:
 ## Outcome and Purpose
 
 Turn token economics into a measured runtime and release-engineering contract over `ModelInvocationGateway`, `RunRecorder`, Brain Execution Trace, OTLP export, and `WorkerTestMan` (`W-201`): export bounded OTel Metrics (including cache-read, cache-creation, reasoning, and audio token breakdowns), reconcile totals across boundaries, and enforce reproducible cost/quality release gates.
+
+Sibling boundary: the ContextUnity ACDD repository exports its own OTLP
+telemetry for ACDD task runs. That exporter is ACDD-owned; this milestone covers
+Router model-invocation metrics only, and the two share no instruments or code.
 
 ---
 

@@ -1,6 +1,6 @@
 ---
 # site.yml -- ContextUnity full stack deployment
-# Each service deploys into /opt/context<svc>/ (isolated, no shared monorepo)
+# Each service deploys into /opt/contextunity/<svc>/ (isolated, no shared monorepo)
 #
 # Usage:
 #   ansible-playbook playbooks/site.yml                    # Full deploy
@@ -42,7 +42,7 @@
       when: "'temporal' in (cu_data_services | default([]))"
       tags: [data, temporal]
 
-    # -- App: sync code into /opt/context<svc>/ --
+    # -- App: sync code into /opt/contextunity/<svc>/ --
     - role: contextunity
       when: cu_app_services | default([]) | length > 0
       tags: [app, sync]

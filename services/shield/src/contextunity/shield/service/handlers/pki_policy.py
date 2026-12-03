@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING
 
 from contextunity.core import contextunit_pb2
@@ -48,6 +48,27 @@ def verify_admin_token(db: ShieldDB, respond: ShieldResponseFactory, token_str: 
     return project_id, None
 
 
+def _widening_entries(requested: list[str], ceiling: Iterable[str]) -> list[str]:
+    return sorted(set(requested).difference(ceiling))
+
+
+def _platform_admin_required(
+    respond: ShieldResponseFactory, project_id: str, field: str, widened: list[str]
+) -> ContextUnit:
+    logger.warning(
+        "SECURITY: denied project-admin policy widening project=%s field=%s entries=%s", project_id, field, widened
+    )
+    return respond(
+        {
+            "error": "forbidden",
+            "message": (
+                f"Project admin token may only preserve or narrow {field}; widening {widened} requires the "
+                "platform operator (local `contextshield project-policy` with SHIELD_MASTER_KEY)"
+            ),
+        }
+    )
+
+
 async def sync_project_policy(
     db: ShieldDB,
     respond: ShieldResponseFactory,
@@ -55,7 +76,14 @@ async def sync_project_policy(
     request: ContextUnit,
     context: ShieldServicerContext,
 ) -> ContextUnit:
-    """Apply a project-admin policy or revocation operation."""
+    """Apply a project-admin policy or revocation operation.
+
+    A ``shield-admin:{project}`` token is attenuation-only for policy ceilings:
+    ``set_permissions`` and ``set_tenants`` may preserve or narrow the stored
+    sets (the project's own tenant is always allowed) and return ``forbidden``
+    for any added entry. Widening is reserved to the platform operator's local
+    CLI, which writes the Shield database directly.
+    """
     project_id, error = verify_admin_token(db, respond, extract_bearer_token(context))
     if error is not None:
         return error
@@ -78,10 +106,19 @@ async def sync_project_policy(
                         "message": "Project admin token cannot grant reserved administrative permissions",
                     }
                 )
+            current = db.get_policy(project_id)
+            ceiling: tuple[str, ...] = current.allowed_permissions if current else ()
+            if widened := _widening_entries(permissions, ceiling):
+                return _platform_admin_required(respond, project_id, "permissions", widened)
             policy = db.update_policy(project_id, only_permissions=permissions)
             return respond({"status": "ok", "allowed_permissions": list(policy.allowed_permissions)})
         case "set_tenants":
             tenants = [entry.strip() for entry in payload_str_list(payload, "allowed_tenants") if entry.strip()]
+            current = db.get_policy(project_id)
+            # The project's own tenant is always grantable (see IssueSessionToken).
+            ceiling = (*(current.allowed_tenants if current else ()), project_id)
+            if widened := _widening_entries(tenants, ceiling):
+                return _platform_admin_required(respond, project_id, "tenants", widened)
             policy = db.update_policy(project_id, only_tenants=tenants)
             return respond({"status": "ok", "allowed_tenants": list(policy.allowed_tenants)})
         case "reset_hmac":

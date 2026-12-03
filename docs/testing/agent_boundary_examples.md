@@ -1,6 +1,6 @@
 ---
 title: "Agent Boundary Examples"
-doc_type: contract
+doc_type: guide
 ---
 
 # Agent Boundary Examples

@@ -66,7 +66,9 @@ uv run contextworker temporal --modules memory-synthesis
 Start `MemorySynthesisWorkflow` on task queue `memory-synthesis` with a JSON
 request containing only the typed `MemorySynthesisRequest` fields. Temporal's
 workflow remains deterministic; all Brain, Trace and UDB effects execute inside
-`contextunity.worker.memory_synthesis.run` with an explicit ten-minute activity
+the Temporal activity named `contextunity.worker.memory_synthesis.run`
+([`run_memory_synthesis_activity`](../../services/worker/src/contextunity/worker/jobs/memory_synthesis.py)
+in module `contextunity.worker.jobs.memory_synthesis`) with an explicit ten-minute activity
 timeout and one engine-level attempt. The shared observer owns its own bounded,
 idempotent delivery attempts.
 

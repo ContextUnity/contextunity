@@ -10,11 +10,12 @@ services:
   - router
   - cli
   - core
+  - sdk
 release: "0.14"
 owners:
   - packages/core/protos/shield.proto
   - packages/core/protos/brain.proto
-  - packages/core/src/contextunity/core/sdk/clients/brain/
+  - packages/sdk/src/contextunity/sdk/clients/brain/
   - services/shield/src/contextunity/shield/db/
   - services/shield/src/contextunity/shield/secrets/
   - services/shield/src/contextunity/shield/service/
@@ -27,6 +28,8 @@ depends_on:
   - S-101
   - B-201
   - B-301
+  - P-205
+  - S-002
 invariants:
   - "INV-RETIREMENT-HOLD-AND-PONR: Active legal/retention holds transition a retiring tenant to an explicit held (retained-under-hold) state keeping access revoked and emitting zero TenantErasureIntent; cancelling retirement before the point of no return restores suspended (never active)."
   - "INV-NO-GENERIC-KEY-DESTRUCTION-RPC: Shield introduces no generic DeleteTenant or epoch key-destruction RPC; Shield purges tenant-scoped ShieldVault secrets under TenantErasureIntent and commits final retired status with a signed TenantRetirementProof + metadata-only audit tombstone only after complete owner receipts verify."
@@ -41,6 +44,14 @@ invariants:
 ## Outcome and Purpose
 
 Deliver end-to-end verified tenant retirement (`P9-L`) in `0.14` across Shield, Brain, Worker, Router, and CLI: `BeginTenantTransition(retiring)`, legal/retention-hold evaluation committing explicit `held` (`retained-under-hold`) state without destructive erasure, pre-PONR cancel-to-`suspended` semantics, `TenantErasureIntent` -> `EffectAuthorizationDecision` gating, Brain full-family inventory/tombstone-preserving purge + signed owner erasure receipts, ShieldVault tenant-secret purge receipt, Worker multi-owner orchestration + `contextunity tenant retire` CLI, and `CommitTenantTransition(retired, proof_digest)` producing a signed `TenantRetirementProof` and metadata-only audit tombstone (with zero generic `DeleteTenant` or epoch key-destruction RPC).
+
+`retiring`, `held`, and `retired` are members of the closed tenant state enum
+that [S-301](S-301-tenant-lifecycle-authority.md) reserves; this milestone is
+the only one that admits transitions into them. Retirement commands require the
+platform-admin principal defined by [S-002](S-002-signer-cross-tenant-policy-and-recovery.md).
+Brain retirement records added under `brain/retirement/` register their
+`ContextSnapshot/v1` disposition in the [B-301](B-301-context-snapshot-backup-and-restore-proof.md)
+family registry in the Brain task that adds them.
 
 ---
 
@@ -112,10 +123,11 @@ contract_revision: 2
 depends_on:
   - tenant-legal-holds-and-erasure-intent
   - B-301
+  - P-205:sdk-package-extraction-and-wheel-proof
 tags: [default]
 scope:
   - packages/core/protos/brain.proto
-  - packages/core/src/contextunity/core/sdk/clients/brain/
+  - packages/sdk/src/contextunity/sdk/clients/brain/
   - services/brain/src/contextunity/brain/retirement/
   - services/brain/tests/test_tenant_retirement.py
 status: planned
@@ -124,6 +136,7 @@ invariants:
   - "INV-BRAIN-ERASURE-RECEIPT-COMPLETENESS"
 acceptance_criteria:
   - "GIVEN a suspended tenant with an active legal/retention hold WHEN Brain inventory/hold activity runs THEN Brain returns exact retained resource refs and performs zero deletions."
+  - "GIVEN the B-301 family-registry contract test WHEN run after this task THEN every brain/retirement table has a ContextSnapshot disposition."
   - "GIVEN a suspended tenant with B-301 backup/restore proof, zero holds, and fresh TenantErasureIntent EffectAuthorizationDecision WHEN Brain executes retirement purge THEN all tenant rows across every Brain family are purged idempotently on SQLite and PostgreSQL (preserving non-resurrectable purge tombstones) and a signed owner erasure receipt is emitted."
 subtasks:
   - subtask_ref: brain-tenant-inventory-and-hold-refs

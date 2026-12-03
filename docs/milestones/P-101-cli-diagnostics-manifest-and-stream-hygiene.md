@@ -19,7 +19,9 @@ owners:
   - packages/core/src/contextunity/core/sdk/streaming/bidi.py
   - packages/core/src/contextunity/core/exceptions.py
   - services/router/src/contextunity/router/service/mixins/stream.py
-depends_on: []
+depends_on:
+  - P-003
+  - P-102
 invariants:
   - "INV-CLI-SECRET-SAFE-OUTPUT: CLI-owned terminal errors and live managed-child streams never expose raw CLI-known secret values, raw captured subprocess output, or unredacted caught exception text; short CLI-known secrets suppress the affected line."
   - "INV-MANIFEST-NO-DEAD-FIELDS: ContextUnity project manifest schemas contain only fields with active runtime consumers; schema-only dead fields fail closed."
@@ -36,6 +38,7 @@ Close three concrete, independent platform hygiene debts verified in live `packa
 1. **CLI secret-safe output boundary** (distilled from `H-platform-universal-cli-diagnostics`, excluding the retired Python Forge MCP launcher): close remaining raw terminal output leaks in `watcher.py`, `local/supervisor_process.py`, `local/systemd.py`, and `tui/projects.py`.
 2. **Dead manifest schema cleanup**: remove `ObservabilitySection.health_probe`, `readiness_check_mode`, and `expected_tools` in `packages/core/src/contextunity/core/manifest/models.py` (zero runtime consumers) and tighten broad `except Exception` catches in touched Core/CLI paths.
 3. **Live BiDi stream contract & `DEF-001`**: fix the `track_stream()` auth-denial registration leak in `services/router/src/contextunity/router/service/mixins/stream.py` and add the real in-process live Router gRPC cancel/reconnect contract test for `StreamLoopControl`.
+4. **Exception hygiene and Core/CLI dead code**: typed boundary exceptions with lint enforcement, then a Core/CLI dead-tail sweep after [P-003](P-003-core-token-verification-and-transport-hardening.md) and [P-102](P-102-cli-operator-credential-hardening.md) settle the same files.
 
 ---
 
@@ -47,7 +50,8 @@ Close three concrete, independent platform hygiene debts verified in live `packa
 task_ref: cli-safe-diagnostics
 target: "Route CLI managed-child output, systemd errors, watcher errors, and TUI logger diagnostics through one bounded secret-safe formatting boundary"
 contract_revision: 1
-depends_on: []
+depends_on:
+  - P-102:cli-isolation-lint
 tags: [default]
 scope:
   - packages/cli/src/contextunity/cli/watcher.py
@@ -123,27 +127,68 @@ subtasks:
     title: "Add real in-process Router gRPC contract test verifying StreamLoopControl cancellation and reconnect closure"
 ```
 
-### task: exception-hygiene-and-codebase-cleanup
+### task: exception-hygiene-and-lint
 
 ```yaml
-task_ref: exception-hygiene-and-codebase-cleanup
-target: "Audit and clean duplicate/dead/legacy code via ACDD code-map checks, replace bare service raises with ContextUnityError, eliminate silent except-Exception swallows, and add lint enforcement"
-contract_revision: 1
-depends_on: []
+task_ref: exception-hygiene-and-lint
+target: "Replace bare builtin raises on Core auth and service-boundary paths with ContextUnityError subclasses, eliminate silent except-Exception swallows in Router platform tools, and add lint enforcement"
+contract_revision: 2
+depends_on:
+  - P-003:token-verification-and-session-caching
 tags: [default]
 scope:
   - packages/core/src/contextunity/core/exceptions.py
-  - services/router/src/contextunity/router/cortex/compiler/platform_tools/executor.py
+  - packages/core/src/contextunity/core/security/
+  - services/router/src/contextunity/router/cortex/compiler/platform_tools/
   - tests/contracts/test_exception_hygiene.py
 status: planned
 invariants:
   - "INV-EXCEPTION-AND-CODEBASE-HYGIENE"
 acceptance_criteria:
-  - "GIVEN ACDD code-map duplicates, dead_tails, and lint scans across core packages and services WHEN initial cleanup completes THEN verified dead code, legacy remnants, and duplicated helpers are removed or consolidated without breaking tests."
-  - "GIVEN silent except-Exception swallows in Router cortex/platform_tools and bare raise ValueError/TypeError/RuntimeError at service boundaries WHEN audited and fixed THEN typed ContextUnityError subclasses and narrowed/logged catches apply with automated Ruff/lint enforcement."
+  - "GIVEN silent except-Exception swallows in Router cortex/compiler/platform_tools and bare raise ValueError/TypeError/RuntimeError at service boundaries WHEN audited and fixed THEN typed ContextUnityError subclasses and narrowed, logged catches apply under automated Ruff/lint enforcement."
+  - "K14 (builtin PermissionError/ValueError on Core auth paths vs the ContextUnityError invariant): GIVEN an authentication or authorization failure in Core security WHEN raised THEN it is a ContextUnityError subclass mapped by the central gRPC error mapper."
 subtasks:
-  - subtask_ref: codebase-duplicates-dead-legacy-audit
-    title: "Run workspace-wide ACDD duplicates, dead_tails, and legacy-remnant audit and remove/consolidate confirmed findings"
-  - subtask_ref: exception-hygiene-fixes-and-lint-rule
-    title: "Eliminate silent except-Exception swallows and bare service raises, and wire automated Ruff/lint enforcement"
+  - subtask_ref: exception-hygiene-fixes
+    title: "Replace builtin raises on auth/service boundaries and narrow silent catches in Router platform tools"
+  - subtask_ref: exception-lint-rule
+    title: "Wire the Ruff/contract lint rule that keeps the boundary exception invariant enforced"
 ```
+
+### task: core-and-cli-dead-code-cleanup
+
+```yaml
+task_ref: core-and-cli-dead-code-cleanup
+target: "Remove verified dead and legacy Core/CLI code found by ACDD duplicates and dead_tails scans, including the audit-listed Core dead helpers"
+contract_revision: 1
+depends_on:
+  - exception-hygiene-and-lint
+  - cli-safe-diagnostics
+  - P-003:permission-attenuation-closure
+  - P-003:token-verification-and-session-caching
+  - P-102
+tags: [default]
+scope:
+  - packages/core/src/contextunity/core/permissions/
+  - packages/core/src/contextunity/core/grpc_metadata.py
+  - packages/core/src/contextunity/core/token_utils/grpc.py
+  - packages/cli/src/contextunity/cli/
+  - packages/core/tests/
+status: planned
+invariants:
+  - "INV-EXCEPTION-AND-CODEBASE-HYGIENE"
+acceptance_criteria:
+  - "GIVEN ACDD duplicates and dead_tails scans over packages/core and packages/cli WHEN cleanup completes THEN verified dead code, legacy remnants, and duplicated helpers are removed or consolidated with zero test regressions."
+  - "K15 (dead extract_* gRPC helpers in token_utils/grpc.py, NAMESPACE_PROFILES, ToolPolicy.denied_patterns, legacy aliases): GIVEN the cleanup WHEN code_map_impact reports zero production callers THEN each is deleted; any symbol with a live caller is kept and recorded."
+subtasks:
+  - subtask_ref: core-cli-dead-tail-removal
+    title: "Remove K15 dead helpers and other verified Core/CLI dead tails with impact proofs"
+```
+
+The token-verification hotfix of 2026-12-03 (audit `C4`) edits
+`token_utils/grpc.py`; re-verify that file before removing the `extract_*`
+helpers. Router, Brain, Shield, Worker, and Forge dead code belongs to their
+hardening milestones ([R-104](R-104-router-runtime-hardening.md),
+[B-002](B-002-brain-storage-and-handler-hardening.md),
+[S-003](S-003-shield-service-hardening.md),
+[W-002](W-002-worker-runtime-hardening.md),
+[F-001](F-001-forge-posture-legacy-cleanup-and-lineage-views.md)).

@@ -63,4 +63,4 @@ Worktrees live at `.worktrees/<run_name>` (or `.worktrees/<milestone-prefix>-<sl
 - **Lockstep releases**: All workspace packages (`packages/*`, `services/*`) release synchronously at `vX.Y.Z` per [release.md](docs/development/release.md); never bump a single package independently.
 - **Docstrings**: State inputs, effects, return values, and fail-closed errors directly from live implementation in affirmative present tense; do not document absent behavior or uncalled components.
 - **MemPalace (`mempalace-cu`)**: Read-only historical context (`search`, KG queries, concise diary notes) verified against current source; never mine, sync, or mutate ContextUnity source/docs into MemPalace.
-- **Sibling repositories**: Traverse plans live in `projects/traverse`; Commerce (`EC-*`) lives in `contextunity-ext-commerce`; Knowledge Base (`BS-*`) lives in `contextunity-ext-kb`.
+- **Sibling repositories**: Traverse plans live in `projects/traverse-pim`; Commerce (`EC-*`) lives in `contextunity-ext-commerce`; Knowledge Base (`BS-*`) lives in `contextunity-ext-kb`.

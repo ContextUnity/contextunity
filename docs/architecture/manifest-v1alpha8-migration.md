@@ -1,14 +1,18 @@
 ---
-title: "Project Manifest v1alpha8 Contract"
+title: "Project Manifest v1alpha10 Contract"
 doc_type: architecture
 ---
 
-# Project Manifest v1alpha8 Contract
+# Project Manifest v1alpha10 Contract
 
 The Core manifest models under
 `packages/core/src/contextunity/core/manifest/` define the project contract.
 The [Core example](../../packages/core/src/contextunity/core/manifest/examples/contextunity.project.yaml)
-shows a complete current manifest. Use `apiVersion: contextunity/v1alpha8`.
+shows a complete current manifest. Use `apiVersion: contextunity/v1alpha10` and `kind: ContextUnityProject`;
+the models also accept `contextunity/v1alpha8`. Every manifest declares `project` and `services`;
+`router` is required when `services.router.enabled` is true. Standalone tools under
+`router.tools` (`v1alpha10`) are specified in [ADR-0021](../adr/0021-manifest-v1alpha10-standalone-tools-and-direct-execution.md)
+and [manifest-specification.md](manifest-specification.md).
 
 ## Configuration authority
 
@@ -71,8 +75,9 @@ See [project and tenant registration](project-tenant-registration.md).
 
 ## Deployment use
 
-The manifest loader accepts `contextunity/v1alpha8`. Check each deployed
-manifest against the Core example and current models before bootstrap. The
+The manifest loader accepts `contextunity/v1alpha10` and `contextunity/v1alpha8`. Check each deployed
+manifest against the Core example and current models before bootstrap
+(`contextunity router validate --manifest <path>`). The
 no-Shield bootstrap and prompt-integrity path uses `CU_PLATFORM_SECRET`;
 Shield-backed projects set `services.shield.enabled: true` and provision
 Shield before bootstrap. Registration does not itself grant Shield permissions.

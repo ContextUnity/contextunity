@@ -137,7 +137,7 @@ When model pools execute candidates across different strategies, budget prefligh
 #### 6.2 Budget Provenance & Dynamic Narrowing (C0 vs C1)
 
 1. **Deployment Ceiling (C0)**: Configured in `RouterConfig` (`CU_ROUTER_VERDICT_MAX_COST_MICROS`, default $100 USD / 100,000,000 micros).
-2. **Tenant Manifest Policy (C1)**: Declared in `contextunity.manifest.yaml` under `ModelPoolConfig.budget` and `RouterConductorConfig.budget`, using `BudgetConfig(max_cost_micros, currency="USD")`.
+2. **Tenant Manifest Policy (C1)**: Declared in `contextunity.project.yaml` under `ModelPoolConfig.budget` and `RouterConductorConfig.budget`, using `BudgetConfig(max_cost_micros, currency="USD")`.
 3. **Fail-Closed Narrowing Rule**: Runtime censor and pool executors strictly apply `_narrow_int(c1, c0)`: tenant manifests can only narrow (tighten) operator limits, never widen them.
 
 #### 6.3 Prompt Caching and Unified Model Pricing Catalog

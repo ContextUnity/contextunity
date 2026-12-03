@@ -1,6 +1,6 @@
 ---
 title: "Tenant policy test examples"
-doc_type: contract
+doc_type: guide
 ---
 
 # Tenant policy test examples

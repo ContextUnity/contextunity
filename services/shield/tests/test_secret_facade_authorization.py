@@ -9,9 +9,10 @@ from contextunity.core import contextunit_pb2
 from contextunity.core.authz.context import VerifiedAuthContext, reset_auth_context, set_auth_context
 from contextunity.core.sdk.payload import get_dict_list
 from contextunity.core.tokens import ContextToken
-from contextunity.shield.config import ShieldConfig
+from contextunity.shield.config import SecretBackendType, ShieldConfig
 from contextunity.shield.helpers import request_payload
 from contextunity.shield.service.shield_service import ShieldService, make_response
+from cryptography.fernet import Fernet
 from tenant_transport_context import AbortContext
 
 ContextUnit = contextunit_pb2.ContextUnit
@@ -173,3 +174,40 @@ async def test_public_secret_writes_reject_traversal_before_backend_effect(servi
     _set_verified_secret_token(("shield:secrets:read",))
     response = await service.ListSecrets(_request({"prefix": "", "tenant_id": _TENANT_ID}), AbortContext())
     assert request_payload(response)["secrets"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ("service/api_keys/openai", "service/API_KEYS/openai", "service//Api_Keys/openai"))
+async def test_public_get_secret_requires_exact_permission_for_api_key_spellings(
+    service: ShieldService, path: str
+) -> None:
+    _set_verified_secret_token(("shield:secrets:read",))
+    context = AbortContext()
+
+    with pytest.raises(grpc.RpcError):
+        await service.GetSecret(_request({"path": path, "tenant_id": _TENANT_ID}), context)
+
+    assert context.code() == grpc.StatusCode.PERMISSION_DENIED
+
+
+@pytest.mark.asyncio
+async def test_public_get_secret_never_serves_shield_process_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The dev env backend is memory-only: GetSecret cannot read SHIELD_MASTER_KEY or other process env."""
+    monkeypatch.setenv("SHIELD_MASTER_KEY", Fernet.generate_key().decode())
+    config = ShieldConfig(
+        dev_mode=True,
+        shield_secret_backend=SecretBackendType.ENV,
+        shield_db_path=str(tmp_path / "shield.db"),
+    )
+    env_service = ShieldService(config)
+    _set_verified_secret_token(("shield:secrets:read",))
+    try:
+        response = await env_service.GetSecret(
+            _request({"path": "shield/master/key", "tenant_id": _TENANT_ID}), AbortContext()
+        )
+    finally:
+        reset_auth_context()
+
+    assert request_payload(response)["error"] == "not_found"

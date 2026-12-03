@@ -8,6 +8,7 @@ services:
   - brain
   - worker
   - core
+  - sdk
 release: "0.11"
 owners:
   - packages/core/protos/shield.proto
@@ -20,6 +21,8 @@ owners:
 depends_on:
   - S-101
   - W-101
+  - P-205
+  - S-301
 invariants:
   - "INV-SHIELD-ENVELOPE-ROTATION-AND-SHADOW-SWAP: Routine KEK epoch rotation performs O(1) metadata-only wrapped_dek re-wrapping in Shield + Brain version-checked pointer CAS without re-uploading S3 object bytes; full Worker PATH L/T shadow ciphertext replacement runs only on explicit emergency DEK/object re-encryption with grace-window live-ref verification."
   - "INV-SHIELD-SIGNED-AUDIT-FINDINGS: Derived _audit security/governance findings require a Shield-verified signature envelope bound to issuer, subject_tenant_id, subject digest, and key epoch, carrying zero raw tenant evidence."
@@ -79,6 +82,7 @@ target: "Implement Shield signing and verification contract for derived _audit f
 contract_revision: 2
 depends_on:
   - S-101
+  - S-301:tenant-lifecycle-state-registry
 tags: [default]
 scope:
   - packages/core/protos/shield.proto
@@ -106,10 +110,11 @@ target: "Expose bounded, tenant/project/platform-authorized SecurityEvidenceQuer
 contract_revision: 2
 depends_on:
   - signed-audit-finding-envelope
+  - P-205:sdk-package-extraction-and-wheel-proof
 tags: [default]
 scope:
   - packages/core/protos/shield.proto
-  - packages/core/src/contextunity/core/sdk/clients/shield.py
+  - packages/sdk/src/contextunity/sdk/clients/shield.py
   - services/shield/src/contextunity/shield/service/handlers/security_evidence.py
   - services/shield/tests/test_security_evidence_query.py
 status: planned

@@ -9,6 +9,7 @@ from __future__ import annotations
 import grpc
 from contextunity.core.grpc_metadata import (
     GRPC_AUTH_HEADER,
+    GrpcInvocationContext,
     extract_bearer_token,
     invocation_metadata_from_context,
 )
@@ -39,10 +40,13 @@ def extract_token_from_grpc_metadata(
 
 
 def extract_and_verify_token_from_grpc_metadata(
-    context: grpc.ServicerContext,
+    context: GrpcInvocationContext,
     verifier_backend: AuthBackend,
 ) -> ContextToken | None:
-    """Extract and securely verify ContextToken from gRPC metadata."""
+    """Extract and verify a ContextToken from gRPC metadata; return None if invalid or expired.
+
+    Revocation is not checked; async callers use ``security.backend_resolver.is_token_revoked``.
+    """
     try:
         token_str = extract_bearer_token(context)
         if token_str:

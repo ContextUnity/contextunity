@@ -8,10 +8,6 @@
 #   ./deploy.sh --limit cu-services      # Specific host
 #   PLAYBOOK=deploy.yml ./deploy.sh      # Fast code-only deploy
 #   PLAYBOOK=status.yml ./deploy.sh      # Check status
-#
-# CellEdge cutover: read ../deployment.md#offline-celledge-cutover before a
-# Stage migration. Deploy/restart does not migrate CellEdges; run the one-shot
-# migration on cu-brain with the documented backup and systemd credential.
 set -euo pipefail
 
 for argument in "$@"; do

@@ -321,6 +321,7 @@ services:
       SHIELD_MASTER_KEY: ${SHIELD_MASTER_KEY:-}
       SHIELD_MASTER_KEY_FILE: /data/shield/master.key
       SHIELD_DB_PATH: /data/shield/shield.db
+      SHIELD_SECRET_BACKEND: sqlite
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:

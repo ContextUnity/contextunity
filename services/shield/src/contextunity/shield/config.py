@@ -42,8 +42,8 @@ class ShieldConfig(ServiceConfig):
 
     # Secret Store Configuration
     shield_secret_backend: SecretBackendType = Field(
-        default=SecretBackendType.ENV,
-        description="Backend for storing secrets: env, sqlite, postgres, vault",
+        default=SecretBackendType.SQLITE,
+        description="Backend for storing secrets: sqlite (persistent) or env (in-memory, DEV_MODE only)",
     )
     shield_secret_dsn: str = Field(
         default="",

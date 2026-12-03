@@ -6,12 +6,9 @@ status: planned
 services:
   - forge
   - cli
-  - router
   - worker
-  - brain
-  - shield
-  - core
-release: "0.12"
+  - sdk
+release: "0.13"
 owners:
   - services/forge/src/contextunity/forge/lab/
   - services/forge/src/contextunity/forge/cli/
@@ -23,7 +20,11 @@ depends_on:
   - F-201
   - W-202
   - S-201
+  - B-202
+  - P-004
+  - P-205
 invariants:
+  - "INV-FORGE-SYNC-STATELESS: Forge sync and Lab modules hold no durable state; manifest-diff submissions and approvals are Brain review items (F-201), and activation runs as a Worker policy_sync workflow whose state is its WorkflowRunRecord."
   - "INV-FORGE-LAB-COMPOSES-ONLY: Forge Lab Mode composes B-101 Headless Lab reads, R-301 RouterArchitect candidates (including manifest/template diffs synthesized from governed Procedure BrainEngrams or UDB cases), W-202 Sandman/TestMan execution, and F-201 Review Queues without becoming a loop runtime or autonomous merger."
   - "INV-LAB-ADAPTER-SCOPED: External coding-agent adapters (such as pi-coding-agent) execute strictly within attenuated ContextToken scopes and confined worktree boundaries with zero direct DB or secret access."
   - "INV-HITL-POLICY-AND-CANDIDATE-SYNC: Project-manifest, graph-template, and security-policy deltas submitted from CI/CD or Lab Mode enter F-201 Review Queues (verifying NeuroPath S-202 Constitution + W-202 TestMan receipts when agent-generated) for explicit human approval before invoking Shield SyncProjectPolicy and Router RegisterManifest; CI runners and Lab agents never hold raw Shield admin keys."
@@ -34,7 +35,15 @@ invariants:
 
 ## Outcome and Purpose
 
-Close `CP-8B` and the governed workflow-evolution / CI registration pipeline in `0.12`: compose Headless Lab (`B-101`), `RouterArchitect` (`R-301`), `Constitution` + `Sandman`/`TestMan` (`W-202`), and Review Queues (`F-201`) inside Forge Lab Mode so supervised agents can turn repeated procedures (`Procedure BrainEngrams`) or recurring `UDB` faults into tested manifest/graph/adapter candidate diffs, deliver the canonical `contextunity forge status|docs|review|lab` CLI, and gate CI/CD and Lab candidate diffs behind `F-201` explicit human approval before Worker-orchestrated atomic sync into Shield and Router with signed `ActivationReceipt` and `SecurityAuditRecord` trails.
+This milestone ships in `0.13`, after [B-202](B-202-contextrank-procedures-eval-governance-and-cli.md)
+delivers governed durable `Procedure BrainEngrams`, because Lab Mode turns those
+procedures into candidates. `ActivationReceipt` and the `NeuroPath` receipts
+are the Core types owned by [P-004](P-004-neuropath-receipt-and-orchestration-vocabulary.md).
+Human approval is a Brain review decision; approval starts the Worker
+`policy_sync` workflow, so no workflow parks waiting for input
+(`BKL-WORKER-002` stays deferred).
+
+Close `CP-8B` and the governed workflow-evolution / CI registration pipeline: compose Headless Lab (`B-101`), `RouterArchitect` (`R-301`), `Constitution` + `Sandman`/`TestMan` (`W-202`), and Review Queues (`F-201`) inside Forge Lab Mode so supervised agents can turn repeated procedures (`Procedure BrainEngrams`) or recurring `UDB` faults into tested manifest/graph/adapter candidate diffs, deliver the canonical `contextunity forge status|docs|review|lab` CLI, and gate CI/CD and Lab candidate diffs behind `F-201` explicit human approval before Worker-orchestrated atomic sync into Shield and Router with signed `ActivationReceipt` and `SecurityAuditRecord` trails.
 
 ---
 
@@ -45,10 +54,11 @@ Close `CP-8B` and the governed workflow-evolution / CI registration pipeline in 
 ```yaml
 task_ref: forge-lab-mode-workspace-and-agent-adapters
 target: "Compose supervised Forge Lab Mode workspace, procedure-to-workflow candidate packaging, and bounded external coding-agent adapter contract (including pi-coding-agent)"
-contract_revision: 2
+contract_revision: 3
 depends_on:
   - F-201
   - W-202
+  - B-202:procedure-promotion-immune-recall-and-eval-governance
 tags: [default]
 scope:
   - services/forge/src/contextunity/forge/lab/
@@ -99,13 +109,14 @@ subtasks:
 ```yaml
 task_ref: manifest-diff-ingestion-and-hitl-approval-sync
 target: "Build Forge CI + Lab candidate manifest diff API, NeuroPath receipt check, F-201 Review Queue HITL gate, and Worker-orchestrated Shield/Router activation sync"
-contract_revision: 2
+contract_revision: 3
 depends_on:
   - forge-cli-surface
   - S-201
+  - P-004:neuropath-and-orchestration-contract-models
 tags: [default]
 scope:
-  - packages/core/src/contextunity/core/sdk/clients/forge.py
+  - packages/sdk/src/contextunity/sdk/clients/forge.py
   - services/forge/src/contextunity/forge/sync/
   - services/worker/src/contextunity/worker/jobs/policy_sync.py
   - services/forge/tests/test_hitl_policy_sync.py
@@ -114,7 +125,9 @@ status: planned
 invariants:
   - "INV-HITL-POLICY-AND-CANDIDATE-SYNC"
   - "INV-FORGE-SYNC-AUDITED"
+  - "INV-FORGE-SYNC-STATELESS"
 acceptance_criteria:
+  - "GIVEN a pending manifest-diff submission WHEN Forge restarts THEN the submission is read back as a Brain review item and no Forge-local file or table holds it."
   - "GIVEN a CI manifest submission or Lab-generated workflow diff (with verified S-202 Constitution and W-202 TestMan NeuroPath receipts) WHEN ingested by Forge THEN Forge computes a deterministic security/graph diff, gates behind an F-201 human review item, and upon explicit human approval syncs Shield/Router via Worker and records an ActivationReceipt + SecurityAuditRecord."
   - "GIVEN a rejected, unapproved, tampered, or missing-NeuroPath candidate submission WHEN evaluated THEN zero Shield or Router mutations occur."
 subtasks:

@@ -63,8 +63,8 @@ def _admin_token(record: ProjectKeyRecord) -> str:
     return token
 
 
-async def _invoke_remote_cli(shield: ShieldTransport, args: list[str]) -> tuple[int, str]:
-    """Run the public CLI in a thread while the real grpc.aio server stays live."""
+async def _invoke_cli(shield: ShieldTransport, args: list[str]) -> tuple[int, str]:
+    """Run the public CLI (local or remote mode) in a thread while the real grpc.aio server stays live."""
     from contextunity.shield.cli import app
     from contextunity.shield.config import load_shield_config
 
@@ -204,26 +204,41 @@ async def test_session_token_rejects_tenant_scope_beyond_policy(shield: ShieldTr
 
 
 @pytest.mark.asyncio
-async def test_set_tenants_grants_cross_tenant_mint(shield: ShieldTransport) -> None:
+async def test_project_admin_set_tenants_narrows_but_cannot_widen(shield: ShieldTransport) -> None:
     project = "multitenant-proj"
     secret = f"{project}-bootstrap"
     record = shield.create_project(project, hmac_secret=secret, permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE])
     staging = f"{project}-staging"
-    assert (await _admin(shield, project, _admin_token(record), "set_tenants", allowed_tenants=[staging]))[
-        "status"
-    ] == "ok"
+    shield.set_tenant_ceiling(project, [staging])
+
+    widened = await _admin(
+        shield, project, _admin_token(record), "set_tenants", allowed_tenants=[staging, "unrelated-tenant"]
+    )
+    assert widened["error"] == "forbidden"
+    policy = shield.project_policy(project)
+    assert policy is not None and policy.allowed_tenants == (staging,)
+    rejected = await _issue(shield, project, secret, requested={"allowed_tenants": [project, "unrelated-tenant"]})
+    assert get_str(rejected, "error") == "permission_denied"
+
+    narrowed = await _admin(shield, project, _admin_token(record), "set_tenants", allowed_tenants=[project])
+    assert narrowed["status"] == "ok"
+    policy = shield.project_policy(project)
+    assert policy is not None and policy.allowed_tenants == (project,)
+    revoked = await _issue(shield, project, secret, requested={"allowed_tenants": [project, staging]})
+    assert get_str(revoked, "error") == "permission_denied"
+
+
+@pytest.mark.asyncio
+async def test_platform_tenant_ceiling_bounds_cross_tenant_mint(shield: ShieldTransport) -> None:
+    project = "multitenant-proj2"
+    secret = f"{project}-bootstrap"
+    shield.create_project(project, hmac_secret=secret, permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE])
+    staging = f"{project}-staging"
+    shield.set_tenant_ceiling(project, [staging])
     token = await _verified(
         shield, project, await _issue(shield, project, secret, requested={"allowed_tenants": [project, staging]})
     )
     assert set(token.allowed_tenants) == {project, staging}
-
-
-@pytest.mark.asyncio
-async def test_set_tenants_grant_does_not_widen_beyond_granted_set(shield: ShieldTransport) -> None:
-    project = "multitenant-proj2"
-    secret = f"{project}-bootstrap"
-    record = shield.create_project(project, hmac_secret=secret, permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE])
-    await _admin(shield, project, _admin_token(record), "set_tenants", allowed_tenants=[f"{project}-staging"])
     response = await _issue(shield, project, secret, requested={"allowed_tenants": [project, "unrelated-tenant"]})
     assert get_str(response, "error") == "permission_denied"
 
@@ -523,7 +538,7 @@ async def test_cli_reset_hmac_rejects_old_bootstrap_and_accepts_new(shield: Shie
         hmac_secret=old_secret,
         permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE],
     )
-    exit_code, _stdout = await _invoke_remote_cli(
+    exit_code, _stdout = await _invoke_cli(
         shield,
         [
             "project-reset-hmac",
@@ -540,16 +555,23 @@ async def test_cli_reset_hmac_rejects_old_bootstrap_and_accepts_new(shield: Shie
 
 
 @pytest.mark.asyncio
-async def test_cli_tenant_ceiling_persists_and_bounds_session_grants(shield: ShieldTransport) -> None:
+async def test_local_cli_tenant_ceiling_bounds_session_grants_and_remote_widening_is_denied(
+    shield: ShieldTransport,
+) -> None:
     project = "cli-tenant-ceiling-proj"
     secret = "tenant-ceiling-bootstrap"
     staging = f"{project}-staging"
     record = shield.create_project(project, hmac_secret=secret, permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE])
-    exit_code, _stdout = await _invoke_remote_cli(
+    remote_code, _stdout = await _invoke_cli(
         shield,
         ["project-policy", project, "--tenants", staging, "--admin-token", _admin_token(record)],
     )
-    assert exit_code == 0
+    assert remote_code != 0
+    policy = shield.project_policy(project)
+    assert policy is not None and policy.allowed_tenants == ()
+
+    local_code, _stdout = await _invoke_cli(shield, ["project-policy", project, "--tenants", staging])
+    assert local_code == 0
     policy = shield.project_policy(project)
     assert policy is not None and policy.allowed_tenants == (staging,)
     granted = await _issue(shield, project, secret, requested={"allowed_tenants": [project, staging]})
@@ -568,7 +590,7 @@ async def test_cli_revoke_token_is_rejected_by_session_consumer(
     issued = await _issue(shield, project, secret)
     bearer = get_str(issued, "session_token")
     revocation_id = get_str(issued, "revocation_id")
-    exit_code, _stdout = await _invoke_remote_cli(
+    exit_code, _stdout = await _invoke_cli(
         shield,
         [
             "project-policy",
@@ -592,7 +614,7 @@ async def test_cli_revoke_all_rejects_pre_epoch_session_and_accepts_post_epoch_s
     secret = "revoke-all-bootstrap"
     record = shield.create_project(project, hmac_secret=secret, permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE])
     pre_epoch_bearer = get_str(await _issue(shield, project, secret), "session_token")
-    exit_code, _stdout = await _invoke_remote_cli(
+    exit_code, _stdout = await _invoke_cli(
         shield,
         ["project-policy", project, "--admin-token", _admin_token(record), "--revoke-all"],
     )

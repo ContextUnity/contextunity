@@ -1,51 +1,109 @@
-# ContextUnity Ansible Inventory - Example with Existing Database
+# ContextUnity Ansible Inventory - Example
 #
-# This example reflects a setup where PostgreSQL already exists
-# at 192.168.77.161 with Brain data. Only the services container
-# is managed by Pulumi/Ansible.
-#
-# If you run `pulumi up`, this file is auto-generated.
-# You can also create it manually by copying this example.
+# `pulumi up` generates inventory/hosts.yml; copy this example only for a
+# manually managed inventory. Addresses below are documentation placeholders.
 #
 # Deployment layout:
-#   Each service deploys to /opt/context<svc>/ (e.g. /opt/contextbrain)
-#   No shared monorepo -- each service is self-contained.
+#   Each app service deploys to /opt/contextunity/<svc>/ (cu_install_prefix).
+#   cu_data hosts run PostgreSQL, Redis, and Temporal; cu_app hosts run services.
+#   The common role builds per-host ufw rules for Redis (6379), Temporal (7233),
+#   and PostgreSQL (5432) from these groups, so every client host needs an
+#   explicit IPv4 ansible_host.
 
 all:
   vars:
+    ansible_user: root
     ansible_python_interpreter: /usr/bin/python3
 
   hosts:
-    # -- Existing data host --
-    # Managed manually or by another tool. Uncomment to include
-    # in Ansible runs (e.g., to configure Redis, Temporal).
-    #
-    # cu-data:
-    #   ansible_host: 192.168.77.161
-    #   ansible_user: root
-    #   cu_role: data
-    #   cu_data_services:
-    #     - postgresql
-    #     - redis
-    #     - temporal
-    #   cu_app_services: []
+    # -- Data hosts --
+    cu-data:
+      ansible_host: 192.0.2.10
+      cu_role: data
+      cu_data_services:
+        - postgresql
+      cu_app_services: []
 
-    # -- Services container (created by Pulumi) --
-    cu-services:
-      ansible_host: 192.168.77.201
-      ansible_user: root
+    cu-infra:
+      ansible_host: 192.0.2.11
+      cu_role: data
+      cu_data_services:
+        - redis
+        - temporal
+      cu_app_services: []
+
+    # -- App hosts (one service per host) --
+    cu-brain:
+      ansible_host: 192.0.2.21
       cu_role: services
       cu_data_services: []
       cu_app_services:
         - brain
+      cu_data_host: 192.0.2.10
+      cu_redis_host: 192.0.2.11
+      cu_temporal_host: 192.0.2.11
+      cu_router_host: 192.0.2.22
+      cu_shield_host: 192.0.2.24
+
+    cu-router:
+      ansible_host: 192.0.2.22
+      cu_role: services
+      cu_data_services: []
+      cu_app_services:
         - router
+      cu_data_host: 192.0.2.10
+      cu_redis_host: 192.0.2.11
+      cu_temporal_host: 192.0.2.11
+      cu_brain_host: 192.0.2.21
+      cu_shield_host: 192.0.2.24
+
+    cu-worker:
+      ansible_host: 192.0.2.23
+      cu_role: services
+      cu_data_services: []
+      cu_app_services:
         - worker
-        - view
-      # Point all services to existing PostgreSQL
-      cu_data_host: "192.168.77.161"
-      cu_vmid: 201
+      cu_data_host: 192.0.2.10
+      cu_redis_host: 192.0.2.11
+      cu_temporal_host: 192.0.2.11
+      cu_brain_host: 192.0.2.21
+      cu_router_host: 192.0.2.22
+      cu_shield_host: 192.0.2.24
+
+    cu-shield:
+      ansible_host: 192.0.2.24
+      cu_role: services
+      cu_data_services: []
+      cu_app_services:
+        - shield
+      cu_data_host: 192.0.2.10
+      cu_redis_host: 192.0.2.11
+      cu_temporal_host: 192.0.2.11
+      cu_brain_host: 192.0.2.21
+      cu_router_host: 192.0.2.22
+
+    cu-forge:
+      ansible_host: 192.0.2.25
+      cu_role: services
+      cu_data_services: []
+      cu_app_services:
+        - forge
+      cu_data_host: 192.0.2.10
+      cu_redis_host: 192.0.2.11
+      cu_temporal_host: 192.0.2.11
+      cu_brain_host: 192.0.2.21
+      cu_router_host: 192.0.2.22
+      cu_shield_host: 192.0.2.24
 
   children:
-    cu_services:
+    cu_data:
       hosts:
-        cu-services: {}
+        cu-data: {}
+        cu-infra: {}
+    cu_app:
+      hosts:
+        cu-brain: {}
+        cu-router: {}
+        cu-worker: {}
+        cu-shield: {}
+        cu-forge: {}
