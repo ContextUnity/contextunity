@@ -5,11 +5,13 @@
 # Each service lives in /opt/contextunity/<svc>/
 
 - name: "{{ svc }} - Set install directory"
+  become: false
   set_fact:
     svc_install_dir: "{{ cu_install_prefix }}{{ svc }}"
 
 # -- Database Restoration (Shield) --
 - name: "{{ svc }} - Ensure data directory exists"
+  become: true
   file:
     path: "{{ svc_install_dir }}/data"
     state: directory
@@ -26,22 +28,35 @@
 
 # -- Key Rotation (Optional) --
 - name: "{{ svc }} - Rotate Shield Master Key"
+  become: true
   shell: |
     set -a && source {{ cu_install_prefix }}shield/.env && set +a
     {{ svc_install_dir }}/.venv/bin/contextshield rotate-master-key
   args:
     chdir: "{{ svc_install_dir }}"
   environment:
-    NEW_KEY: "{{ shield_master_key | default('') }}"
+    NEW_KEY: "{{ shield_master_key }}"
   become_user: contextunity
   when: svc == "shield" and cu_rotate_shield_key | default(false) | bool
+  no_log: true
   tags: [rotate_keys]
 
 # NOTE: CU_PROJECT_SECRET is Shield bootstrap material. Ordinary protected
 # runtime uses Shield sessions; no-Shield HMAC uses CU_PLATFORM_SECRET.
 
-# -- Environment file (runtime-only: PYTHONPATH, PYTHONUNBUFFERED) --
+- name: "{{ svc }} - Require vaulted Forge session secret"
+  become: false
+  assert:
+    that:
+      - vault_forge_session_secret is defined
+      - vault_forge_session_secret | length > 0
+    fail_msg: Define vault_forge_session_secret in the vaulted inventory secrets.
+  no_log: true
+  when: svc == "forge"
+
+# -- Environment file (runtime env; Forge also receives FORGE_SESSION_SECRET) --
 - name: "{{ svc }} - Deploy environment file"
+  become: true
   template:
     src: "{{ svc_cfg.env_template }}"
     dest: "{{ svc_install_dir }}/.env"
@@ -49,9 +64,12 @@
     group: contextunity
     mode: "0600"
   notify: "restart {{ svc }}"
+  diff: false
+  no_log: true
 
 # -- YAML config file (all non-secret settings, deployed to service CWD) --
 - name: "{{ svc }} - Deploy YAML config"
+  become: true
   template:
     src: "{{ svc_cfg.config_template }}"
     dest: "{{ svc_install_dir }}/{{ svc }}.yml"
@@ -68,6 +86,7 @@
 # by all declared service consumers.
 
 - name: "{{ svc }} - Build combined credentials list"
+  become: false
   set_fact:
     _all_credentials: >-
       {%- set credentials = [] -%}
@@ -81,6 +100,7 @@
 
 # -- Primary systemd unit --
 - name: "{{ svc }} - Deploy systemd unit"
+  become: true
   template:
     src: service.j2
     dest: "/etc/systemd/system/contextunity-{{ svc }}.service"
@@ -91,6 +111,7 @@
 
 # -- Extra systemd units (e.g. worker-temporal) --
 - name: "{{ svc }} - Deploy extra systemd units"
+  become: true
   template:
     src: "extra_{{ item.name }}.service.j2"
     dest: "/etc/systemd/system/{{ item.name }}.service"
@@ -109,6 +130,7 @@
 
 # -- Enable + start --
 - name: "{{ svc }} - Enable and start service"
+  become: true
   systemd:
     name: "contextunity-{{ svc }}"
     state: started
@@ -117,6 +139,7 @@
   when: cu_service_start_enabled | default(true) | bool
 
 - name: "{{ svc }} - Enable extra units"
+  become: true
   systemd:
     name: "{{ item.name }}"
     state: started
@@ -127,6 +150,7 @@
 
 # -- Cleanup stale config from old /etc/contextunity/ scheme --
 - name: "{{ svc }} - Remove stale /etc/contextunity/{{ svc }}.yml"
+  become: true
   file:
     path: "/etc/contextunity/{{ svc }}.yml"
     state: absent
@@ -134,11 +158,13 @@
 
 # -- Health check --
 - name: "{{ svc }} - Resolve health check host"
+  become: false
   set_fact:
     svc_wait_host: "{{ svc_cfg.wait_host | default(cu_service_wait_host | default(ansible_host | default(inventory_hostname))) }}"
   when: cu_service_verify_enabled | default(true) | bool
 
 - name: "{{ svc }} - Wait for {{ svc_wait_host }}:{{ svc_cfg.port }}"
+  become: true
   wait_for:
     host: "{{ svc_wait_host }}"
     port: "{{ svc_cfg.port }}"

@@ -11,29 +11,35 @@
 
   tasks:
     - name: Check systemd services
+      become: true
       command: systemctl list-units "context*" "postgresql*" "redis*" "temporal*" --no-pager
       register: systemd_status
       changed_when: false
       failed_when: false
 
     - name: Print service status
+      become: false
       debug:
         msg: "{{ systemd_status.stdout_lines }}"
 
     - name: Check listening ports
+      become: true
       command: ss -tlnp
       register: ports
       changed_when: false
 
     - name: Print open ports
+      become: false
       debug:
         msg: "{{ ports.stdout_lines }}"
 
     - name: Check disk usage
+      become: true
       command: df -h /
       register: disk
       changed_when: false
 
     - name: Print disk usage
+      become: false
       debug:
         msg: "{{ disk.stdout_lines }}"

@@ -1,7 +1,6 @@
 ---
 - name: Register new Tenant (Project) in ContextShield
   hosts: cu-shield
-  become: yes
   vars_prompt:
     - name: tenant_id
       prompt: "Enter Tenant/Project ID (e.g. acme, myproject)"
@@ -17,6 +16,7 @@
 
   tasks:
     - name: Validate local registration output destination
+      become: false
       assert:
         that:
           - registration_output_path is defined
@@ -26,6 +26,16 @@
           - registration_output_path != '/dev/null'
         fail_msg: Supply an absolute registration_output_path on the controller.
       no_log: true
+
+    # public: exposes cu_service defaults (credential store, systemd-run) at
+    # role-default precedence, so inventory overrides shared with Shield win.
+    - name: Require the encrypted Shield master key credential
+      include_role:
+        name: cu_service
+        tasks_from: require_credential
+        public: true
+      vars:
+        cu_required_credential: shield_master_key
 
     - name: Read controller user ID
       command:
@@ -46,6 +56,7 @@
       no_log: true
 
     - name: Require controller-owned private output directory
+      become: false
       assert:
         that:
           - registration_output_parent.stat.isdir | default(false)
@@ -64,6 +75,7 @@
       no_log: true
 
     - name: Reject an existing registration output destination
+      become: false
       assert:
         that: not registration_output_stat.stat.exists
         fail_msg: Registration output path already exists; choose a new private file.
@@ -89,6 +101,7 @@
       no_log: true
 
     - name: Require controller-owned regular output file
+      become: false
       assert:
         that:
           - registration_reserved_file.stat.isreg | default(false)
@@ -97,24 +110,24 @@
         fail_msg: Registration output file must be a controller-owned regular file with mode 0600.
       no_log: true
 
-    - name: Determine if HMAC secret is provided
-      set_fact:
-        secret_arg: "{% if hmac_secret | length > 0 %}--hmac-secret {{ hmac_secret | quote }}{% else %}{% endif %}"
-      no_log: true
-
-    - name: Run contextshield project-create
-      shell: >
-        set -a && source {{ cu_install_prefix }}shield/.env && set +a &&
-        {{ cu_install_prefix }}shield/.venv/bin/contextshield project-create 
-        {{ tenant_id | quote }}
-        --services {{ granted_services | quote }}
-        {{ secret_arg }}
+    # Runs as the Shield service user in a transient unit. systemd decrypts the
+    # Shield unit's credstore file into the unit-private CREDENTIALS_DIRECTORY,
+    # which the Shield CLI reads through read_credential('shield_master_key').
+    - name: Run contextshield project-create as the Shield service user
+      become: true
+      command:
+        argv: >-
+          {{ [cu_systemd_run_executable, '--wait', '--pipe', '--quiet', '--collect',
+              '--uid=contextunity', '--gid=contextunity',
+              '--working-directory=' ~ cu_install_prefix ~ 'shield',
+              '--property=LoadCredentialEncrypted=shield_master_key:' ~ cu_credential_store_dir ~ '/shield_master_key',
+              '--', cu_install_prefix ~ 'shield/.venv/bin/contextshield', 'project-create', tenant_id,
+              '--services', granted_services]
+             + (['--hmac-secret', hmac_secret] if hmac_secret | length > 0 else []) }}
       register: project_create_result
       no_log: true
-      args:
-        executable: /bin/bash
-      failed_when: 
-        - project_create_result.rc != 0 
+      failed_when:
+        - project_create_result.rc != 0
         - "'already exists' not in project_create_result.stderr and 'already exists' not in project_create_result.stdout"
       changed_when: project_create_result.rc == 0
 
@@ -140,6 +153,7 @@
       when: project_create_result.rc == 0
 
     - name: Require private final registration output file
+      become: false
       assert:
         that:
           - registration_final_file.stat.isreg | default(false)
@@ -150,6 +164,7 @@
       when: project_create_result.rc == 0
 
     - name: Handle Already Exists
+      become: false
       debug:
         msg: "Project '{{ tenant_id }}' is already registered in ShieldDB. Use 'contextctl project-policy' to modify it via SSH."
       when: project_create_result.rc != 0 and ('already exists' in project_create_result.stderr or 'already exists' in project_create_result.stdout)

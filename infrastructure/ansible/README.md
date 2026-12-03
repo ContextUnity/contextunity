@@ -88,6 +88,9 @@ vim inventory/group_vars/all/secrets.yml
 #   postgres_dsn           — Brain database connection string
 #   forge_project_secret   — ContextForge project HMAC
 #   shield_master_key      — Shield Fernet master key
+#   vault_brain_db_password     — brain PostgreSQL role password
+#   vault_temporal_db_password  — temporal PostgreSQL role password
+#   vault_forge_session_secret  — Forge FORGE_SESSION_SECRET (all three required, no defaults)
 
 # Encrypt secrets (recommended):
 ansible-vault encrypt inventory/group_vars/all/secrets.yml
@@ -141,8 +144,10 @@ from `cu_service_config` in
   [the environment reference](../../docs/environment.md)).
 
 The Forge env template binds `FORGE_HTTP_HOST=0.0.0.0`. Forge refuses a
-non-loopback bind without `FORGE_SESSION_SECRET`, and neither `forge.env.j2`
-nor `forge.yml.j2` sets it; provide it before deploying Forge.
+non-loopback bind without `FORGE_SESSION_SECRET`, so `forge.env.j2` renders it
+from the required `vault_forge_session_secret`. Secret-bearing tasks set
+`no_log: true` (env templates also `diff: false`). Every task declares `become`
+itself; includes use `apply: {become: ...}`.
 
 ## Fast Deploy (Code-Only)
 
@@ -174,6 +179,11 @@ CLI output, including the generated HMAC secret and admin token, to that file
 with mode `0600`. It does not print those values in Ansible output, including
 verbose runs. Transfer the values to the project's secret store, then remove
 the local file according to the operator's secret-handling procedure.
+
+`contextshield project-create` runs via `systemd-run` as the `contextunity`
+user, loading `shield_master_key` with `LoadCredentialEncrypted` from the
+Shield service's credential store; the play fails first unless that file is
+root-owned `0600`.
 
 ## Selective Deployment
 

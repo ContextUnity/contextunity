@@ -2,7 +2,17 @@
 # Temporal role -- install Temporal server + SQL schema for PostgreSQL
 # Production setup: persistent state in PostgreSQL, not SQLite dev mode
 
+- name: Require vaulted Temporal database password
+  become: false
+  assert:
+    that:
+      - vault_temporal_db_password is defined
+      - vault_temporal_db_password | length > 0
+    fail_msg: Define vault_temporal_db_password in the vaulted inventory secrets.
+  no_log: true
+
 - name: Create temporal system user
+  become: true
   user:
     name: temporal
     system: true
@@ -10,6 +20,7 @@
     create_home: false
 
 - name: Create Temporal directories
+  become: true
   file:
     path: "{{ item }}"
     state: directory
@@ -24,6 +35,7 @@
 
 # -- Install Temporal CLI (pinned release, checksum-verified) --
 - name: Download Temporal CLI
+  become: true
   vars:
     temporal_cli_release: "https://github.com/temporalio/cli/releases/download/v{{ temporal_cli_version }}"
   get_url:
@@ -34,6 +46,7 @@
   register: temporal_cli_download
 
 - name: Extract Temporal CLI
+  become: true
   unarchive:
     src: /tmp/temporal-cli.tar.gz
     dest: /opt/temporal/bin
@@ -41,6 +54,7 @@
   when: temporal_cli_download.changed
 
 - name: Symlink temporal CLI to PATH
+  become: true
   file:
     src: /opt/temporal/bin/temporal
     dest: /usr/local/bin/temporal
@@ -50,6 +64,7 @@
 # -- PostgreSQL databases --
 # These tasks delegate to cu-data where PostgreSQL runs
 - name: Ensure Ansible tmp is accessible for postgres user
+  become: true
   file:
     path: /tmp/.ansible/tmp
     state: directory
@@ -80,11 +95,12 @@
 - name: Create Temporal database user
   community.postgresql.postgresql_user:
     name: temporal
-    password: "{{ vault_temporal_db_password | default('temporal_dev_password') }}"
+    password: "{{ vault_temporal_db_password }}"
     state: present
   delegate_to: cu-data
   become: true
   become_user: postgres
+  no_log: true
 
 - name: Grant Temporal user access to main DB
   community.postgresql.postgresql_privs:
@@ -113,6 +129,7 @@
 # For full production, switch to the official Temporal Server binary with
 # the config template below.
 - name: Create Temporal config directory
+  become: true
   file:
     path: /etc/temporal
     state: directory
@@ -121,6 +138,7 @@
     mode: "0755"
 
 - name: Deploy Temporal environment file
+  become: true
   template:
     src: temporal.env.j2
     dest: /etc/temporal/temporal.env
@@ -128,8 +146,11 @@
     group: temporal
     mode: "0600"
   notify: restart temporal
+  diff: false
+  no_log: true
 
 - name: Deploy Temporal systemd unit
+  become: true
   template:
     src: temporal.service.j2
     dest: /etc/systemd/system/temporal.service
@@ -137,6 +158,7 @@
   notify: restart temporal
 
 - name: Enable and start Temporal
+  become: true
   systemd:
     name: temporal
     state: started
@@ -144,6 +166,7 @@
     daemon_reload: true
 
 - name: Wait for Temporal gRPC port
+  become: true
   wait_for:
     host: "{{ temporal_bind_ip }}"
     port: 7233
@@ -152,6 +175,7 @@
 
 # -- Create default namespace --
 - name: Check if default namespace exists
+  become: true
   command: >
     /usr/local/bin/temporal operator namespace describe default
     --address {{ temporal_bind_ip }}:7233
@@ -160,6 +184,7 @@
   changed_when: false
 
 - name: Create default namespace
+  become: true
   command: >
     /usr/local/bin/temporal operator namespace create default
     --retention 72h

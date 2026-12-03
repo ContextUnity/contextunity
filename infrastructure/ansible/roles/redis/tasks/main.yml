@@ -2,15 +2,20 @@
 # Redis role -- install Redis server natively
 
 - name: Install Redis
+  become: true
   apt:
     name: redis-server
     state: present
 
 - name: Limit Redis firewall access to app hosts
-  include_tasks: firewall.yml
+  include_tasks:
+    file: firewall.yml
+    apply:
+      become: true
   when: cu_configure_firewall | default(true) | bool
 
 - name: Configure Redis bind address
+  become: true
   lineinfile:
     path: /etc/redis/redis.conf
     regexp: "^bind "
@@ -18,6 +23,7 @@
   notify: restart redis
 
 - name: Configure Redis maxmemory
+  become: true
   lineinfile:
     path: /etc/redis/redis.conf
     regexp: "^# ?maxmemory "
@@ -25,6 +31,7 @@
   notify: restart redis
 
 - name: Configure Redis maxmemory policy
+  become: true
   lineinfile:
     path: /etc/redis/redis.conf
     regexp: "^# ?maxmemory-policy"
@@ -32,6 +39,7 @@
   notify: restart redis
 
 - name: Enable Redis protected-mode
+  become: true
   lineinfile:
     path: /etc/redis/redis.conf
     regexp: "^protected-mode"
@@ -39,6 +47,7 @@
   notify: restart redis
 
 - name: Ensure Redis is started and enabled
+  become: true
   systemd:
     name: redis-server
     state: started

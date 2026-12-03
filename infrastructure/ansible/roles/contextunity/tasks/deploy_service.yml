@@ -10,11 +10,13 @@
 #   └── .venv/                      # installed from hashed lock exports
 
 - name: "{{ svc }} - Set install directory"
+  become: false
   set_fact:
     svc_install_dir: "{{ cu_install_prefix }}{{ svc }}"
 
 # -- Clean old nested layout if exists --
 - name: "{{ svc }} - Remove old nested services/ layout"
+  become: true
   file:
     path: "{{ svc_install_dir }}/services"
     state: absent
@@ -22,6 +24,7 @@
 
 # -- Sync service code directly to /opt/contextunity/<svc>/ --
 - name: "{{ svc }} - Sync service code"
+  become: true
   synchronize:
     src: "{{ role_path }}/../../../../services/{{ svc }}/"
     dest: "{{ svc_install_dir }}/"
@@ -50,6 +53,7 @@
 # Services reference contextunity.core as { workspace = true } which only works
 # inside the monorepo. Replace with path reference to /opt/contextunity/core.
 - name: "{{ svc }} - Patch contextunity.core workspace -> path"
+  become: true
   replace:
     path: "{{ svc_install_dir }}/pyproject.toml"
     regexp: '"?contextunity-core"?\s*=\s*\{\s*workspace\s*=\s*true\s*\}'
@@ -59,6 +63,7 @@
 # Remove workspace source entries for packages NOT deployed locally
 # (contextshield is a gRPC service, not a local package)
 - name: "{{ svc }} - Remove workspace source entries"
+  become: true
   lineinfile:
     path: "{{ svc_install_dir }}/pyproject.toml"
     regexp: '.*=\s*\{\s*workspace\s*=\s*true\s*\}'
@@ -69,6 +74,7 @@
 # [project.dependencies] and [project.optional-dependencies].
 # These packages are NOT on PyPI — leaving them causes uv pip install to fail.
 - name: "{{ svc }} - Remove workspace-only dependency lines"
+  become: true
   lineinfile:
     path: "{{ svc_install_dir }}/pyproject.toml"
     regexp: '^\s*"?contextunity-(shield)"?[^"]*",?\s*$'
@@ -77,6 +83,7 @@
 
 # -- Set ownership --
 - name: "{{ svc }} - Set ownership"
+  become: true
   file:
     path: "{{ svc_install_dir }}"
     owner: contextunity
@@ -101,6 +108,7 @@
   tags: [install]
 
 - name: "{{ svc }} - Deploy locked runtime dependencies"
+  become: true
   copy:
     content: "{{ svc_requirements.stdout }}\n"
     dest: "{{ svc_install_dir }}/requirements.lock"
@@ -111,12 +119,14 @@
 
 # -- Install exact third-party wheels, then build local source without resolution --
 - name: "{{ svc }} - Remove old venv for clean install"
+  become: true
   file:
     path: "{{ svc_install_dir }}/.venv"
     state: absent
   tags: [install]
 
 - name: "{{ svc }} - Create venv"
+  become: true
   command: "{{ uv_bin }} venv --python {{ cu_python_version | default('3.13') }} {{ svc_install_dir }}/.venv"
   args:
     creates: "{{ svc_install_dir }}/.venv/bin/python"
@@ -124,6 +134,7 @@
   tags: [install]
 
 - name: "{{ svc }} - Install hashed build dependencies"
+  become: true
   command:
     argv:
       - "{{ uv_bin }}"
@@ -140,6 +151,7 @@
   tags: [install]
 
 - name: "{{ svc }} - Install hashed runtime dependencies"
+  become: true
   command:
     argv:
       - "{{ uv_bin }}"
@@ -156,12 +168,14 @@
   tags: [install]
 
 - name: "{{ svc }} - Remove old local wheelhouse"
+  become: true
   file:
     path: "{{ svc_install_dir }}/wheelhouse"
     state: absent
   tags: [install]
 
 - name: "{{ svc }} - Build local core wheel without isolation"
+  become: true
   command:
     argv:
       - "{{ uv_bin }}"
@@ -178,6 +192,7 @@
   tags: [install]
 
 - name: "{{ svc }} - Build local service wheel without isolation"
+  become: true
   command:
     argv:
       - "{{ uv_bin }}"
@@ -194,6 +209,7 @@
   tags: [install]
 
 - name: "{{ svc }} - Install local wheels without index or dependency resolution"
+  become: true
   command:
     argv:
       - "{{ uv_bin }}"
@@ -213,6 +229,7 @@
   tags: [install]
 
 - name: "{{ svc }} - Verify install"
+  become: true
   command: "{{ uv_bin }} pip show --python {{ svc_install_dir }}/.venv/bin/python contextunity.{{ svc }}"
   become_user: contextunity
   changed_when: false
@@ -220,6 +237,7 @@
   tags: [install]
 
 - name: "{{ svc }} - Show sync result"
+  become: false
   debug:
     msg: "{{ svc }} -> {{ svc_install_dir }} ({{ 'updated' if svc_sync_result.changed else 'up to date' }})"
   tags: [sync]

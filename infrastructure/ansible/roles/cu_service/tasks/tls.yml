@@ -3,6 +3,7 @@
 # Certs stored at /opt/contextunity/<svc>/certs/
 
 - name: "{{ svc }} - Create TLS directory"
+  become: true
   file:
     path: "{{ svc_install_dir }}/certs"
     state: directory
@@ -12,6 +13,7 @@
   tags: [tls]
 
 - name: "{{ svc }} - Deploy TLS files"
+  become: true
   copy:
     src: "{{ tls_cert_source_dir | default('certs') }}/{{ item.src }}"
     dest: "{{ svc_install_dir }}/certs/{{ item.dest }}"

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import pwd
 import re
 import shutil
 import stat
@@ -120,42 +122,93 @@ def test_redis_firewall_converges_from_unrestricted_rule(tmp_path: Path) -> None
             assert "changed=0" in run.stdout
 
 
-@pytest.mark.parametrize("provided_secret", ["", "provided-hmac-secret"])
-def test_tenant_registration_hides_secrets_and_writes_private_controller_file(
-    tmp_path: Path, provided_secret: str
-) -> None:
-    source = (ANSIBLE / "playbooks/register_tenant.yml").read_text(encoding="utf-8")
-    playbook = tmp_path / "register_tenant.yml"
-    playbook.write_text(
-        source.replace("hosts: cu-shield", "hosts: localhost\n  connection: local\n  gather_facts: false").replace(
-            "become: yes", "become: false"
-        ),
-        encoding="utf-8",
-    )
+MASTER_KEY = "fixture-shield-master-key"
+
+
+def registration_harness(
+    tmp_path: Path, contextshield_body: str, *, store_owner: str | None = None
+) -> dict[str, object]:
+    """Build stub systemd-run, credstore, Shield install, and group_vars inventory; return extra vars."""
     shield = tmp_path / "install/shield"
     executable = shield / ".venv/bin/contextshield"
     executable.parent.mkdir(parents=True)
-    (shield / ".env").write_text("", encoding="utf-8")
-    marker = tmp_path / "invoked"
     executable.write_text(
-        "#!/bin/sh\n"
-        f"touch '{marker}'\n"
-        "printf 'HMAC Secret: generated-hmac-secret\\n'\n"
-        "printf 'Admin Token: generated-admin-token\\n'\n",
+        f"#!{sys.executable}\n"
+        "import os, sys\n"
+        "from pathlib import Path\n"
+        "assert 'SHIELD_MASTER_KEY' not in os.environ\n"
+        "key = Path(os.environ['CREDENTIALS_DIRECTORY'], 'shield_master_key').read_text()\n"
+        f"assert key == {MASTER_KEY!r}\n" + contextshield_body,
         encoding="utf-8",
     )
     executable.chmod(0o755)
-    output = tmp_path / "private-registration.txt"
-    run = subprocess.run(
+    credstore = tmp_path / "credstore"
+    credstore.mkdir(mode=0o700)
+    (credstore / "shield_master_key").write_text(MASTER_KEY, encoding="utf-8")
+    (credstore / "shield_master_key").chmod(0o600)
+    systemd_run = tmp_path / "systemd-run"
+    systemd_run.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, shutil, subprocess, sys, tempfile\n"
+        "from pathlib import Path\n"
+        "args = sys.argv[1:]\n"
+        "options, command = args[: args.index('--')], args[args.index('--') + 1 :]\n"
+        f"Path({str(tmp_path / 'systemd-run.json')!r}).write_text(\n"
+        "    json.dumps({'options': options, 'command': command, 'env': sorted(os.environ)})\n"
+        ")\n"
+        "prefix = '--property=LoadCredentialEncrypted=shield_master_key:'\n"
+        "(source,) = [option[len(prefix) :] for option in options if option.startswith(prefix)]\n"
+        "(workdir,) = [option.split('=', 1)[1] for option in options if option.startswith('--working-directory=')]\n"
+        "with tempfile.TemporaryDirectory() as credentials:\n"
+        "    shutil.copyfile(source, Path(credentials, 'shield_master_key'))\n"
+        "    environment = {**os.environ, 'CREDENTIALS_DIRECTORY': credentials}\n"
+        "    sys.exit(subprocess.run(command, cwd=workdir, env=environment).returncode)\n",
+        encoding="utf-8",
+    )
+    systemd_run.chmod(0o755)
+    group_vars = tmp_path / "inventory/group_vars/all.yml"
+    group_vars.parent.mkdir(parents=True)
+    group_vars.write_text(
+        yaml.safe_dump(
+            {
+                "cu_credential_store_dir": str(credstore),
+                "cu_credential_store_owner": store_owner or pwd.getpwuid(os.getuid()).pw_name,
+                "cu_systemd_run_executable": str(systemd_run),
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "inventory/hosts.yml").write_text(
+        yaml.safe_dump(
+            {
+                "all": {
+                    "hosts": {
+                        "cu-shield": {"ansible_connection": "local", "ansible_python_interpreter": sys.executable}
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    return {
+        "tenant_id": "test-project",
+        "granted_services": "brain,router",
+        "hmac_secret": "",
+        "cu_install_prefix": f"{tmp_path / 'install'}/",
+        "ansible_become": False,
+    }
+
+
+def run_registration(tmp_path: Path, extra_vars: dict[str, object]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         [
             "ansible-playbook",
             "-vv",
             "-i",
-            "localhost,",
-            str(playbook),
+            str(tmp_path / "inventory/hosts.yml"),
+            str(ANSIBLE / "playbooks/register_tenant.yml"),
             "-e",
-            f"tenant_id=test-project granted_services=brain,router hmac_secret={provided_secret} "
-            f"registration_output_path={output} cu_install_prefix={tmp_path / 'install'}/",
+            json.dumps(extra_vars),
         ],
         cwd=ANSIBLE,
         capture_output=True,
@@ -163,147 +216,107 @@ def test_tenant_registration_hides_secrets_and_writes_private_controller_file(
         text=True,
         env={**os.environ, "ANSIBLE_CONFIG": str(ANSIBLE / "ansible.cfg")},
     )
+
+
+@pytest.mark.parametrize("provided_secret", ["", "provided-hmac-secret"])
+def test_tenant_registration_hides_secrets_and_writes_private_controller_file(
+    tmp_path: Path, provided_secret: str
+) -> None:
+    marker = tmp_path / "invoked"
+    base = registration_harness(
+        tmp_path,
+        f"Path({str(marker)!r}).touch()\n"
+        "print('HMAC Secret: generated-hmac-secret')\n"
+        "print('Admin Token: generated-admin-token')\n",
+    )
+    base["hmac_secret"] = provided_secret
+    output = tmp_path / "private-registration.txt"
+    run = run_registration(tmp_path, {**base, "registration_output_path": str(output)})
+
     assert run.returncode == 0, run.stdout + run.stderr
     assert marker.exists()
+    unit = json.loads((tmp_path / "systemd-run.json").read_text(encoding="utf-8"))
+    assert {"--wait", "--pipe", "--uid=contextunity", "--gid=contextunity"} <= set(unit["options"])
+    assert (
+        f"--property=LoadCredentialEncrypted=shield_master_key:{tmp_path / 'credstore/shield_master_key'}"
+        in unit["options"]
+    )
+    assert unit["command"] == [
+        f"{tmp_path}/install/shield/.venv/bin/contextshield",
+        "project-create",
+        "test-project",
+        "--services",
+        "brain,router",
+        *(["--hmac-secret", provided_secret] if provided_secret else []),
+    ]
+    assert MASTER_KEY not in json.dumps(unit)
+    assert "SHIELD_MASTER_KEY" not in unit["env"]
     assert output.read_text(encoding="utf-8") == (
         "HMAC Secret: generated-hmac-secret\nAdmin Token: generated-admin-token\n"
     )
     assert stat.S_IMODE(output.stat().st_mode) == 0o600
-    for secret in ("generated-hmac-secret", "generated-admin-token", provided_secret):
+    for secret in ("generated-hmac-secret", "generated-admin-token", MASTER_KEY, provided_secret):
         if secret:
             assert secret not in run.stdout + run.stderr
-
-    marker.unlink()
-    repeated = subprocess.run(
-        [
-            "ansible-playbook",
-            "-i",
-            "localhost,",
-            str(playbook),
-            "-e",
-            f"tenant_id=test-project granted_services=brain,router hmac_secret={provided_secret} "
-            f"registration_output_path={output} cu_install_prefix={tmp_path / 'install'}/",
-        ],
-        cwd=ANSIBLE,
-        capture_output=True,
-        check=False,
-        text=True,
-    )
-    assert repeated.returncode != 0
-    assert not marker.exists()
-    assert output.read_text(encoding="utf-8").startswith("HMAC Secret: generated-hmac-secret")
-
-    missing_parent = tmp_path / "missing-directory/registration.txt"
-    invalid = subprocess.run(
-        [
-            "ansible-playbook",
-            "-i",
-            "localhost,",
-            str(playbook),
-            "-e",
-            f"tenant_id=test-project granted_services=brain,router hmac_secret={provided_secret} "
-            f"registration_output_path={missing_parent} cu_install_prefix={tmp_path / 'install'}/",
-        ],
-        cwd=ANSIBLE,
-        capture_output=True,
-        check=False,
-        text=True,
-    )
-    assert invalid.returncode != 0
-    assert not marker.exists()
 
     shared_parent = tmp_path / "shared"
     shared_parent.mkdir()
     shared_parent.chmod(0o777)
-    unsafe = subprocess.run(
-        [
-            "ansible-playbook",
-            "-i",
-            "localhost,",
-            str(playbook),
-            "-e",
-            f"tenant_id=test-project granted_services=brain,router hmac_secret={provided_secret} "
-            f"registration_output_path={shared_parent / 'registration.txt'} "
-            f"cu_install_prefix={tmp_path / 'install'}/",
-        ],
-        cwd=ANSIBLE,
-        capture_output=True,
-        check=False,
-        text=True,
-    )
-    assert unsafe.returncode != 0
-    assert not marker.exists()
-    assert not (shared_parent / "registration.txt").exists()
-
     private_dir = tmp_path / "private-dir"
     private_dir.mkdir(mode=0o700)
     linked_parent = tmp_path / "linked-parent"
     linked_parent.symlink_to(private_dir, target_is_directory=True)
-    linked = subprocess.run(
-        [
-            "ansible-playbook",
-            "-i",
-            "localhost,",
-            str(playbook),
-            "-e",
-            f"tenant_id=test-project granted_services=brain,router hmac_secret={provided_secret} "
-            f"registration_output_path={linked_parent / 'registration.txt'} "
-            f"cu_install_prefix={tmp_path / 'install'}/",
-        ],
-        cwd=ANSIBLE,
-        capture_output=True,
-        check=False,
-        text=True,
-    )
-    assert linked.returncode != 0
-    assert not marker.exists()
+    marker.unlink()
+    for rejected in (
+        output,
+        tmp_path / "missing-directory/registration.txt",
+        shared_parent / "registration.txt",
+        linked_parent / "registration.txt",
+    ):
+        result = run_registration(tmp_path, {**base, "registration_output_path": str(rejected)})
+        assert result.returncode != 0
+        assert not marker.exists()
+    assert output.read_text(encoding="utf-8").startswith("HMAC Secret: generated-hmac-secret")
+    assert not (shared_parent / "registration.txt").exists()
     assert not (private_dir / "registration.txt").exists()
 
 
-def test_registration_output_replacement_does_not_follow_symlink(tmp_path: Path) -> None:
-    source = (ANSIBLE / "playbooks/register_tenant.yml").read_text(encoding="utf-8")
-    playbook = tmp_path / "register_tenant.yml"
-    playbook.write_text(
-        source.replace("hosts: cu-shield", "hosts: localhost\n  connection: local\n  gather_facts: false").replace(
-            "become: yes", "become: false"
-        ),
-        encoding="utf-8",
+@pytest.mark.parametrize("defect", ["missing", "not-owner", "readable"])
+def test_tenant_registration_requires_encrypted_master_key_before_invocation(tmp_path: Path, defect: str) -> None:
+    marker = tmp_path / "invoked"
+    base = registration_harness(
+        tmp_path, f"Path({str(marker)!r}).touch()\n", store_owner="root" if defect == "not-owner" else None
     )
-    shield = tmp_path / "install/shield"
-    executable = shield / ".venv/bin/contextshield"
-    executable.parent.mkdir(parents=True)
-    (shield / ".env").write_text("", encoding="utf-8")
+    credential = tmp_path / "credstore/shield_master_key"
+    if defect == "missing":
+        credential.unlink()
+    elif defect == "readable":
+        credential.chmod(0o644)
+    output = tmp_path / "registration.txt"
+    run = run_registration(tmp_path, {**base, "registration_output_path": str(output)})
+
+    assert run.returncode != 0
+    assert "Encrypted shield_master_key credential is missing" in run.stdout
+    assert not (tmp_path / "systemd-run.json").exists()
+    assert not marker.exists()
+    assert not output.exists()
+
+
+def test_registration_output_replacement_does_not_follow_symlink(tmp_path: Path) -> None:
     output = tmp_path / "registration.txt"
     victim = tmp_path / "other-file.txt"
     victim.write_text("untouched", encoding="utf-8")
-    executable.write_text(
-        "#!/usr/bin/env python3\n"
-        "from pathlib import Path\n"
+    base = registration_harness(
+        tmp_path,
         f"output = Path({str(output)!r})\n"
         f"victim = Path({str(victim)!r})\n"
         "assert output.is_file()\n"
         "output.unlink()\n"
         "output.symlink_to(victim)\n"
         "print('HMAC Secret: fixture-hmac')\n",
-        encoding="utf-8",
     )
-    executable.chmod(0o755)
-    run = subprocess.run(
-        [
-            "ansible-playbook",
-            "-vv",
-            "-i",
-            "localhost,",
-            str(playbook),
-            "-e",
-            f"tenant_id=test-project granted_services=brain registration_output_path={output} "
-            f"cu_install_prefix={tmp_path / 'install'}/",
-        ],
-        cwd=ANSIBLE,
-        capture_output=True,
-        check=False,
-        text=True,
-    )
+    run = run_registration(tmp_path, {**base, "granted_services": "brain", "registration_output_path": str(output)})
+
     assert run.returncode == 0, run.stdout + run.stderr
     assert "fixture-hmac" not in run.stdout + run.stderr
     assert victim.read_text(encoding="utf-8") == "untouched"

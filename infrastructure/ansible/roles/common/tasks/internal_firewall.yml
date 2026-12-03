@@ -2,6 +2,7 @@
 # Restrict one internal TCP port to explicit inventory client hosts.
 # Inputs: fw_label, fw_port, fw_source_hosts (inventory host names).
 - name: "Verify {{ fw_label }} firewall client inventory"
+  become: false
   assert:
     that:
       - fw_source_hosts | length > 0
@@ -11,6 +12,7 @@
   loop: "{{ fw_source_hosts }}"
 
 - name: "Allow {{ fw_label }} from each internal client host"
+  become: true
   community.general.ufw:
     rule: allow
     proto: tcp
@@ -19,6 +21,7 @@
   loop: "{{ fw_source_hosts }}"
 
 - name: "Remove unrestricted {{ fw_label }} firewall rule"
+  become: true
   community.general.ufw:
     rule: allow
     proto: tcp

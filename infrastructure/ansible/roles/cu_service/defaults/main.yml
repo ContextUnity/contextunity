@@ -4,3 +4,4 @@ cu_credential_store_owner: root
 cu_credential_store_group: root
 cu_credential_plaintext_tmp_dir: /run
 cu_systemd_creds_executable: systemd-creds
+cu_systemd_run_executable: systemd-run

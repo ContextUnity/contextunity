@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -86,12 +87,24 @@ def test_compose_starts_brain_after_migration() -> None:
     }
 
 
+def hermetic_deploy_script(tmp_path: Path) -> Path:
+    """Copy deploy.sh into a temp tree whose inventory derives from hosts.yml.example."""
+    script = tmp_path / "infrastructure/scripts/deploy.sh"
+    inventory = tmp_path / "infrastructure/ansible/inventory/hosts.yml"
+    script.parent.mkdir(parents=True)
+    inventory.parent.mkdir(parents=True)
+    write_executable(script, repository_text("infrastructure/scripts/deploy.sh"))
+    inventory.write_text(repository_text("infrastructure/ansible/inventory/hosts.yml.example"), encoding="utf-8")
+    return script
+
+
 def deploy_with_fake_ansible(
     tmp_path: Path,
     arguments: list[str],
     *,
     playbook: str | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
+    script = hermetic_deploy_script(tmp_path)
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     invocation_log = tmp_path / "ansible-invocation.log"
@@ -107,8 +120,8 @@ def deploy_with_fake_ansible(
         environment["PLAYBOOK"] = playbook
 
     result = subprocess.run(
-        [str(REPOSITORY_ROOT / "infrastructure/scripts/deploy.sh"), *arguments],
-        cwd=REPOSITORY_ROOT,
+        [str(script), *arguments],
+        cwd=tmp_path,
         env=environment,
         capture_output=True,
         check=False,
@@ -120,8 +133,8 @@ def deploy_with_fake_ansible(
 def test_deploy_rejects_retired_document_cutover_before_ansible_invocation(tmp_path: Path) -> None:
     result, invocation_log = deploy_with_fake_ansible(tmp_path, ["canonical-document-cutover"])
     without_ansible = subprocess.run(
-        ["/usr/bin/bash", str(REPOSITORY_ROOT / "infrastructure/scripts/deploy.sh"), "canonical-document-cutover"],
-        cwd=REPOSITORY_ROOT,
+        ["/usr/bin/bash", str(tmp_path / "infrastructure/scripts/deploy.sh"), "canonical-document-cutover"],
+        cwd=tmp_path,
         env={"PATH": str(tmp_path)},
         capture_output=True,
         check=False,
@@ -271,7 +284,10 @@ def test_ansible_temporal_and_postgres_are_internal_only() -> None:
         "temporal/templates/temporal.service.j2", temporal_bind_ip="192.168.77.121", log_level="INFO"
     )
     environment = render_ansible_template(
-        "temporal/templates/temporal.env.j2", temporal_bind_ip="192.168.77.121", log_level="INFO"
+        "temporal/templates/temporal.env.j2",
+        temporal_bind_ip="192.168.77.121",
+        log_level="INFO",
+        vault_temporal_db_password="vaulted-fixture",
     )
     temporal_tasks = repository_text("infrastructure/ansible/roles/temporal/tasks/main.yml")
     common = repository_text("infrastructure/ansible/roles/common/tasks/main.yml")
@@ -284,3 +300,120 @@ def test_ansible_temporal_and_postgres_are_internal_only() -> None:
     assert "checksum:" in temporal_tasks
     assert "ufw allow 5432" not in common
     assert "ufw allow 7233" not in common
+
+
+@pytest.mark.parametrize(
+    ("template", "variable", "env_key", "context"),
+    [
+        (
+            "cu_service/templates/forge.env.j2",
+            "vault_forge_session_secret",
+            "FORGE_SESSION_SECRET",
+            {"svc_install_dir": "/x"},
+        ),
+        (
+            "temporal/templates/temporal.env.j2",
+            "vault_temporal_db_password",
+            "TEMPORAL_DB_PASSWORD",
+            {"temporal_bind_ip": "x"},
+        ),
+    ],
+)
+def test_ansible_env_templates_require_vaulted_secrets(
+    template: str, variable: str, env_key: str, context: dict[str, object]
+) -> None:
+    from jinja2 import UndefinedError
+
+    rendered = render_ansible_template(template, **context, **{variable: "vaulted-fixture"})
+
+    assert f"{env_key}=vaulted-fixture" in rendered.splitlines()
+    with pytest.raises(UndefinedError, match=variable):
+        render_ansible_template(template, **context)
+
+
+ANSIBLE_ROOT = REPOSITORY_ROOT / "infrastructure/ansible"
+ANSIBLE_TASK_FILES = sorted([*ANSIBLE_ROOT.glob("roles/*/tasks/*.yml"), *ANSIBLE_ROOT.glob("playbooks/*.yml")])
+INCLUDE_ACTIONS = frozenset({"include_tasks", "include_role"})
+
+
+def ansible_tasks(path: Path) -> list[dict[str, object]]:
+    document = as_sequence(yaml.safe_load(path.read_text(encoding="utf-8")), label=str(path))
+    if path.parent.name != "playbooks":
+        return [as_mapping(task, label=str(path)) for task in document]
+    plays = [as_mapping(play, label=str(path)) for play in document]
+    return [
+        as_mapping(task, label=str(path))
+        for play in plays
+        for section in ("pre_tasks", "tasks", "post_tasks")
+        for task in as_sequence(play.get(section, []), label=f"{path}:{section}")
+    ]
+
+
+def undeclared_escalation(tasks: list[dict[str, object]], label: str) -> list[str]:
+    missing: list[str] = []
+    for task in tasks:
+        if "become" in task or INCLUDE_ACTIONS & task.keys():
+            continue
+        if "block" in task:
+            nested = [as_mapping(item, label=label) for item in as_sequence(task["block"], label=label)]
+            missing.extend(undeclared_escalation(nested, label))
+            continue
+        missing.append(f"{label}: {task.get('name')}")
+    return missing
+
+
+def test_every_ansible_task_declares_privilege_escalation() -> None:
+    task_files = {path: ansible_tasks(path) for path in ANSIBLE_TASK_FILES}
+    # Ansible rejects `become` on includes; a file included with `apply: {become: ...}` inherits it.
+    escalated_includes = {
+        path.parent / str(include["file"])
+        for path, tasks in task_files.items()
+        for task in tasks
+        if is_object_dict(include := task.get("include_tasks"))
+        and is_object_dict(applied := include.get("apply"))
+        and "become" in applied
+    }
+    missing = [
+        finding
+        for path, tasks in task_files.items()
+        if path not in escalated_includes
+        for finding in undeclared_escalation(tasks, str(path.relative_to(ANSIBLE_ROOT)))
+    ]
+
+    assert ANSIBLE_ROOT / "roles/redis/tasks/firewall.yml" in escalated_includes
+    assert missing == []
+
+
+def test_secret_bearing_ansible_tasks_hide_output_and_diff() -> None:
+    secret_reference = re.compile(r"\b(?:vault_\w+|shield_master_key|\w*password\w*|\w*secret\w*)\b")
+    unguarded: list[str] = []
+    for path in ANSIBLE_TASK_FILES:
+        for task in ansible_tasks(path):
+            body = {key: value for key, value in task.items() if key != "name"}
+            template = task.get("template")
+            env_file = is_object_dict(template) and str(template["dest"]).endswith(".env")
+            if INCLUDE_ACTIONS & task.keys() or not (env_file or secret_reference.search(str(body))):
+                continue
+            if task.get("no_log") is not True or (env_file and task.get("diff") is not False):
+                unguarded.append(f"{path.relative_to(ANSIBLE_ROOT)}: {task.get('name')}")
+
+    assert unguarded == []
+
+
+def test_ansible_roles_require_vaulted_secrets_without_defaults() -> None:
+    secret_default = re.compile(r"\b(?:vault_\w+|\w*(?:password|secret|master_key))\s*\|\s*default\(")
+    sources = sorted(
+        path
+        for path in [*ANSIBLE_ROOT.glob("roles/**/*"), *ANSIBLE_ROOT.glob("playbooks/*.yml")]
+        if path.suffix in {".yml", ".j2"}
+    )
+    offenders = [str(path) for path in sources if secret_default.search(path.read_text(encoding="utf-8"))]
+    required = {
+        "roles/postgres/tasks/main.yml": "vault_brain_db_password",
+        "roles/temporal/tasks/main.yml": "vault_temporal_db_password",
+        "roles/cu_service/tasks/deploy_one.yml": "vault_forge_session_secret",
+    }
+
+    assert offenders == []
+    for relative, variable in required.items():
+        assert f"{variable} | length > 0" in (ANSIBLE_ROOT / relative).read_text(encoding="utf-8")

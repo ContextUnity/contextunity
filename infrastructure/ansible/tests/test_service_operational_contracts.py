@@ -7,6 +7,9 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
+import yaml
+
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -60,6 +63,7 @@ def test_ansible_role_composition_renders_shared_credential_without_verbose_secr
     - ansible.builtin.include_role:
         name: "{role_path}"
   vars:
+    ansible_become: false
     cu_app_services: [brain]
     cu_service_config:
       brain:
@@ -153,6 +157,7 @@ def test_ansible_credential_rotation_restarts_all_declared_running_consumers(
         name: "{role}"
         tasks_from: provision_credentials
   vars:
+    ansible_become: false
     cu_app_services: [brain, router]
     cu_shared_credentials:
       - {{name: cu_project_secret, value: shared-secret}}
@@ -240,6 +245,7 @@ def test_ansible_rejects_conflicting_credential_values_before_provisioning(
         name: "{role}"
         tasks_from: provision_credentials
   vars:
+    ansible_become: false
     cu_app_services: [brain, forge]
     cu_shared_credentials:
       - {{name: cu_project_secret, value: shared-secret}}
@@ -271,3 +277,45 @@ def test_ansible_rejects_conflicting_credential_values_before_provisioning(
     assert not restart_log.exists()
     assert "shared-secret" not in failed.stdout + failed.stderr
     assert "conflicting-secret" not in failed.stdout + failed.stderr
+
+
+@pytest.mark.parametrize(
+    ("tasks_file", "task_name", "variables"),
+    [
+        ("cu_service", "{{ svc }} - Deploy environment file", {"svc_cfg": {"env_template": "forge.env.j2"}}),
+        ("temporal", "Deploy Temporal environment file", {"temporal_bind_ip": "127.0.0.1"}),
+    ],
+)
+def test_secret_env_templates_stay_out_of_verbose_diff_output(
+    tmp_path: Path, tasks_file: str, task_name: str, variables: dict[str, object]
+) -> None:
+    role = REPOSITORY_ROOT / "infrastructure/ansible/roles" / tasks_file
+    tasks_path = role / "tasks" / ("deploy_one.yml" if tasks_file == "cu_service" else "main.yml")
+    task = next(task for task in yaml.safe_load(tasks_path.read_text(encoding="utf-8")) if task["name"] == task_name)
+    # The fixture host has no service accounts or handlers; ownership and restarts are not under test.
+    task.pop("notify")
+    template = task["template"]
+    template.update(src=str(role / "templates" / template["src"]), dest=str(tmp_path / "rendered.env"))
+    for key in ("owner", "group"):
+        template.pop(key)
+    secrets = {"vault_forge_session_secret": "diff-leak-probe", "vault_temporal_db_password": "diff-leak-probe"}
+    play_vars = {**variables, **secrets, "svc": "forge", "svc_install_dir": str(tmp_path), "ansible_become": False}
+    playbook = tmp_path / "secret-template.yml"
+    playbook.write_text(
+        yaml.safe_dump(
+            [{"hosts": "localhost", "connection": "local", "gather_facts": False, "vars": play_vars, "tasks": [task]}]
+        ),
+        encoding="utf-8",
+    )
+
+    run = subprocess.run(
+        ["ansible-playbook", "-vvv", "--diff", "-i", "localhost,", str(playbook)],
+        cwd=REPOSITORY_ROOT,
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "diff-leak-probe" in (tmp_path / "rendered.env").read_text(encoding="utf-8")
+    assert "diff-leak-probe" not in run.stdout + run.stderr

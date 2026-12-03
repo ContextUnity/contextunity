@@ -2,16 +2,19 @@
 # uv role -- install uv Python package manager
 
 - name: Read installed uv version
+  become: true
   command: /usr/local/bin/uv --version
   register: installed_uv_version
   changed_when: false
   failed_when: false
 
 - name: Install pinned uv via installer
+  become: true
   shell: curl -LsSf https://astral.sh/uv/{{ cu_uv_version }}/install.sh | env UV_NO_MODIFY_PATH=1 sh
   when: installed_uv_version.rc != 0 or installed_uv_version.stdout != 'uv ' ~ cu_uv_version
 
 - name: Copy uv binary to system path
+  become: true
   copy:
     src: /root/.local/bin/uv
     dest: /usr/local/bin/uv
@@ -21,6 +24,7 @@
   when: installed_uv_version.rc != 0 or installed_uv_version.stdout != 'uv ' ~ cu_uv_version
 
 - name: Copy uvx binary to system path
+  become: true
   copy:
     src: /root/.local/bin/uvx
     dest: /usr/local/bin/uvx
@@ -31,26 +35,31 @@
   when: installed_uv_version.rc != 0 or installed_uv_version.stdout != 'uv ' ~ cu_uv_version
 
 - name: Verify uv installation
+  become: true
   command: /usr/local/bin/uv --version
   register: uv_version
   changed_when: false
 
 - name: Require pinned uv version
+  become: false
   assert:
     that: uv_version.stdout == 'uv ' ~ cu_uv_version
     fail_msg: Installed uv version differs from the deployment version.
 
 - name: Show uv version
+  become: false
   debug:
     msg: "uv version: {{ uv_version.stdout }}"
 
 # --- mise ---
 - name: Install mise via installer
+  become: true
   shell: curl https://mise.run | sh
   args:
     creates: /root/.local/bin/mise
 
 - name: Copy mise binary to system path
+  become: true
   copy:
     src: /root/.local/bin/mise
     dest: /usr/local/bin/mise
@@ -59,10 +68,12 @@
     force: true
 
 - name: Verify mise installation
+  become: true
   command: /usr/local/bin/mise --version
   register: mise_version
   changed_when: false
 
 - name: Show mise version
+  become: false
   debug:
     msg: "mise version: {{ mise_version.stdout }}"

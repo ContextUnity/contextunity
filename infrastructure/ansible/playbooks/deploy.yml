@@ -13,6 +13,7 @@
 
   tasks:
     - name: Skip hosts without app services
+      become: false
       meta: end_host
       when: cu_app_services | default([]) | length == 0
 
@@ -29,10 +30,12 @@
       tags: [deploy]
 
     - name: Show final status
+      become: true
       command: systemctl list-units "context*" --no-pager
       register: final_status
       changed_when: false
 
     - name: Print status
+      become: false
       debug:
         msg: "{{ final_status.stdout_lines }}"

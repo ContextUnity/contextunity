@@ -14,10 +14,12 @@
 
   pre_tasks:
     - name: Verify connectivity
+      become: true
       ping:
       tags: [always]
 
     - name: Update all packages
+      become: true
       apt:
         update_cache: true
         upgrade: dist
@@ -53,11 +55,13 @@
 
   post_tasks:
     - name: Show service status
+      become: true
       command: systemctl list-units "context*" --no-pager
       register: svc_status
       changed_when: false
       failed_when: false
 
     - name: Print active services
+      become: false
       debug:
         msg: "{{ svc_status.stdout_lines | default(['No services']) }}"

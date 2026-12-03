@@ -3,11 +3,13 @@
 # No Docker. Everything runs natively under systemd.
 
 - name: Update apt cache
+  become: true
   apt:
     update_cache: true
     cache_valid_time: 3600
 
 - name: Install base packages
+  become: true
   apt:
     name:
       - git
@@ -31,6 +33,7 @@
     state: present
 
 - name: Set timezone
+  become: true
   file:
     src: "/usr/share/zoneinfo/{{ cu_timezone | default('UTC') }}"
     dest: /etc/localtime
@@ -38,6 +41,7 @@
     force: true
 
 - name: Create contextunity system user
+  become: true
   user:
     name: contextunity
     shell: /bin/bash
@@ -46,6 +50,7 @@
     home: /home/contextunity
 
 - name: Create log directory
+  become: true
   file:
     path: /var/log/contextunity
     state: directory
@@ -54,6 +59,7 @@
     mode: "0755"
 
 - name: Configure firewall (ufw)
+  become: true
   when: cu_configure_firewall | default(true)
   block:
     - name: Install ufw
