@@ -124,6 +124,8 @@ acceptance_criteria:
 
 ### task: sqlite-runtime-and-search-parity
 
+> Note: the SQLite side of B4, B10, and B11 was addressed by hotfix run `brain-sqlite-local-repair` (delivery commit `ae7fa6b6`); re-verify the remaining scope (PostgreSQL parity and B9) before building this task.
+
 ```yaml
 task_ref: sqlite-runtime-and-search-parity
 target: "Move SQLite I/O off the event loop, disable extension loading after setup, compare timestamps as typed values, partition SQLite vector search by tenant, align SQLite/PostgreSQL search semantics, and make the PostgreSQL lexical predicate index-backed"
