@@ -27,7 +27,9 @@ from grpc.aio import ServicerContext
 from pydantic import BaseModel, ConfigDict, Field
 
 from .config import get_config
+from .core.exceptions import WorkerValidationError
 from .engines.base import BaseTaskEngine
+from .schedules import ScheduleRegistrationMode
 from .trace_artifact_archive import S3TraceArtifactArchive
 from .workflow_rpcs import WorkerWorkflowRpcMixin
 
@@ -250,11 +252,15 @@ class WorkerService(WorkerWorkflowRpcMixin, worker_pb2_grpc.WorkerServiceService
         project_id = get_required_str(unit.payload, "project_id")
         _authorize_project(token, project_id)
         schedules = get_dict_list(unit.payload, "schedules")
+        mode_raw = unit.payload.get("mode", ScheduleRegistrationMode.UPSERT.value)
+        if not isinstance(mode_raw, str) or mode_raw not in ScheduleRegistrationMode:
+            raise WorkerValidationError("mode must be 'upsert' or 'replace'")
 
         registered_count = await self.engine.register_schedules(
             project_id=project_id,
             tenant_id=tenant_id,
             schedules=schedules,
+            mode=ScheduleRegistrationMode(mode_raw),
         )
 
         return make_response(

@@ -67,6 +67,7 @@ dispatch in `jobs/workflow_dispatch.py` and the Worker registry. There are no
 > [!IMPORTANT]
 > - INV-WORKER-RUN-ONCE: [`TemporalEngine.start_workflow`](../../services/worker/src/contextunity/worker/engines/temporal_engine.py) uses `REJECT_DUPLICATE`; a replayed start of a running or completed id reattaches to the original run.
 > - INV-WORKER-HONEST-HEALTH: [`serve`](../../services/worker/src/contextunity/worker/server.py) logs any Temporal poller exit not caused by its own shutdown (error, return, import failure, cancellation) and sets gRPC health `NOT_SERVING`; the server keeps running.
+> - INV-WORKER-SCHEDULE-RECONCILED: [`schedule_config_from_wire`](../../services/worker/src/contextunity/worker/schedules.py) rejects crons firing more often than every 5 minutes, overlap policies other than `skip`/`buffer_one`, and unknown time zones; [`TemporalEngine.register_schedules`](../../services/worker/src/contextunity/worker/engines/temporal_engine.py) rejects a `task_queue` that differs from the registered workflow queue, deletes absent `tenant:project:` schedules only under `replace`, and releases the registration lock on every exit after acquisition.
 
 ## Configuration and gates
 
@@ -98,7 +99,18 @@ failure evidence, not a successful workflow result.
 
 Temporal schedules are registered through the authenticated Worker RPC and
 manifest/runtime integration. `RegisterSchedules` deliberately rejects the Huey
-engine. Run `python -m contextunity.worker.schedules list` to list schedule IDs;
+engine. Its optional payload `mode` is `upsert` (default, never deletes) or
+`replace` (also deletes every `tenant:project:` schedule absent from the batch,
+including all of them for an empty batch); manifest bootstrap sends `replace`.
+Each entry is validated before any Temporal call: a 5-minute floor between real
+cron firings (calendar and DST aware) evaluated with huey's strict crontab
+parser, `overlap` of `skip` (default) or
+`buffer_one`, an IANA `timezone` applied as the schedule time zone, and an
+optional `task_queue` that must equal the registered workflow queue. A paused
+lock schedule serializes registrations per tenant/project and is released on
+every exit after acquisition, including errors and cancellation. The two
+Worker startup schedules (embedding enrichment, memory synthesis) use the
+same typed `skip` overlap policy. Run `python -m contextunity.worker.schedules list` to list schedule IDs;
 the same module provides `pause`, `unpause`, and `delete` subcommands with a
 schedule ID. Use Temporal's operator tooling to trigger schedules.
 

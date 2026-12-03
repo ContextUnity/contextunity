@@ -83,7 +83,7 @@ async def run_workers(
     from contextunity.worker.jobs.memory_synthesis_runtime import (
         workflow_request_for_tenant as synthesis_request_for_tenant,
     )
-    from contextunity.worker.schedules import create_schedule
+    from contextunity.worker.schedules import ScheduleOverlap, create_schedule
 
     cfg = get_config()
     tenants = list(cfg.tenant_ids)
@@ -96,7 +96,7 @@ async def run_workers(
                 "embedding-enrichment",
                 cfg.embedding_enrichment.schedule_cron,
                 args=[workflow_request_for_tenant(tenant).model_dump()],
-                overlap_skip=True,
+                overlap=ScheduleOverlap.SKIP,
             )
 
     synthesis_scheduled = (
@@ -113,7 +113,7 @@ async def run_workers(
                 "memory-synthesis",
                 cfg.memory_synthesis_schedule_cron,
                 args=[synthesis_request_for_tenant(tenant)],
-                overlap_skip=True,
+                overlap=ScheduleOverlap.SKIP,
             )
 
     workers: list[Worker] = []

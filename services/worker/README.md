@@ -56,27 +56,42 @@ uv run --package contextunity-worker pytest
 
 ### Schedule registration
 
-`RegisterSchedules` validates the batch, then creates a paused Temporal schedule
-in a reserved namespace as a tenant/project registration lock. A competing
-registration receives the typed `WORKER_SCHEDULE_BUSY` error (gRPC `ABORTED`)
-before it changes a target schedule. The lock covers target creation,
-reconciliation, and rollback. Worker releases it with one non-retried delete.
-Tenant, project, and schedule ID components cannot contain colons, so two
-different registrations cannot address the same Temporal schedule under
-different locks.
-If acquisition, target mutation, rollback, cancellation, or lock release has an
-uncertain result, the request fails without a second lock delete. A surviving
-lock requires operator recovery. A Temporal `INVALID_ARGUMENT` rejection of a
-target create has no server effect; after successful rollback, Worker releases
-the lock and returns a validation error. The paused
-lock schedule never starts a workflow.
+`RegisterSchedules` takes `project_id`, `schedules`, and an optional `mode`:
+`upsert` (default) writes the batch and never deletes; `replace` also deletes
+every `tenant:project:` schedule absent from the batch, so an empty `replace`
+batch removes all of the project's schedules. Any other `mode` is a validation
+error. Each schedule entry carries `schedule_id`, `workflow_name`, `cron`, and
+optional `task_queue`, `timezone`, `overlap`, `args`, and `description`.
+Worker validates the whole batch before touching Temporal:
+
+- `cron` has five fields, parses with huey's strict crontab evaluator, and fires
+  at most once every `CRON_FLOOR_MINUTES` (5) minutes, measured between real
+  firings in its time zone across restricted days and DST transitions.
+- `overlap` is `skip` (default) or `buffer_one`.
+- `timezone` is an IANA zone name and becomes the Temporal schedule time zone.
+- `task_queue`, when present, equals the registered workflow's queue; when
+  absent, Worker uses that queue.
+
+Worker then creates a paused Temporal schedule in a reserved namespace as a
+tenant/project registration lock. A competing registration receives the typed
+`WORKER_SCHEDULE_BUSY` error (gRPC `ABORTED`) before it changes a target
+schedule. The lock covers target creation, reconciliation, `replace` deletion
+(one list pass that never targets the lock namespace), and rollback. Tenant,
+project, and schedule ID components cannot contain colons, so two different
+registrations cannot address the same Temporal schedule under different locks.
+The paused lock schedule never starts a workflow.
+
+Worker releases the lock with one non-retried delete on every exit after
+acquisition: success, validation or backend error, rollback failure, and
+cancellation. A failed batch first deletes the schedules it created and notes
+any rollback failure on the original error, which it re-raises. Only an
+uncertain lock acquisition or lock release fails with `WORKER_SCHEDULE_BUSY`
+and can leave a lock that needs operator recovery.
 
 Temporal provides an individual RPC per target schedule; a multi-schedule
-registration does not provide a server-side atomic transaction. A failed
-rollback may leave partial target schedules behind the retained lock. A target
-create or update RPC can also time out after the server applies it, before
-Worker records that effect for rollback; this requires Temporal-side inspection
-before treating the batch as converged.
+registration is not a server-side atomic transaction. A failed rollback, or a
+create that times out after the server applied it, can leave partial target
+schedules; the next registration of the same batch reconciles them.
 
 ```
 src/contextunity/worker/

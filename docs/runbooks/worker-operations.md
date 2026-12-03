@@ -42,6 +42,17 @@ python -m contextunity.worker.schedules unpause <schedule_id>
 python -m contextunity.worker.schedules delete <schedule_id>
 ```
 
+`RegisterSchedules` rejects crons firing more often than every 5 minutes,
+unknown `overlap` values (only `skip` and `buffer_one`), unknown time zones, and
+a `task_queue` that differs from the registered workflow queue. `mode=replace`
+deletes the project's schedules that are absent from the batch; `upsert` (the
+default) never deletes. A failed registration releases its registration lock
+and re-raises the original error, so retrying the same batch converges partial
+state. `WORKER_SCHEDULE_BUSY` means another registration holds the lock, or the
+lock acquisition or release result was uncertain; if it persists with no
+registration running, list schedules, find the paused
+`__contextunity_worker_schedule_registration_lock__:` schedule, and delete it.
+
 The module lists schedule IDs. Its mutation helpers log Temporal errors and
 return `False` without making the command runner exit nonzero; verify the
 result in Temporal after `pause`, `unpause`, or `delete`. Use the Temporal CLI/UI

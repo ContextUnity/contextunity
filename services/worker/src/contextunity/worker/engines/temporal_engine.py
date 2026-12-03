@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, override
 from uuid import UUID
 
 from contextunity.core import ContextUnit, get_contextunit_logger
 from contextunity.core.types import ContextUnitPayload, is_object_dict
 from contextunity.worker.core.exceptions import WorkerScheduleBusyError, WorkerValidationError
+from contextunity.worker.schedules import ScheduleRegistrationMode
 from pydantic import BaseModel
 from temporalio.common import WorkflowIDReusePolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
@@ -167,12 +169,20 @@ class TemporalEngine(BaseTaskEngine):
         project_id: str,
         tenant_id: str,
         schedules: list[ContextUnitPayload],
+        mode: ScheduleRegistrationMode = ScheduleRegistrationMode.UPSERT,
     ) -> int:
-        """Validate then register an all-or-error batch of Temporal schedules."""
+        """Validate a batch, then write it under the tenant/project registration lock.
+
+        ``replace`` also deletes every ``tenant:project:`` schedule absent from the
+        batch (all of them for an empty batch); ``upsert`` never deletes. A failed
+        batch rolls back the schedules it created and re-raises the original error.
+        The lock is released on every exit after acquisition.
+        """
         from contextunity.worker.jobs.workflow_dispatch import prepare_registered_workflow
         from contextunity.worker.schedules import (
             acquire_registration_lock,
             create_schedule,
+            delete_absent_schedules,
             delete_schedule_once,
             is_registration_lock_id,
             release_registration_lock_once,
@@ -181,6 +191,7 @@ class TemporalEngine(BaseTaskEngine):
 
         if not project_id or not tenant_id or ":" in project_id or ":" in tenant_id:
             raise WorkerValidationError("Schedule tenant and project IDs must be nonempty names without colons")
+        prefix = f"{tenant_id}:{project_id}:"
         prepared_schedules: list[tuple[ScheduleConfig, RegisteredWorkflowInvocation]] = []
         for sched_data in schedules:
             try:
@@ -196,29 +207,35 @@ class TemporalEngine(BaseTaskEngine):
                 raise WorkerValidationError("Invalid schedule configuration") from exc
             if ":" in config.schedule_id:
                 raise WorkerValidationError("Schedule ID must not contain a colon")
-            if is_registration_lock_id(f"{tenant_id}:{project_id}:{config.schedule_id}"):
+            if is_registration_lock_id(f"{prefix}{config.schedule_id}"):
                 raise WorkerValidationError("Schedule ID uses a reserved Worker namespace")
+            if config.task_queue is not None and config.task_queue != invocation.task_queue:
+                raise WorkerValidationError("Schedule task_queue must match the registered workflow queue")
             prepared_schedules.append((config, invocation))
 
-        if not prepared_schedules:
+        if not prepared_schedules and mode is ScheduleRegistrationMode.UPSERT:
             return 0
         client = await self._get_client()
         lock_id = await acquire_registration_lock(client, tenant_id, project_id)
         created_schedule_ids: list[str] = []
         try:
             for config, invocation in prepared_schedules:
-                schedule_id = f"{tenant_id}:{project_id}:{config.schedule_id}"
                 _ = await create_schedule(
                     client,
-                    schedule_id=schedule_id,
+                    schedule_id=f"{prefix}{config.schedule_id}",
                     workflow=invocation.workflow_type,
                     task_queue=invocation.task_queue,
                     cron=config.cron,
                     args=[invocation.request.model_dump(mode="json")],
-                    workflow_id=f"{tenant_id}:{project_id}:{config.schedule_id}-scheduled",
+                    workflow_id=f"{prefix}{config.schedule_id}-scheduled",
+                    overlap=config.overlap,
+                    timezone=config.timezone,
                     created_schedule_ids=created_schedule_ids,
                 )
-        except Exception as primary_error:
+            if mode is ScheduleRegistrationMode.REPLACE:
+                keep_ids = {f"{prefix}{config.schedule_id}" for config, _ in prepared_schedules}
+                _ = await delete_absent_schedules(client, prefix, keep_ids)
+        except (Exception, asyncio.CancelledError) as primary_error:
             cleanup_failed_ids: list[str] = []
             for schedule_id in reversed(created_schedule_ids):
                 try:
@@ -227,19 +244,12 @@ class TemporalEngine(BaseTaskEngine):
                     cleanup_failed_ids.append(schedule_id)
                     logger.exception("Failed to remove created schedule %s after batch failure", schedule_id)
             if cleanup_failed_ids:
-                logger.error("Schedule rollback failed for: %s", ", ".join(cleanup_failed_ids))
                 primary_error.add_note(f"Schedule rollback failed for: {', '.join(cleanup_failed_ids)}")
-            if cleanup_failed_ids or not isinstance(primary_error, WorkerValidationError):
-                uncertain = WorkerScheduleBusyError("Schedule state is uncertain; registration lock retained")
-                uncertain.add_note(f"Registration lock requiring recovery: {lock_id}")
-                if cleanup_failed_ids:
-                    uncertain.add_note(f"Schedule rollback failed for: {', '.join(cleanup_failed_ids)}")
-                raise uncertain from primary_error
             try:
                 await release_registration_lock_once(client, lock_id)
             except WorkerScheduleBusyError as release_error:
-                release_error.add_note(f"Original registration failure: {primary_error}")
-                raise
+                release_error.add_note(f"Original registration failure: {primary_error!r}")
+                raise release_error from primary_error
             raise
 
         await release_registration_lock_once(client, lock_id)

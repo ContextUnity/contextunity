@@ -9,11 +9,18 @@ import argparse
 import hashlib
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, time, timedelta
+from enum import StrEnum
+from itertools import pairwise
+from typing import cast
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.types import ContextUnitPayload, JsonValue, is_json_value
 from contextunity.worker.core.exceptions import WorkerScheduleBusyError, WorkerValidationError
+from huey.api import crontab
 from temporalio.api.workflowservice.v1 import DeleteScheduleRequest
 from temporalio.client import (
     Client,
@@ -30,6 +37,32 @@ from temporalio.service import RPCError, RPCStatusCode
 
 logger = get_contextunit_logger(__name__)
 
+CRON_FLOOR_MINUTES = 5
+"""Minimum gap, in minutes, between two firings of a tenant schedule."""
+_CRON_DAY_START = datetime(2000, 1, 1)
+_CRON_HORIZON_DAYS = 28 * 366
+_CronMatcher = Callable[[datetime], bool]
+
+
+class ScheduleOverlap(StrEnum):
+    """Closed overlap policy for a schedule whose previous run is still active."""
+
+    SKIP = "skip"
+    BUFFER_ONE = "buffer_one"
+
+
+class ScheduleRegistrationMode(StrEnum):
+    """``upsert`` only writes the batch; ``replace`` also deletes project schedules absent from it."""
+
+    UPSERT = "upsert"
+    REPLACE = "replace"
+
+
+_OVERLAP_POLICIES = {
+    ScheduleOverlap.SKIP: ScheduleOverlapPolicy.SKIP,
+    ScheduleOverlap.BUFFER_ONE: ScheduleOverlapPolicy.BUFFER_ONE,
+}
+
 
 @dataclass(frozen=True, slots=True)
 class ScheduleConfig:
@@ -37,8 +70,10 @@ class ScheduleConfig:
 
     schedule_id: str
     workflow_name: str
-    task_queue: str
     cron: str
+    task_queue: str | None = None
+    timezone: str | None = None
+    overlap: ScheduleOverlap = ScheduleOverlap.SKIP
     args: list[JsonValue] | None = None
     description: str = ""
 
@@ -94,8 +129,80 @@ async def release_registration_lock_once(client: Client, lock_id: str) -> None:
         raise WorkerScheduleBusyError("Schedule registration lock release is uncertain") from exc
 
 
+def _validate_cron(cron: str, zone: ZoneInfo) -> None:
+    """Reject a cron that huey cannot parse strictly or whose real firings in ``zone`` come closer than the floor.
+
+    Wall-clock gaps within one day are checked once. Each date in a 28-year horizon
+    from today (the full Gregorian date/weekday cycle) is then tested for eligibility
+    with standard cron day semantics (day-of-month OR day-of-week when both are
+    restricted). An eligible date's first firing is compared with the previous
+    date's last firing as UTC instants, and a date whose UTC offset changes (DST)
+    compares every firing as UTC instants: an ambiguous wall time fires in both
+    occurrences and a wall time skipped by DST never occurs.
+    """
+    fields = cron.split()
+    if len(fields) != 5:
+        raise ValueError("cron must have exactly five fields")
+    minute, hour, day, month, day_of_week = fields
+    fires = cast(_CronMatcher, crontab(minute, hour, strict=True))
+    by_date = cast(_CronMatcher, crontab("*", "*", day, month, "*", strict=True))
+    by_weekday = cast(_CronMatcher, crontab("*", "*", "*", month, day_of_week, strict=True))
+    either_day = day != "*" and day_of_week != "*"
+    floor = timedelta(minutes=CRON_FLOOR_MINUTES)
+    floor_error = ValueError(f"cron fires more often than every {CRON_FLOOR_MINUTES} minutes")
+    times = [timedelta(minutes=m) for m in range(24 * 60) if fires(_CRON_DAY_START + timedelta(minutes=m))]
+    if any(later - earlier < floor for earlier, later in pairwise(times)):
+        raise floor_error
+    start = datetime.combine(datetime.now(UTC).date(), time())
+    previous_last: datetime | None = None
+    for offset in range(_CRON_HORIZON_DAYS):
+        midnight = start + timedelta(days=offset)
+        matches = (by_date(midnight), by_weekday(midnight))
+        if not (any(matches) if either_day else all(matches)):
+            previous_last = None
+            continue
+        bounds = (midnight, midnight + timedelta(days=1))
+        shifts = len({bound.replace(tzinfo=zone, fold=fold).utcoffset() for bound in bounds for fold in (0, 1)}) > 1
+        walls = [midnight + moment for moment in (times if shifts else dict.fromkeys((times[0], times[-1])))]
+        firings: set[datetime] = set() if previous_last is None else {previous_last}
+        for wall in walls:
+            for fold in (0, 1):
+                instant = wall.replace(tzinfo=zone, fold=fold).astimezone(UTC)
+                if instant.astimezone(zone).replace(tzinfo=None) == wall:
+                    firings.add(instant)
+        instants = sorted(firings)
+        if any(later - earlier < floor for earlier, later in pairwise(instants)):
+            raise floor_error
+        previous_last = instants[-1] if instants else None
+
+
+async def delete_absent_schedules(client: Client, prefix: str, keep_ids: set[str]) -> list[str]:
+    """Delete, in one list pass, every schedule under ``prefix`` that is not in ``keep_ids``.
+
+    Lock IDs are never targeted. A schedule already gone (``NOT_FOUND``) counts as
+    deleted; any other delete failure propagates. Returns the deleted IDs.
+    """
+    stale_ids = [
+        schedule.id
+        async for schedule in await client.list_schedules()
+        if schedule.id.startswith(prefix) and schedule.id not in keep_ids and not is_registration_lock_id(schedule.id)
+    ]
+    for schedule_id in stale_ids:
+        try:
+            await delete_schedule_once(client, schedule_id)
+        except RPCError as exc:
+            if exc.status != RPCStatusCode.NOT_FOUND:
+                raise
+        logger.info("Deleted schedule absent from replace batch: %s", schedule_id)
+    return stale_ids
+
+
 def schedule_config_from_wire(data: ContextUnitPayload) -> ScheduleConfig:
-    """Build ``ScheduleConfig`` from a manifest/RPC schedule dictionary."""
+    """Build ``ScheduleConfig`` from a manifest/RPC schedule dictionary.
+
+    Raises ``ValueError`` for a missing required key, an unparseable or sub-floor
+    cron, an unknown overlap policy, an unknown time zone, or non-JSON args.
+    """
     schedule_id = data.get("schedule_id")
     if not isinstance(schedule_id, str) or not schedule_id:
         raise ValueError("schedule_id is required")
@@ -105,12 +212,29 @@ def schedule_config_from_wire(data: ContextUnitPayload) -> ScheduleConfig:
         raise ValueError("workflow_name is required")
 
     task_queue = data.get("task_queue")
-    if not isinstance(task_queue, str) or not task_queue:
-        raise ValueError("task_queue is required")
+    if task_queue is not None and (not isinstance(task_queue, str) or not task_queue):
+        raise ValueError("task_queue must be a nonempty string")
+
+    timezone = data.get("timezone")
+    if timezone is not None:
+        if not isinstance(timezone, str) or not timezone:
+            raise ValueError("timezone must be a nonempty string")
+        try:
+            zone = ZoneInfo(timezone)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError("timezone is not a known IANA time zone") from exc
+    else:
+        zone = ZoneInfo("UTC")
 
     cron = data.get("cron")
     if not isinstance(cron, str) or not cron:
         raise ValueError("cron is required")
+    _validate_cron(cron, zone)
+
+    overlap_raw = data.get("overlap", ScheduleOverlap.SKIP.value)
+    if not isinstance(overlap_raw, str):
+        raise ValueError("overlap must be a string")
+    overlap = ScheduleOverlap(overlap_raw)
 
     args_raw = data.get("args")
     args: list[JsonValue] | None = None
@@ -125,8 +249,10 @@ def schedule_config_from_wire(data: ContextUnitPayload) -> ScheduleConfig:
     return ScheduleConfig(
         schedule_id=schedule_id,
         workflow_name=workflow_name,
-        task_queue=task_queue,
         cron=cron,
+        task_queue=task_queue,
+        timezone=timezone,
+        overlap=overlap,
         args=args,
         description=description,
     )
@@ -151,7 +277,8 @@ async def create_schedule(
     cron: str,
     args: list[JsonValue] | None = None,
     workflow_id: str | None = None,
-    overlap_skip: bool = False,
+    overlap: ScheduleOverlap = ScheduleOverlap.SKIP,
+    timezone: str | None = None,
     created_schedule_ids: list[str] | None = None,
 ) -> str:
     """Create or reconcile a Temporal schedule for a workflow.
@@ -168,10 +295,8 @@ async def create_schedule(
             id=wf_id,
             task_queue=task_queue,
         ),
-        spec=ScheduleSpec(cron_expressions=[cron]),
-        policy=SchedulePolicy(
-            overlap=(ScheduleOverlapPolicy.SKIP if overlap_skip else ScheduleOverlapPolicy.ALLOW_ALL),
-        ),
+        spec=ScheduleSpec(cron_expressions=[cron], time_zone_name=timezone),
+        policy=SchedulePolicy(overlap=_OVERLAP_POLICIES[overlap]),
     )
     try:
         _ = await client.create_schedule(
@@ -338,7 +463,10 @@ if __name__ == "__main__":
     main()
 
 __all__ = [
+    "CRON_FLOOR_MINUTES",
     "ScheduleConfig",
+    "ScheduleOverlap",
+    "ScheduleRegistrationMode",
     "DEFAULT_SCHEDULES",
     "get_temporal_client",
     "create_schedule",
@@ -351,5 +479,6 @@ __all__ = [
     "is_registration_lock_id",
     "acquire_registration_lock",
     "delete_schedule_once",
+    "delete_absent_schedules",
     "release_registration_lock_once",
 ]

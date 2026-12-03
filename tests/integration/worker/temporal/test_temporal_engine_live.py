@@ -7,11 +7,11 @@ from types import SimpleNamespace
 import pytest
 from contextunity.core import ContextUnit
 from contextunity.core.types import ContextUnitPayload, JsonValue
-from contextunity.worker.core.exceptions import WorkerScheduleBusyError, WorkerValidationError
+from contextunity.worker.core.exceptions import WorkerValidationError
 from contextunity.worker.core.temporal_client import pydantic_data_converter
 from contextunity.worker.engines.temporal_engine import TemporalEngine
 from contextunity.worker.jobs.embedding_enrichment_contracts import EmbeddingEnrichmentWorkflowRequest
-from contextunity.worker.schedules import registration_lock_id
+from contextunity.worker.schedules import ScheduleOverlap, registration_lock_id
 from temporalio import workflow
 from temporalio.client import Client
 from temporalio.testing import WorkflowEnvironment
@@ -51,7 +51,6 @@ def _schedule_payload(*, schedule_id: str) -> ContextUnitPayload:
     return {
         "schedule_id": schedule_id,
         "workflow_name": "MemorySynthesisWorkflow",
-        "task_queue": "ignored-by-registered-workflow",
         "cron": "0 * * * *",
         "args": [],
     }
@@ -130,7 +129,7 @@ async def test_embedding_start_uses_operator_retry_policy_and_queue(
 async def test_register_schedules_propagates_backend_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A Temporal write failure is observable through the engine boundary."""
+    """A Temporal write failure is observable through the engine boundary and releases the lock."""
 
     async def _failing_create_schedule(
         client: Client,
@@ -140,10 +139,11 @@ async def test_register_schedules_propagates_backend_failure(
         cron: str,
         args: list[JsonValue] | None = None,
         workflow_id: str | None = None,
-        overlap_skip: bool = False,
+        overlap: ScheduleOverlap = ScheduleOverlap.SKIP,
+        timezone: str | None = None,
         created_schedule_ids: list[str] | None = None,
     ) -> str:
-        _ = client, schedule_id, workflow, task_queue, cron, args, workflow_id, overlap_skip, created_schedule_ids
+        _ = client, schedule_id, workflow, task_queue, cron, args, workflow_id, overlap, timezone, created_schedule_ids
         raise RuntimeError("Temporal schedule write failed")
 
     async with await WorkflowEnvironment.start_time_skipping(data_converter=pydantic_data_converter) as environment:
@@ -151,15 +151,14 @@ async def test_register_schedules_propagates_backend_failure(
         released = _stub_schedule_lock(monkeypatch)
         monkeypatch.setattr("contextunity.worker.schedules.create_schedule", _failing_create_schedule)
 
-        with pytest.raises(WorkerScheduleBusyError, match="state is uncertain") as error_info:
+        with pytest.raises(RuntimeError, match="Temporal schedule write failed"):
             await engine.register_schedules(
                 project_id="project-a",
                 tenant_id="tenant-a",
                 schedules=[_schedule_payload(schedule_id="schedule-a")],
             )
 
-    assert isinstance(error_info.value.__cause__, RuntimeError)
-    assert released == []
+    assert released == [registration_lock_id("tenant-a", "project-a")]
 
 
 @pytest.mark.asyncio
@@ -177,10 +176,11 @@ async def test_register_schedules_removes_created_schedules_after_later_failure(
         cron: str,
         args: list[JsonValue] | None = None,
         workflow_id: str | None = None,
-        overlap_skip: bool = False,
+        overlap: ScheduleOverlap = ScheduleOverlap.SKIP,
+        timezone: str | None = None,
         created_schedule_ids: list[str] | None = None,
     ) -> str:
-        _ = client, workflow, task_queue, cron, args, workflow_id, overlap_skip
+        _ = client, workflow, task_queue, cron, args, workflow_id, overlap, timezone
         if schedule_id.endswith("schedule-b"):
             raise WorkerValidationError("Temporal rejected schedule configuration")
         if created_schedule_ids is not None:
@@ -215,7 +215,7 @@ async def test_register_schedules_removes_created_schedules_after_later_failure(
 async def test_register_schedules_preserves_primary_error_when_rollback_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Rollback trouble is reported without replacing the failed create error."""
+    """Rollback trouble is noted on the failed create error and the lock is still released."""
 
     async def _create_schedule(
         client: Client,
@@ -225,10 +225,11 @@ async def test_register_schedules_preserves_primary_error_when_rollback_fails(
         cron: str,
         args: list[JsonValue] | None = None,
         workflow_id: str | None = None,
-        overlap_skip: bool = False,
+        overlap: ScheduleOverlap = ScheduleOverlap.SKIP,
+        timezone: str | None = None,
         created_schedule_ids: list[str] | None = None,
     ) -> str:
-        _ = client, workflow, task_queue, cron, args, workflow_id, overlap_skip
+        _ = client, workflow, task_queue, cron, args, workflow_id, overlap, timezone
         if schedule_id.endswith("schedule-b"):
             raise WorkerValidationError("Temporal rejected schedule configuration")
         assert created_schedule_ids is not None
@@ -245,7 +246,7 @@ async def test_register_schedules_preserves_primary_error_when_rollback_fails(
         monkeypatch.setattr("contextunity.worker.schedules.create_schedule", _create_schedule)
         monkeypatch.setattr("contextunity.worker.schedules.delete_schedule_once", _failed_delete_schedule)
 
-        with pytest.raises(WorkerScheduleBusyError, match="lock retained") as error_info:
+        with pytest.raises(WorkerValidationError, match="Temporal rejected schedule configuration") as error_info:
             await engine.register_schedules(
                 project_id="project-a",
                 tenant_id="tenant-a",
@@ -255,11 +256,10 @@ async def test_register_schedules_preserves_primary_error_when_rollback_fails(
                 ],
             )
 
-    assert isinstance(error_info.value.__cause__, WorkerValidationError)
     assert any(
         "Schedule rollback failed for: tenant-a:project-a:schedule-a" in note for note in error_info.value.__notes__
     )
-    assert released == []
+    assert released == [registration_lock_id("tenant-a", "project-a")]
 
 
 @pytest.mark.asyncio

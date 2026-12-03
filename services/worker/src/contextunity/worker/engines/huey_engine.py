@@ -11,6 +11,7 @@ from contextunity.core.config import get_core_config
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.types import ContextUnitPayload
 from contextunity.worker.core.exceptions import WorkerValidationError
+from contextunity.worker.schedules import ScheduleRegistrationMode
 
 from .base import BaseTaskEngine
 
@@ -167,9 +168,10 @@ class HueyEngine(BaseTaskEngine):
         project_id: str,
         tenant_id: str,
         schedules: list[ContextUnitPayload],
+        mode: ScheduleRegistrationMode = ScheduleRegistrationMode.UPSERT,
     ) -> int:
         """Fail-closed unless ``schedules`` is empty."""
-        _ = project_id, tenant_id
+        _ = project_id, tenant_id, mode
         if not schedules:
             return 0
         raise ConfigurationError(

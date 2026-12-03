@@ -7,7 +7,13 @@ from uuid import UUID
 
 import grpc
 import pytest
-from contextunity.core import TokenBuilder, WorkerClient
+from contextunity.core import (
+    TokenBuilder,
+    WorkerClient,
+    contextunit_pb2,
+    create_grpc_metadata_with_token,
+    worker_pb2_grpc,
+)
 from contextunity.core.authz.context import reset_auth_context
 from contextunity.core.config import get_core_config, reset_core_config
 from contextunity.core.exceptions import PlatformServiceError
@@ -19,6 +25,7 @@ from contextunity.core.tokens import ContextToken, ProjectBound
 from contextunity.core.types import ContextUnitPayload
 from contextunity.worker.core.exceptions import WorkerScheduleBusyError
 from contextunity.worker.engines.base import BaseTaskEngine
+from contextunity.worker.schedules import ScheduleRegistrationMode
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 
@@ -30,6 +37,7 @@ class _RecordingEngine(BaseTaskEngine):
         self.started: list[tuple[str, str, str, list[object], str]] = []
         self.workflow_identities: list[str | None] = []
         self.registered_schedules: list[tuple[str, str, list[ContextUnitPayload]]] = []
+        self.registration_modes: list[ScheduleRegistrationMode] = []
         self.calls: list[str] = []
 
     async def start_workflow(
@@ -61,9 +69,11 @@ class _RecordingEngine(BaseTaskEngine):
         project_id: str,
         tenant_id: str,
         schedules: list[ContextUnitPayload],
+        mode: ScheduleRegistrationMode = ScheduleRegistrationMode.UPSERT,
     ) -> int:
         self.calls.append("register_schedules")
         self.registered_schedules.append((project_id, tenant_id, schedules))
+        self.registration_modes.append(mode)
         return len(schedules)
 
 
@@ -340,6 +350,37 @@ class TestWorkerServiceTenantBinding:
 
         assert result == {"status": "ok", "registered_count": 1}
         assert worker_engine.registered_schedules == [("proj-a", "tenant-a", schedules)]
+        assert worker_engine.registration_modes == [ScheduleRegistrationMode.UPSERT]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("mode", ["replace", "upsert", "delete", 1])
+    async def test_register_schedules_parses_closed_mode_before_engine(
+        self,
+        worker_grpc_addr: str,
+        hmac_tokens: TokenBuilder,
+        worker_engine: _RecordingEngine,
+        mode: str | int,
+    ) -> None:
+        """The optional payload ``mode`` reaches the engine typed; unknown values are rejected."""
+        request = ContextUnit(
+            payload={"project_id": "proj-a", "schedules": [], "mode": mode},
+            provenance=["test:register-schedules-mode"],
+        ).to_protobuf(contextunit_pb2)
+        metadata = create_grpc_metadata_with_token(_bound_token(hmac_tokens), backend=HmacBackend("proj-a", _SECRET))
+        channel = grpc.aio.insecure_channel(worker_grpc_addr)
+        try:
+            stub = worker_pb2_grpc.WorkerServiceStub(channel)
+            if mode in {"replace", "upsert"}:
+                _ = await stub.RegisterSchedules(request, metadata=metadata)
+            else:
+                with pytest.raises(grpc.aio.AioRpcError) as rejected:
+                    _ = await stub.RegisterSchedules(request, metadata=metadata)
+                assert rejected.value.code() is grpc.StatusCode.INVALID_ARGUMENT
+        finally:
+            await channel.close()
+
+        expected = [ScheduleRegistrationMode(mode)] if mode in {"replace", "upsert"} else []
+        assert worker_engine.registration_modes == expected
 
     @pytest.mark.asyncio
     async def test_register_schedules_busy_returns_retryable_typed_grpc_status(
@@ -349,8 +390,13 @@ class TestWorkerServiceTenantBinding:
         worker_engine: _RecordingEngine,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        async def busy(project_id: str, tenant_id: str, schedules: list[ContextUnitPayload]) -> int:
-            _ = project_id, tenant_id, schedules
+        async def busy(
+            project_id: str,
+            tenant_id: str,
+            schedules: list[ContextUnitPayload],
+            mode: ScheduleRegistrationMode = ScheduleRegistrationMode.UPSERT,
+        ) -> int:
+            _ = project_id, tenant_id, schedules, mode
             raise WorkerScheduleBusyError("Schedule registration is already in progress")
 
         monkeypatch.setattr(worker_engine, "register_schedules", busy)

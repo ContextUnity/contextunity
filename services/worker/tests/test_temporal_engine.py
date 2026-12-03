@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from functools import partial
 from types import SimpleNamespace
 
@@ -12,9 +12,16 @@ from contextunity.core import ContextUnit
 from contextunity.core.types import ContextUnitPayload
 from contextunity.worker.core.exceptions import WorkerScheduleBusyError, WorkerValidationError
 from contextunity.worker.engines.temporal_engine import TemporalEngine
-from contextunity.worker.schedules import registration_lock_id
+from contextunity.worker.schedules import ScheduleRegistrationMode, registration_lock_id
 from temporalio.api.workflowservice.v1 import DeleteScheduleRequest
-from temporalio.client import Client, Schedule, ScheduleAlreadyRunningError, ScheduleUpdate
+from temporalio.client import (
+    Client,
+    Schedule,
+    ScheduleActionStartWorkflow,
+    ScheduleAlreadyRunningError,
+    ScheduleOverlapPolicy,
+    ScheduleUpdate,
+)
 from temporalio.common import WorkflowIDReusePolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
@@ -26,7 +33,6 @@ def _schedule_payload(*, schedule_id: str) -> ContextUnitPayload:
     return {
         "schedule_id": schedule_id,
         "workflow_name": "MemorySynthesisWorkflow",
-        "task_queue": "ignored-by-registered-workflow",
         "cron": "0 * * * *",
         "args": [],
     }
@@ -101,6 +107,13 @@ class _FakeTemporalClient:
         self.schedules[schedule_id] = schedule
         if schedule_id == self.hold_target_id and self.timeout_after_target_create:
             raise TimeoutError("response lost after target create")
+
+    async def list_schedules(self) -> AsyncIterator[SimpleNamespace]:
+        async def listing() -> AsyncIterator[SimpleNamespace]:
+            for schedule_id in list(self.schedules):
+                yield SimpleNamespace(id=schedule_id)
+
+        return listing()
 
     def get_schedule_handle(self, schedule_id: str) -> _FakeScheduleHandle:
         return _FakeScheduleHandle(self, schedule_id)
@@ -314,36 +327,6 @@ async def test_uncertain_lock_acquire_does_not_write_target(
 
 
 @pytest.mark.asyncio
-async def test_timeout_after_target_creation_retains_lock_and_blocks_competitor(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    client = _FakeTemporalClient()
-    client.hold_target_id = "tenant-a:project-a:uncertain"
-    client.hold_task = asyncio.current_task()
-    client.continue_target.set()
-    client.timeout_after_target_create = True
-    first = _engine_for(client, monkeypatch)
-    second = _engine_for(client, monkeypatch)
-
-    with pytest.raises(WorkerScheduleBusyError, match="state is uncertain") as failed:
-        await first.register_schedules(
-            "project-a",
-            "tenant-a",
-            [_schedule_payload(schedule_id="known"), _schedule_payload(schedule_id="uncertain")],
-        )
-
-    lock_id = registration_lock_id("tenant-a", "project-a")
-    assert lock_id in client.schedules
-    assert "tenant-a:project-a:known" not in client.schedules
-    assert "tenant-a:project-a:uncertain" in client.schedules
-    assert client.workflow_service.delete_calls == [("tenant-a:project-a:known", False)]
-    assert isinstance(failed.value.__cause__, TimeoutError)
-    with pytest.raises(WorkerScheduleBusyError, match="already in progress"):
-        await second.register_schedules("project-a", "tenant-a", [_schedule_payload(schedule_id="uncertain")])
-    assert "tenant-a:project-a:uncertain" in client.schedules
-
-
-@pytest.mark.asyncio
 async def test_existing_single_schedule_is_reconciled_under_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -361,50 +344,98 @@ async def test_existing_single_schedule_is_reconciled_under_lock(
 
 
 @pytest.mark.asyncio
-async def test_failed_rollback_retains_lock_and_blocks_reconciliation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    client = _FakeTemporalClient()
-    client.fail_target_delete = True
-    client.fail_target = True
-    client.hold_target_id = "tenant-a:project-a:fail"
-    client.hold_task = asyncio.current_task()
-    client.continue_target.set()
-    first = _engine_for(client, monkeypatch)
-    second = _engine_for(client, monkeypatch)
-
-    with pytest.raises(WorkerScheduleBusyError, match="state is uncertain") as failed:
-        await first.register_schedules(
-            "project-a", "tenant-a", [_schedule_payload(schedule_id="first"), _schedule_payload(schedule_id="fail")]
-        )
-
-    lock_id = registration_lock_id("tenant-a", "project-a")
-    assert lock_id in client.schedules
-    assert "tenant-a:project-a:first" in client.schedules
-    assert any("recovery" in note for note in failed.value.__notes__)
-    assert client.workflow_service.delete_calls == [("tenant-a:project-a:first", False)]
-    with pytest.raises(WorkerScheduleBusyError):
-        await second.register_schedules("project-a", "tenant-a", [_schedule_payload(schedule_id="first")])
-
-
-@pytest.mark.asyncio
-async def test_cancelled_batch_retains_lock_and_partial_state(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("failure", "expected_error"),
+    [
+        ("backend_error", TimeoutError),
+        ("rejected", WorkerValidationError),
+        ("rollback_failure", WorkerValidationError),
+        ("cancellation", asyncio.CancelledError),
+    ],
+)
+async def test_failed_registration_releases_lock_so_next_registration_proceeds(
+    monkeypatch: pytest.MonkeyPatch, failure: str, expected_error: type[BaseException]
 ) -> None:
     client = _FakeTemporalClient()
     client.hold_target_id = "tenant-a:project-a:second"
+    client.timeout_after_target_create = failure == "backend_error"
+    client.fail_target = failure in {"rejected", "rollback_failure"}
+    client.fail_target_delete = failure == "rollback_failure"
     engine = _engine_for(client, monkeypatch)
-    task = asyncio.create_task(
-        engine.register_schedules(
-            "project-a", "tenant-a", [_schedule_payload(schedule_id="first"), _schedule_payload(schedule_id="second")]
-        )
-    )
+    batch = [_schedule_payload(schedule_id="first"), _schedule_payload(schedule_id="second")]
+    task = asyncio.create_task(engine.register_schedules("project-a", "tenant-a", batch))
     client.hold_task = task
     await asyncio.wait_for(client.target_blocked.wait(), timeout=2)
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
+    if failure == "cancellation":
+        _ = task.cancel()
+    else:
+        client.continue_target.set()
+
+    with pytest.raises(expected_error) as failed:
         await task
 
-    assert registration_lock_id("tenant-a", "project-a") in client.schedules
-    assert "tenant-a:project-a:first" in client.schedules
-    assert client.workflow_service.delete_calls == []
+    lock_id = registration_lock_id("tenant-a", "project-a")
+    assert lock_id not in client.schedules
+    assert client.workflow_service.delete_calls[-1] == (lock_id, False)
+    assert ("tenant-a:project-a:first" in client.schedules) is (failure == "rollback_failure")
+    rollback_notes = [note for note in getattr(failed.value, "__notes__", []) if "rollback failed" in note]
+    assert bool(rollback_notes) is (failure == "rollback_failure")
+
+    client.hold_target_id = None
+    client.fail_target_delete = False
+    assert await engine.register_schedules("project-a", "tenant-a", batch) == 2
+    assert lock_id not in client.schedules
+    assert {"tenant-a:project-a:first", "tenant-a:project-a:second"} <= set(client.schedules)
+
+
+@pytest.mark.asyncio
+async def test_replace_deletes_absent_project_schedules_and_upsert_never_deletes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _FakeTemporalClient()
+    engine = _engine_for(client, monkeypatch)
+    keep = _schedule_payload(schedule_id="keep")
+    gone = _schedule_payload(schedule_id="gone")
+    replace = ScheduleRegistrationMode.REPLACE
+
+    assert await engine.register_schedules("project-a", "tenant-a", [keep, gone]) == 2
+    assert await engine.register_schedules("project-ab", "tenant-a", [gone]) == 1
+    assert await engine.register_schedules("project-a", "tenant-a", [keep]) == 1
+    assert await engine.register_schedules("project-a", "tenant-a", []) == 0
+    assert client.deleted_targets == []
+
+    assert await engine.register_schedules("project-a", "tenant-a", [keep], replace) == 1
+    assert client.deleted_targets == ["tenant-a:project-a:gone"]
+
+    assert await engine.register_schedules("project-a", "tenant-a", [], replace) == 0
+    assert client.deleted_targets == ["tenant-a:project-a:gone", "tenant-a:project-a:keep"]
+    assert list(client.schedules) == ["tenant-a:project-ab:gone"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("task_queue", [None, "memory-synthesis", "tenant-a-tasks"])
+async def test_declared_task_queue_must_match_registered_workflow_queue(
+    monkeypatch: pytest.MonkeyPatch, task_queue: str | None
+) -> None:
+    client = _FakeTemporalClient()
+    engine = _engine_for(client, monkeypatch)
+    payload: ContextUnitPayload = {
+        **_schedule_payload(schedule_id="daily"),
+        "overlap": "buffer_one",
+        "timezone": "Europe/Kyiv",
+    }
+    if task_queue is not None:
+        payload["task_queue"] = task_queue
+
+    if task_queue == "tenant-a-tasks":
+        with pytest.raises(WorkerValidationError, match="registered workflow queue"):
+            await engine.register_schedules("project-a", "tenant-a", [payload])
+        assert client.schedules == {}
+        return
+
+    assert await engine.register_schedules("project-a", "tenant-a", [payload]) == 1
+    schedule = client.schedules["tenant-a:project-a:daily"]
+    assert isinstance(schedule.action, ScheduleActionStartWorkflow)
+    assert schedule.action.task_queue == "memory-synthesis"
+    assert schedule.spec.time_zone_name == "Europe/Kyiv"
+    assert schedule.policy.overlap is ScheduleOverlapPolicy.BUFFER_ONE

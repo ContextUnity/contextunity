@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 from contextunity.worker.config import EmbeddingEnrichmentConfig, WorkerConfig
 from contextunity.worker.core.registry import WorkerRegistry
+from contextunity.worker.schedules import ScheduleOverlap
 
 pytestmark = pytest.mark.unit
 
@@ -109,6 +110,7 @@ async def test_scheduled_synthesis_registers_project_tenant_schedule(
         "memory-synthesis",
         "0 * * * *",
     )
+    assert kwargs["overlap"] is ScheduleOverlap.SKIP
     assert kwargs["args"] == [
         {
             "tenant_id": "tenant-a",
@@ -150,6 +152,7 @@ async def test_embedding_schedule_uses_json_request_payload(
     await worker_runtime.run_workers(modules=["embedding-enrichment"])
 
     assert len(recorded) == 1
+    assert recorded[0][1]["overlap"] is ScheduleOverlap.SKIP
     assert recorded[0][1]["args"] == [
         {
             "tenant_id": "tenant-a",

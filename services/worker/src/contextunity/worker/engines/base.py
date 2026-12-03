@@ -6,6 +6,7 @@ from abc import ABC, abstractmethod
 
 from contextunity.core import ContextUnit
 from contextunity.core.types import ContextUnitPayload
+from contextunity.worker.schedules import ScheduleRegistrationMode
 
 
 class BaseTaskEngine(ABC):
@@ -39,6 +40,7 @@ class BaseTaskEngine(ABC):
         project_id: str,
         tenant_id: str,
         schedules: list[ContextUnitPayload],
+        mode: ScheduleRegistrationMode = ScheduleRegistrationMode.UPSERT,
     ) -> int:
-        """Register recurring schedules."""
+        """Register recurring schedules; ``replace`` also removes project schedules absent from the batch."""
         ...
