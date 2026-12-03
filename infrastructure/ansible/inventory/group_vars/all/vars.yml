@@ -24,11 +24,17 @@ cu_service_wait_host: "{{ ansible_default_ipv4.address | default(ansible_host | 
 
 # -- PostgreSQL --
 postgres_version: "16"
-postgres_listen_addresses: "*"
+# Loopback plus the declared internal interface; never '*' or 0.0.0.0.
+postgres_listen_addresses: "127.0.0.1,{{ ansible_host }}"
 postgres_max_connections: 200
+postgres_client_hosts: "{{ ((groups['cu_app'] | default([])) + (groups['cu_data'] | default([]))) | unique | difference([inventory_hostname]) }}"
+
+cu_platform_pki_dir: "{{ tls_cert_source_dir | default(playbook_dir ~ '/../roles/cu_service/files/certs') }}"
 
 # -- Redis --
 redis_bind: "127.0.0.1 {{ ansible_host }}"
+# Unreserved URL characters only: a bare redis.conf argument and verbatim URL userinfo.
+redis_password_pattern: '^[A-Za-z0-9._~-]{16,}\Z'
 redis_maxmemory: "2gb"
 redis_maxmemory_policy: "allkeys-lru"
 
@@ -75,6 +81,7 @@ cu_service_extras:
 # and referenced by every service's systemd unit via LoadCredentialEncrypted.
 cu_shared_credentials:
   - { name: cu_project_secret, value: "{{ forge_project_secret }}" }
+  - { name: redis_url, value: "rediss://:{{ vault_redis_password }}@{{ cu_redis_host }}:6379/0" }
 
 # -- Service config (drives the generic cu_service role) --
 cu_service_config:

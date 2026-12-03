@@ -30,10 +30,12 @@
 #   - Redis: discovery (brain/worker/router/shield)
 #   - Temporal server; worker gRPC + pollers (WORKER_ENGINE=temporal)
 #
+# Secrets have no defaults (dev values: infrastructure/docker/local-dev.env); passwords use [A-Za-z0-9._~-].
+#
 # Usage:
-#   ./scripts/cu-docker.sh start      # Full stack; quiesces document writers first
-#   docker compose up -d postgres redis temporal   # Infra only
-#   docker compose down
+#   ./scripts/cu-docker.sh start      # Full stack with the local-dev profile
+#   docker compose --env-file infrastructure/docker/local-dev.env up -d postgres redis temporal
+#   docker compose --env-file infrastructure/docker/local-dev.env down
 #
 # Existing Postgres volume without Temporal DBs — create once:
 #   docker compose exec postgres \
@@ -78,10 +80,10 @@ services:
     container_name: cu-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-contextunity}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-contextunity_dev}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
       POSTGRES_DB: ${POSTGRES_DB:-contextunity}
     ports:
-      - "${BIND_HOST:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infrastructure/docker/postgres/01-init-extra-databases.sh:/docker-entrypoint-initdb.d/01-init-extra-databases.sh:ro
@@ -94,21 +96,15 @@ services:
   redis:
     image: redis:7-alpine
     container_name: cu-redis
-    # No default password: empty --requirepass "" disables auth (local dev,
-    # loopback-bound). Set REDIS_PASSWORD in .env to enable auth — the quoted
-    # substitution keeps the argv valid either way (a bare unquoted empty
-    # ${REDIS_PASSWORD:-} would leave --requirepass without a value and crash
-    # redis-server on startup).
-    command: redis-server --appendonly yes --requirepass "${REDIS_PASSWORD:-}"
+    command: redis-server --appendonly yes --requirepass "${REDIS_PASSWORD:?}"
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
     ports:
-      - "${BIND_HOST:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
-      # Authenticated ping when REDIS_PASSWORD is set; falls back to a plain
-      # ping when auth is disabled (redis-cli -a '' sends AUTH and fails
-      # against a passwordless server, so the fallback keeps the check green).
-      test: ["CMD-SHELL", "redis-cli -a '${REDIS_PASSWORD:-}' ping 2>/dev/null | grep -q PONG || redis-cli ping | grep -q PONG"]
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -125,7 +121,7 @@ services:
       DB: postgres12
       DB_PORT: "5432"
       POSTGRES_USER: ${POSTGRES_USER:-contextunity}
-      POSTGRES_PWD: ${POSTGRES_PASSWORD:-contextunity_dev}
+      POSTGRES_PWD: ${POSTGRES_PASSWORD:?}
       POSTGRES_SEEDS: postgres
       DBNAME: temporal
       VISIBILITY_DBNAME: temporal_visibility
@@ -134,7 +130,7 @@ services:
       # auto-setup creates schema; DBs should exist (init script or CREATE DATABASE)
       SKIP_DB_CREATE: ${TEMPORAL_SKIP_DB_CREATE:-false}
     ports:
-      - "${BIND_HOST:-127.0.0.1}:${TEMPORAL_PORT:-7233}:7233"
+      - "127.0.0.1:${TEMPORAL_PORT:-7233}:7233"
     healthcheck:
       test: ["CMD-SHELL", "temporal operator cluster health --address 127.0.0.1:7233 && temporal operator namespace list --address 127.0.0.1:7233 >/dev/null"]
       interval: 10s
@@ -170,7 +166,7 @@ services:
       network: host
     command: ["alembic", "-c", "alembic.ini", "upgrade", "head"]
     environment:
-      POSTGRES_DSN: postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD:-contextunity_dev}@postgres:5432/${POSTGRES_DB:-contextunity}
+      POSTGRES_DSN: postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-contextunity}
     depends_on:
       postgres:
         condition: service_healthy
@@ -184,10 +180,10 @@ services:
     container_name: cu-brain
     environment:
       BRAIN_PORT: ${BRAIN_PORT:-50051}
-      POSTGRES_DSN: postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD:-contextunity_dev}@postgres:5432/${POSTGRES_DB:-contextunity}
+      POSTGRES_DSN: postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-contextunity}
       CU_SHIELD_GRPC_URL: shield:50054
       CU_PLATFORM_SECRET: ${CU_PLATFORM_SECRET:-}
-      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/0
       CU_BRAIN_DEBUG: ${CU_BRAIN_DEBUG:-false}
       CU_BRAIN_UDB_ENABLED: ${CU_BRAIN_UDB_ENABLED:-false}
       CU_BRAIN_SOURCE_PURGE_ENABLED: ${CU_BRAIN_SOURCE_PURGE_ENABLED:-false}
@@ -236,7 +232,7 @@ services:
       CU_WORKER_GRPC_URL: worker:50052
       CU_SHIELD_GRPC_URL: shield:50054
       CU_PLATFORM_SECRET: ${CU_PLATFORM_SECRET:-}
-      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/0
       CU_ROUTER_MEMORY_AUTO_EXTRACT_ENABLED: ${CU_ROUTER_MEMORY_AUTO_EXTRACT_ENABLED:-false}
       CU_ROUTER_MEMORY_AUTO_EXTRACT_GRAPH_COMPLETION_ENABLED: ${CU_ROUTER_MEMORY_AUTO_EXTRACT_GRAPH_COMPLETION_ENABLED:-true}
       CU_ROUTER_MEMORY_AUTO_EXTRACT_GRAPH_COMPLETION_HASH_DEDUP: ${CU_ROUTER_MEMORY_AUTO_EXTRACT_GRAPH_COMPLETION_HASH_DEDUP:-true}
@@ -284,7 +280,7 @@ services:
       WORKER_EMBEDDING_MAX_ATTEMPTS: ${WORKER_EMBEDDING_MAX_ATTEMPTS:-3}
       WORKER_EMBEDDING_INITIAL_BACKOFF_SECONDS: ${WORKER_EMBEDDING_INITIAL_BACKOFF_SECONDS:-1.0}
       WORKER_EMBEDDING_SCHEDULE_CRON: "${WORKER_EMBEDDING_SCHEDULE_CRON:-*/5 * * * *}"
-      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/0
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
       - "${BIND_HOST:-127.0.0.1}:${WORKER_PORT:-50052}:50052"
@@ -322,7 +318,7 @@ services:
       SHIELD_MASTER_KEY_FILE: /data/shield/master.key
       SHIELD_DB_PATH: /data/shield/shield.db
       SHIELD_SECRET_BACKEND: sqlite
-      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/0
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:
       - shield_data:/data/shield
@@ -349,10 +345,11 @@ services:
     container_name: cu-forge
     environment:
       FORGE_HTTP_HOST: 0.0.0.0
-      FORGE_SESSION_SECRET: ${FORGE_SESSION_SECRET:-docker-dev-forge-session-change-me}
+      FORGE_HTTP_TLS_MODE: local-dev-plaintext
+      FORGE_SESSION_SECRET: ${FORGE_SESSION_SECRET:?}
       CU_BRAIN_GRPC_URL: brain:50051
       CU_SHIELD_GRPC_URL: shield:50054
-      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/0
       CU_PLATFORM_SECRET: ${CU_PLATFORM_SECRET:-}
       CU_PROJECT_SECRET: ${CU_PROJECT_SECRET:-}
       FORGE_DATA_DIR: /data/forge

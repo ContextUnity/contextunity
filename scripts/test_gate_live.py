@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import signal
 import subprocess
 import sys
@@ -20,6 +21,18 @@ DockerCommand = Callable[..., subprocess.CompletedProcess[str]]
 RunCommand = Callable[..., int]
 PytestCommand = Callable[..., list[str]]
 PostgresFactory = Callable[..., AbstractContextManager[str]]
+LOCAL_DEV_ENV = ROOT / "infrastructure/docker/local-dev.env"
+LOCAL_DEV_COMPOSE = ("compose", "--env-file", str(LOCAL_DEV_ENV))
+
+
+def local_dev_value(name: str) -> str:
+    """Return one URL-safe local-dev Compose credential (exported values win) or fail closed."""
+    entries = (line.partition("=") for line in LOCAL_DEV_ENV.read_text(encoding="utf-8").splitlines())
+    profile = {key: value for key, _, value in entries if key and not key.startswith("#")}
+    value = os.environ.get(name) or profile[name]
+    if not re.fullmatch(r"[A-Za-z0-9._~-]+", value):
+        raise RuntimeError(f"{name} must use only [A-Za-z0-9._~-]; Compose embeds it in connection URLs")
+    return value
 
 
 def run_docker(
@@ -43,11 +56,12 @@ def postgres_context(
     *,
     docker_command: DockerCommand = run_docker,
     user: str = "isolated_test",
-    password: str = "isolated_test",
+    password: str | None = None,
     database: str = "isolated_test",
 ) -> Generator[str]:
-    """Start one isolated PostgreSQL Compose project and always remove it."""
+    """Start one isolated PostgreSQL Compose project (per-run password by default) and always remove it."""
     project = f"contextunity_test_{os.getpid()}"
+    password = password or secrets.token_hex(24)
     docker_environment = os.environ.copy()
     docker_environment.update(
         {
@@ -195,7 +209,7 @@ def run_live_postgres(
     variable = variables[owner]
     configured = os.environ.get(variable, "").strip()
     context = (
-        postgres_factory(user="contextunity", password="contextunity_dev", database="contextunity")
+        postgres_factory(user="contextunity", database="contextunity")
         if owner == "brain" and not configured
         else postgres_factory()
         if not configured
@@ -231,16 +245,17 @@ def run_live_postgres(
 def run_live_router(
     *, docker_command: DockerCommand, required_test: Callable[[Sequence[str], dict[str, str]], int]
 ) -> int:
-    """Run the Redis-backed Router gate."""
-    services = docker_command("compose", "ps", "--all", "--services", capture=True)
+    """Run the Redis-backed Router gate against the local-dev Compose profile."""
+    password = local_dev_value("REDIS_PASSWORD")
+    services = docker_command(*LOCAL_DEV_COMPOSE, "ps", "--all", "--services", capture=True)
     if services.returncode:
         raise RuntimeError("Compose Redis state is unavailable")
     preexisting = "redis" in services.stdout.splitlines()
-    if docker_command("compose", "up", "-d", "redis").returncode:
+    if docker_command(*LOCAL_DEV_COMPOSE, "up", "-d", "redis").returncode:
         raise RuntimeError("Compose Redis is unavailable")
     try:
         environment = os.environ.copy()
-        redis_url = f"redis://127.0.0.1:{environment.get('REDIS_PORT', '6379')}/0"
+        redis_url = f"redis://:{password}@127.0.0.1:{environment.get('REDIS_PORT', '6379')}/0"
         environment.update(REDIS_URL=redis_url, CU_TEST_REDIS_URL=redis_url, REDIS_ENABLED="1", CU_TEST_ALLOW_REDIS="1")
         return required_test(
             (
@@ -256,7 +271,7 @@ def run_live_router(
         )
     finally:
         if not preexisting:
-            docker_command("compose", "rm", "--stop", "--force", "redis")
+            docker_command(*LOCAL_DEV_COMPOSE, "rm", "--stop", "--force", "redis")
 
 
 def run_live_worker(*, run_command: RunCommand) -> int:

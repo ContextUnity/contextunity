@@ -4,7 +4,7 @@ services:
     network_mode: bridge
     environment:
       POSTGRES_USER: ${CU_ISOLATED_POSTGRES_USER:-isolated_test}
-      POSTGRES_PASSWORD: ${CU_ISOLATED_POSTGRES_PASSWORD:-isolated_test}
+      POSTGRES_PASSWORD: ${CU_ISOLATED_POSTGRES_PASSWORD:?}
       POSTGRES_DB: ${CU_ISOLATED_POSTGRES_DATABASE:-isolated_test}
     ports:
       - "127.0.0.1::5432"

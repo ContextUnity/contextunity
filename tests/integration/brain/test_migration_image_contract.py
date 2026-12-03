@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import socket
 import subprocess
 from pathlib import Path
@@ -23,11 +24,14 @@ def _is_object_dict(value: object) -> TypeGuard[dict[str, object]]:
     return isinstance(value, dict)
 
 
+# Shared Compose secrets have no defaults; tests pass the explicit local-dev profile.
+_LOCAL_DEV_COMPOSE = ["docker", "compose", "--env-file", "infrastructure/docker/local-dev.env"]
+
+
 def _compose_command(project_name: str, *arguments: str) -> list[str]:
     """Build an isolated invocation of the resolved live-runtime topology."""
     return [
-        "docker",
-        "compose",
+        *_LOCAL_DEV_COMPOSE,
         "--project-name",
         project_name,
         "--file",
@@ -52,7 +56,7 @@ def _isolated_environment(project_name: str) -> dict[str, str]:
     return {
         **os.environ,
         "CU_ISOLATED_POSTGRES_USER": "isolated_test",
-        "CU_ISOLATED_POSTGRES_PASSWORD": "isolated_test",
+        "CU_ISOLATED_POSTGRES_PASSWORD": secrets.token_hex(24),
         "CU_ISOLATED_POSTGRES_DATABASE": "isolated_test",
         "CU_ISOLATED_BRAIN_SCHEMA": "isolated_test",
         "CU_COMPOSE_POSTGRES_CONTAINER": f"{project_name}-postgres",
@@ -65,7 +69,7 @@ def _isolated_environment(project_name: str) -> dict[str, str]:
 def test_brain_migrate_resolved_image_has_alembic() -> None:
     """Resolved Compose config builds an isolated image with Alembic available."""
     resolved = subprocess.run(
-        ["docker", "compose", "config", "--format", "json"],
+        [*_LOCAL_DEV_COMPOSE, "config", "--format", "json"],
         cwd=_ROOT,
         check=True,
         capture_output=True,
@@ -88,15 +92,14 @@ def test_brain_migrate_resolved_image_has_alembic() -> None:
     assert set(dependencies) == {"postgres"}
 
     subprocess.run(
-        ["docker", "compose", "build", "brain-migrate"],
+        [*_LOCAL_DEV_COMPOSE, "build", "brain-migrate"],
         cwd=_ROOT,
         check=True,
         timeout=_BUILD_TIMEOUT_SECONDS,
     )
     executable = subprocess.run(
         [
-            "docker",
-            "compose",
+            *_LOCAL_DEV_COMPOSE,
             "run",
             "--rm",
             "--no-deps",

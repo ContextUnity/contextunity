@@ -20,15 +20,16 @@ if [ "$worker_live_runtime_env" -eq 1 ] \
 fi
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+. "$repo/infrastructure/docker/local-dev-env.sh"
 network="${CU_DOCKER_NETWORK:-contextunity_default}"
-dsn="${BRAIN_TEST_DSN:-postgresql://contextunity:contextunity_dev@cu-postgres:5432/contextunity}"
+dsn="${BRAIN_TEST_DSN:-postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD}@cu-postgres:5432/${POSTGRES_DB:-contextunity}}"
 image="${CU_DOCKER_PYTEST_IMAGE:-contextunity-pytest:dev}"
 source_path="$repo/packages/core/src:$repo/packages/cli/src:$repo/services/router/src:$repo/services/worker/src:$repo/services/brain/src:$repo/services/forge/src:$repo/services/shield/src"
 
 if [ "$worker_live_runtime_env" -eq 1 ]; then
   # PATH T owns its complete service topology. Do not accept a host DSN or a
   # caller-provided network: production clients must resolve Compose aliases.
-  dsn="postgresql://${CU_ISOLATED_POSTGRES_USER:-isolated_test}:${CU_ISOLATED_POSTGRES_PASSWORD:-isolated_test}@cu-postgres:5432/${CU_ISOLATED_POSTGRES_DATABASE:-isolated_test}"
+  dsn="postgresql://${CU_ISOLATED_POSTGRES_USER:-isolated_test}:${CU_ISOLATED_POSTGRES_PASSWORD}@cu-postgres:5432/${CU_ISOLATED_POSTGRES_DATABASE:-isolated_test}"
   worker_live_compose=(
     docker compose
     -f "$repo/docker-compose.yml"

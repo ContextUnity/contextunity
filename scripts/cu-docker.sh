@@ -30,6 +30,7 @@ if [ -f "$ENV_FILE" ]; then
     source "$ENV_FILE"
     set +a
 fi
+. "$CU_ROOT/infrastructure/docker/local-dev-env.sh"
 
 cd "$CU_ROOT"
 

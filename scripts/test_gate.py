@@ -347,7 +347,7 @@ def _docker(
 def isolated_postgres(
     *,
     user: str = "isolated_test",
-    password: str = "isolated_test",
+    password: str | None = None,
     database: str = "isolated_test",
 ) -> Generator[str]:
     with _live.postgres_context(

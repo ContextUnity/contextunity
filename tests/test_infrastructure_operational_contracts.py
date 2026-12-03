@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -36,22 +37,37 @@ def as_sequence(value: object, *, label: str) -> list[object]:
     return value
 
 
-def resolved_compose_config() -> dict[str, object]:
-    result = subprocess.run(
-        ["docker", "compose", "config", "--format", "json"],
+LOCAL_DEV_PROFILE = "infrastructure/docker/local-dev.env"
+REDIS_PASSWORD_FIXTURE = "Az09._~-Az09._~-"  # every character class redis_password_pattern admits
+
+
+def compose_config(*options: str) -> subprocess.CompletedProcess[str]:
+    """Resolve the shared Compose file offline with a non-loopback BIND_HOST."""
+    return subprocess.run(
+        ["docker", "compose", *options, "config", "--format", "json"],
         cwd=REPOSITORY_ROOT,
         env={
             "HOME": os.environ.get("HOME", ""),
             "PATH": os.environ["PATH"],
             "POSTGRES_USER": "operational_contract",
+            "BIND_HOST": "0.0.0.0",
         },
         capture_output=True,
         check=False,
         text=True,
     )
 
+
+def resolved_compose_config() -> dict[str, object]:
+    result = compose_config("--env-file", LOCAL_DEV_PROFILE)
+
     assert result.returncode == 0, result.stderr
     return as_mapping(json.loads(result.stdout), label="resolved Compose config")
+
+
+def local_dev_profile() -> dict[str, str]:
+    entries = (line.partition("=") for line in repository_text(LOCAL_DEV_PROFILE).splitlines())
+    return {key: value for key, _, value in entries if key and not key.startswith("#")}
 
 
 def test_compose_starts_brain_after_migration() -> None:
@@ -63,7 +79,7 @@ def test_compose_starts_brain_after_migration() -> None:
 
     assert as_mapping(postgres["environment"], label="postgres environment") == {
         "POSTGRES_DB": "contextunity",
-        "POSTGRES_PASSWORD": "contextunity_dev",
+        "POSTGRES_PASSWORD": local_dev_profile()["POSTGRES_PASSWORD"],
         "POSTGRES_USER": "operational_contract",
     }
     assert as_mapping(brain_migrate["depends_on"], label="brain-migrate dependencies") == {
@@ -221,10 +237,7 @@ def test_tracked_kilo_mcp_config_contains_no_literal_credentials() -> None:
 
 
 def test_ansible_inventory_parses_canonical_service_structure() -> None:
-    inventory = as_mapping(
-        yaml.safe_load(repository_text("infrastructure/ansible/inventory/group_vars/all/vars.yml")),
-        label="inventory vars",
-    )
+    inventory = inventory_vars()
     service_config = as_mapping(inventory["cu_service_config"], label="cu_service_config")
     forge = as_mapping(service_config["forge"], label="forge")
     description = forge["description"]
@@ -276,10 +289,7 @@ def test_deployed_shield_selects_persistent_secret_backend() -> None:
 
 
 def test_ansible_temporal_and_postgres_are_internal_only() -> None:
-    variables = as_mapping(
-        yaml.safe_load(repository_text("infrastructure/ansible/inventory/group_vars/all/vars.yml")),
-        label="inventory vars",
-    )
+    variables = inventory_vars()
     unit = render_ansible_template(
         "temporal/templates/temporal.service.j2", temporal_bind_ip="192.168.77.121", log_level="INFO"
     )
@@ -329,6 +339,9 @@ def test_ansible_env_templates_require_vaulted_secrets(
     assert f"{env_key}=vaulted-fixture" in rendered.splitlines()
     with pytest.raises(UndefinedError, match=variable):
         render_ansible_template(template, **context)
+    if env_key == "FORGE_SESSION_SECRET":  # Deployed Forge serves native HTTPS with its per-service cert.
+        assert {"FORGE_HTTP_TLS_MODE=native", "FORGE_HTTP_TLS_CERT_FILE=/x/certs/forge.crt"} <= set(rendered.split())
+        assert "FORGE_HTTP_TLS_KEY_FILE=/x/certs/forge.key" in rendered.splitlines()
 
 
 ANSIBLE_ROOT = REPOSITORY_ROOT / "infrastructure/ansible"
@@ -347,6 +360,15 @@ def ansible_tasks(path: Path) -> list[dict[str, object]]:
         for section in ("pre_tasks", "tasks", "post_tasks")
         for task in as_sequence(play.get(section, []), label=f"{path}:{section}")
     ]
+
+
+def inventory_vars() -> dict[str, object]:
+    path = "infrastructure/ansible/inventory/group_vars/all/vars.yml"
+    return as_mapping(yaml.safe_load(repository_text(path)), label="inventory vars")
+
+
+def role_tasks(role: str) -> dict[str, dict[str, object]]:
+    return {str(task["name"]): task for task in ansible_tasks(ANSIBLE_ROOT / f"roles/{role}/tasks/main.yml")}
 
 
 def undeclared_escalation(tasks: list[dict[str, object]], label: str) -> list[str]:
@@ -410,6 +432,7 @@ def test_ansible_roles_require_vaulted_secrets_without_defaults() -> None:
     offenders = [str(path) for path in sources if secret_default.search(path.read_text(encoding="utf-8"))]
     required = {
         "roles/postgres/tasks/main.yml": "vault_brain_db_password",
+        "roles/redis/tasks/main.yml": "vault_redis_password",
         "roles/temporal/tasks/main.yml": "vault_temporal_db_password",
         "roles/cu_service/tasks/deploy_one.yml": "vault_forge_session_secret",
     }
@@ -417,3 +440,207 @@ def test_ansible_roles_require_vaulted_secrets_without_defaults() -> None:
     assert offenders == []
     for relative, variable in required.items():
         assert f"{variable} | length > 0" in (ANSIBLE_ROOT / relative).read_text(encoding="utf-8")
+
+
+def test_compose_requires_secret_profile_and_keeps_stores_on_loopback() -> None:
+    unprofiled = compose_config()
+    services = as_mapping(resolved_compose_config()["services"], label="Compose services")
+    profile = local_dev_profile()
+    redis = as_mapping(services["redis"], label="redis")
+
+    assert unprofiled.returncode != 0
+    for name in ("POSTGRES_PASSWORD", "REDIS_PASSWORD", "FORGE_SESSION_SECRET"):
+        assert f"required variable {name} is missing a value" in unprofiled.stderr
+    assert not re.search(r"(?:PASSWORD|SECRET)\w*:-[^}]", repository_text("docker-compose.yml"))
+    for store in ("postgres", "redis", "temporal"):
+        ports = as_sequence(as_mapping(services[store], label=store)["ports"], label=f"{store} ports")
+        assert {as_mapping(port, label="port")["host_ip"] for port in ports} == {"127.0.0.1"}
+    assert as_sequence(redis["command"], label="redis command")[-2:] == ["--requirepass", profile["REDIS_PASSWORD"]]
+    environments = {
+        name: as_mapping(as_mapping(service, label=name).get("environment", {}), label=name)
+        for name, service in services.items()
+    }
+    redis_urls = {env["REDIS_URL"] for env in environments.values() if "REDIS_URL" in env}
+    assert redis_urls == {f"redis://:{profile['REDIS_PASSWORD']}@redis:6379/0"}
+    # Forge binds 0.0.0.0 inside the container; plaintext is the explicit local-dev posture (F-002).
+    assert environments["forge"]["FORGE_HTTP_TLS_MODE"] == "local-dev-plaintext"
+
+
+def test_tracked_local_dev_profile_owns_every_url_embedded_password_and_harnesses_enforce_url_safety() -> None:
+    sources = ["docker-compose.yml", "infrastructure/docker/pytest-network.sh"]
+    sources += [
+        f"infrastructure/docker/compose.{name}.yml" for name in ("isolated-live-postgres", "worker-live-runtime")
+    ]
+    urls = [url for source in sources for url in re.findall(r"\w+://\S+", repository_text(source))]
+    ignored = [
+        subprocess.run(["git", "check-ignore", "--no-index", "-q", path], cwd=REPOSITORY_ROOT, check=False).returncode
+        for path in (LOCAL_DEV_PROFILE, "infrastructure/docker/other.env", ".env")
+    ]
+    command = ["env", "-i", f"PATH={os.environ['PATH']}", "bash", "scripts/cu-docker.sh", "help"]
+    harness = [
+        subprocess.run(command[:3] + extra + command[3:], cwd=REPOSITORY_ROOT, capture_output=True, text=True)
+        for extra in ([], ["REDIS_PASSWORD=example#password"])
+    ]
+
+    assert ignored == [1, 0, 0]
+    assert {name for url in urls for name in re.findall(r"\$\{(\w*PASSWORD)", url)} == {
+        name for name in local_dev_profile() if name.endswith("PASSWORD")
+    }
+    assert [result.returncode for result in harness] == [0, 2]
+    assert "REDIS_PASSWORD must use only [A-Za-z0-9._~-]" in harness[1].stderr
+
+
+def test_services_receive_redis_only_as_rediss_credential(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rendered configs plus the redis_url credential resolve through the real core config loader."""
+    from urllib.parse import urlsplit
+
+    from contextunity.core.config.factory import load_service_config
+    from contextunity.core.config.models import ServiceConfig
+    from jinja2 import Environment, StrictUndefined
+
+    variables = inventory_vars()
+    shared = {
+        str(as_mapping(item, label="credential")["name"]): str(as_mapping(item, label="credential")["value"])
+        for item in as_sequence(variables["cu_shared_credentials"], label="cu_shared_credentials")
+    }
+    credential = (
+        Environment(undefined=StrictUndefined)
+        .from_string(shared["redis_url"])
+        .render(vault_redis_password=REDIS_PASSWORD_FIXTURE, cu_redis_host="192.0.2.11")
+    )
+    redis_url = urlsplit(credential)
+    credentials = tmp_path / "credentials"
+    credentials.mkdir()
+    (credentials / "redis_url").write_text(credential, encoding="utf-8")
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(credentials))
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.delenv("REDIS_ENABLED", raising=False)
+    ports = as_mapping(variables["service_ports"], label="service_ports")
+    context = {"service_ports": ports, "log_level": "INFO", "ansible_default_ipv4": {"address": "192.0.2.21"}}
+    context["svc_install_dir"] = "/opt/contextunity/svc"
+
+    assert (redis_url.scheme, redis_url.hostname, redis_url.port) == ("rediss", "192.0.2.11", 6379)
+    assert redis_url.password == REDIS_PASSWORD_FIXTURE
+    for service in ("brain", "router", "worker", "forge", "shield"):
+        rendered = render_ansible_template(f"cu_service/templates/{service}.yml.j2", **context)
+        config_file = tmp_path / f"{service}.yml"
+        config_file.write_text(rendered, encoding="utf-8")
+        assert "redis" not in as_mapping(yaml.safe_load(rendered), label=service)
+        assert load_service_config(ServiceConfig, service, config_path=config_file).redis.url == credential
+
+
+def test_redis_requires_password_and_server_auth_tls_only() -> None:
+    from jinja2 import UndefinedError
+
+    template = "redis/templates/contextunity.conf.j2"
+    rendered = render_ansible_template(template, vault_redis_password=REDIS_PASSWORD_FIXTURE)
+    directives = dict(line.split(" ", 1) for line in rendered.splitlines() if line and not line.startswith("#"))
+    tasks = role_tasks("redis")
+    config = tasks["Configure Redis password authentication and TLS-only listener"]
+    variables = repository_text("infrastructure/ansible/inventory/group_vars/all/vars.yml")
+    pattern = str(inventory_vars()["redis_password_pattern"])
+    # 16 safe characters plus one that would need quoting in redis.conf or escaping in a URL.
+    unsafe = [f"{'x' * 16}{char}" for char in " \"'\\\n@/:#%"]
+
+    password_check = as_mapping(tasks["Require vaulted Redis password"]["assert"], label="assert")
+    assert "vault_redis_password is match(redis_password_pattern)" in as_sequence(password_check["that"], label="that")
+    assert re.match(pattern, REDIS_PASSWORD_FIXTURE)
+    assert [password for password in [*unsafe, "x" * 15] if re.match(pattern, password)] == []
+    assert directives == {
+        "requirepass": REDIS_PASSWORD_FIXTURE,
+        "port": "0",
+        "tls-port": "6379",
+        "tls-cert-file": "/etc/redis/tls/redis.crt",
+        "tls-key-file": "/etc/redis/tls/redis.key",
+        "tls-ca-cert-file": "/etc/redis/tls/ca.crt",
+        "tls-auth-clients": "no",
+    }
+    with pytest.raises(UndefinedError, match="vault_redis_password"):
+        render_ansible_template(template)
+    assert as_mapping(config["template"], label="template")["mode"] == "0640"
+    assert (config["no_log"], config["diff"]) == (True, False)
+    assert tasks["Load ContextUnity Redis settings last"]["lineinfile"] == {
+        "path": "/etc/redis/redis.conf",
+        "line": "include /etc/redis/contextunity.conf",
+        "insertafter": "EOF",
+    }
+    assert "@{{ cu_redis_host }}:6379/0" in variables
+
+
+@pytest.mark.parametrize(
+    ("host", "san", "accepted"),
+    [
+        ("192.0.2.11", "DNS:redis, IP Address:192.0.2.11", True),
+        ("192.0.2.11", "DNS:192.0.2.11", False),
+        ("192.0.2.11", "IP Address:192.0.2.110", False),
+        ("redis.internal", "IP Address:192.0.2.11, DNS:redis.internal", True),
+        ("redis.internal", "DNS:redis.internal.example, IP Address:192.0.2.11", False),
+    ],
+)
+def test_redis_certificate_san_check_matches_client_hostname_rules(host: str, san: str, accepted: bool) -> None:
+    """Evaluate the role's SAN assertion with Ansible's match/search/regex_escape semantics."""
+    from jinja2 import Environment, StrictUndefined
+
+    task = role_tasks("redis")["Require the Redis certificate to name every client redis_url host"]
+
+    environment = Environment(undefined=StrictUndefined)
+
+    def match(value: str, pattern: str) -> bool:
+        return re.match(pattern, value) is not None
+
+    def search(value: str, pattern: str, multiline: bool = False) -> bool:
+        return re.search(pattern, value, re.M if multiline else 0) is not None
+
+    ansible_tests: dict[str, Callable[..., bool]] = {"match": match, "search": search}
+    environment.tests.update(ansible_tests)
+    environment.filters["regex_escape"] = re.escape
+    task_vars = as_mapping(task["vars"], label="vars")
+    context: dict[str, object] = {
+        "item": "cu-a",
+        "hostvars": {"cu-a": {"cu_redis_host": host}},
+        "redis_certificate_san": {"stdout": f"X509v3 Subject Alternative Name: \n    {san}"},
+    }
+    for name in ("redis_client_host", "redis_expected_san"):
+        context[name] = environment.from_string(str(task_vars[name])).render(context)
+    conditions = as_sequence(as_mapping(task["assert"], label="assert")["that"], label="that")
+
+    assert task["loop"] == "{{ groups['cu_app'] | default([]) }}"
+    assert all(environment.compile_expression(str(condition))(context) for condition in conditions) is accepted
+
+
+def test_postgres_listens_on_declared_interfaces_with_hostssl_remote_rules() -> None:
+    from jinja2 import Environment, StrictUndefined
+
+    variables = inventory_vars()
+    tasks = role_tasks("postgres")
+    remove = as_mapping(
+        tasks["Remove remote pg_hba rules that are not hostssl scram-sha-256"]["lineinfile"], label="remove"
+    )
+    allow = as_mapping(
+        tasks["Allow declared remote clients over hostssl with scram-sha-256"]["blockinfile"], label="allow"
+    )
+    block = (
+        Environment(undefined=StrictUndefined, trim_blocks=True)
+        .from_string(str(allow["block"]))
+        .render(postgres_client_hosts=["cu-brain"], hostvars={"cu-brain": {"ansible_host": "192.0.2.21"}})
+    )
+    permissive = [
+        "host    all    all    192.168.77.0/24    scram-sha-256",
+        "   host all all 10.0.0.0/8 md5",
+        "hostnossl all all 0.0.0.0/0 scram-sha-256",
+        "hostgssenc all all 192.0.2.0/24 scram-sha-256",
+        "hostssl all all 0.0.0.0/0 trust",
+        "hostssl all all 192.0.2.21/32 scram-sha-256 clientcert=verify-ca",
+    ]
+    kept = [
+        "# host all all 0.0.0.0/0 trust",
+        "host    all             all             127.0.0.1/32            scram-sha-256",
+        "host    all             all             ::1/128                 scram-sha-256",
+        *block.splitlines(),
+    ]
+
+    assert variables["postgres_listen_addresses"] == "127.0.0.1,{{ ansible_host }}"
+    assert as_mapping(tasks["Enable PostgreSQL SSL"]["lineinfile"], label="ssl")["line"] == "ssl = on"
+    assert block.splitlines() == ["hostssl all all 192.0.2.21/32 scram-sha-256"]
+    assert remove["state"] == "absent"
+    assert [line for line in [*permissive, *kept] if re.search(str(remove["regexp"]), line)] == permissive

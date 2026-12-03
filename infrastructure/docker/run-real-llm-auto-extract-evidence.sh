@@ -6,6 +6,7 @@ postgres_port="${CU_EVIDENCE_POSTGRES_PORT:-55432}"
 brain_port="${CU_EVIDENCE_BRAIN_PORT:-55051}"
 postgres_name="cu-pg-real-llm-evidence-$$"
 brain_name="cu-brain-real-llm-evidence-$$"
+postgres_password="$(openssl rand -hex 24)"
 
 required=(
   CU_PLATFORM_SECRET
@@ -33,10 +34,10 @@ docker run -d --rm \
   --network host \
   --name "$postgres_name" \
   -e POSTGRES_USER=contextunity \
-  -e POSTGRES_PASSWORD=contextunity_dev \
+  -e POSTGRES_PASSWORD="$postgres_password" \
   -e POSTGRES_DB=contextunity \
   pgvector/pgvector:pg16 \
-  -p "$postgres_port" >/dev/null
+  -p "$postgres_port" -c listen_addresses=127.0.0.1 >/dev/null
 
 for _ in $(seq 1 30); do
   if docker exec "$postgres_name" \
@@ -51,7 +52,7 @@ if ! docker exec "$postgres_name" \
   exit 1
 fi
 
-postgres_dsn="postgresql://contextunity:contextunity_dev@127.0.0.1:${postgres_port}/contextunity"
+postgres_dsn="postgresql://contextunity:${postgres_password}@127.0.0.1:${postgres_port}/contextunity"
 docker run -d --rm \
   --network host \
   --name "$brain_name" \

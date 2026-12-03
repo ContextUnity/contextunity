@@ -57,12 +57,33 @@
     line: "max_connections = {{ postgres_max_connections }}"
   notify: restart postgresql
 
-- name: Allow connections from LXC network in pg_hba
+- name: Enable PostgreSQL SSL
+  become: true
+  lineinfile:
+    path: "/etc/postgresql/{{ postgres_version }}/main/postgresql.conf"
+    regexp: "^#?ssl\\s*="
+    line: "ssl = on"
+  notify: restart postgresql
+
+# pg_hba is first-match: drop every non-loopback host* rule except exact 'hostssl ... scram-sha-256'.
+- name: Remove remote pg_hba rules that are not hostssl scram-sha-256
   become: true
   lineinfile:
     path: "/etc/postgresql/{{ postgres_version }}/main/pg_hba.conf"
-    line: "host    all    all    192.168.77.0/24    scram-sha-256"
+    regexp: '^\s*(?!hostssl\s+\S+\s+\S+\s+\S+\s+scram-sha-256\s*$)host\w*\s+\S+\s+\S+\s+(?!(?:127\.0\.0\.1/32|::1/128)\s)\S'
+    state: absent
+  notify: restart postgresql
+
+- name: Allow declared remote clients over hostssl with scram-sha-256
+  become: true
+  blockinfile:
+    path: "/etc/postgresql/{{ postgres_version }}/main/pg_hba.conf"
+    marker: "# {mark} ContextUnity remote clients (Ansible managed)"
     insertafter: "^# IPv4 local connections"
+    block: |
+      {% for host in postgres_client_hosts %}
+      hostssl all all {{ hostvars[host].ansible_host }}/32 scram-sha-256
+      {% endfor %}
   notify: restart postgresql
 
 - name: Ensure Ansible tmp is accessible for postgres user

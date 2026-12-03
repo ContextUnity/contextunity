@@ -6,9 +6,7 @@ host: "{{ ansible_default_ipv4.address | default(ansible_host) }}"
 log_level: {{ log_level }}
 grpc_reuse_port: {{ grpc_reuse_port | default('true') }}
 
-# Redis
-redis:
-  url: "{{ redis_url | default('redis://' + (cu_redis_host | default(cu_data_host | default('localhost'))) + ':6379/0') }}"
+# Redis: the rediss:// URL with password arrives as the redis_url systemd credential.
 
 # Shield
 shield_db_path: "{{ shield_db_path | default('data/shield.db') }}"

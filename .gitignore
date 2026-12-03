@@ -31,6 +31,7 @@ tests/fixtures/phase3/generated/
 .env
 .env.local
 *.env
+!infrastructure/docker/local-dev.env
 .env.services
 !.env.services.example
 

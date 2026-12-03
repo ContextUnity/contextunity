@@ -64,8 +64,9 @@ def _patch_admin_client(monkeypatch: pytest.MonkeyPatch, calls: list[dict[str, o
 def test_compose_shield_authority_db_resolves_to_named_volume() -> None:
     """Resolved Compose topology binds Shield's authority DB to a named volume."""
     compose = Path(__file__).resolve().parents[3] / "docker-compose.yml"
+    local_dev_profile = compose.parent / "infrastructure/docker/local-dev.env"
     result = subprocess.run(
-        ["docker", "compose", "-f", str(compose), "config", "--format", "json"],
+        ["docker", "compose", "--env-file", str(local_dev_profile), "-f", str(compose), "config", "--format", "json"],
         cwd=compose.parent,
         capture_output=True,
         check=False,

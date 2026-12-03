@@ -2,7 +2,7 @@
 #
 # Usage (from the monorepo root):
 #   CU_MANIFEST_PATH=/absolute/path/contextunity.project.yaml \
-#     docker compose -f docker-compose.yml \
+#     docker compose --env-file infrastructure/docker/local-dev.env -f docker-compose.yml \
 #       -f infrastructure/docker/compose.project-manifest.yml up -d brain worker
 #
 # CU_MANIFEST_PATH on the host is only the bind source. Brain and Worker read

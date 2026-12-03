@@ -393,18 +393,33 @@ def test_run_acdd_gates_requires_binary_when_configured(monkeypatch: pytest.Monk
 
 def test_live_router_excludes_optional_slow_provider_tests(monkeypatch: pytest.MonkeyPatch) -> None:
     selections: list[tuple[str, ...]] = []
+    docker_calls: list[tuple[str, ...]] = []
+    redis_urls: list[str] = []
 
-    def docker(*_arguments: str, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+    def docker(*arguments: str, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        docker_calls.append(arguments)
         return subprocess.CompletedProcess((), 0, "")
 
-    def capture(arguments: Sequence[str], _environment: dict[str, str]) -> int:
+    def capture(arguments: Sequence[str], environment: dict[str, str]) -> int:
         selections.append(tuple(arguments))
+        redis_urls.append(environment["REDIS_URL"])
         return 0
 
     monkeypatch.setattr(test_gate, "_docker", docker)
     monkeypatch.setattr(test_gate, "required_pytest", capture)
+    monkeypatch.delenv("REDIS_PASSWORD", raising=False)
+    monkeypatch.delenv("REDIS_PORT", raising=False)
+    profile = test_gate.ROOT / "infrastructure/docker/local-dev.env"
+    lines = profile.read_text(encoding="utf-8").splitlines()
+    password = next(line.partition("=")[2] for line in lines if line.startswith("REDIS_PASSWORD="))
 
     assert test_gate.live_router() == 0
+    assert docker_calls and all(call[:3] == ("compose", "--env-file", str(profile)) for call in docker_calls)
+    assert redis_urls == [f"redis://:{password}@127.0.0.1:6379/0"]
+    monkeypatch.setenv("REDIS_PASSWORD", "example#password")
+    with pytest.raises(RuntimeError, match="REDIS_PASSWORD must use only"):
+        test_gate.live_router()
+    assert len(docker_calls) == 3  # ps, up, rm from the first run; the rejected run never reaches Compose
     assert selections == [
         (
             "tests/integration/test_router_redis_checkpoint_saver_roundtrip.py",
@@ -446,16 +461,14 @@ def test_isolated_postgres_owns_one_project_and_always_cleans_up(
 
     with test_gate.isolated_postgres() as dsn:
         assert dsn.endswith("@127.0.0.1:35432/isolated_test")
-    with test_gate.isolated_postgres(
-        user="contextunity",
-        password="contextunity_dev",
-        database="contextunity",
-    ) as dsn:
+    with test_gate.isolated_postgres(user="contextunity", database="contextunity") as dsn:
         assert dsn.endswith("@127.0.0.1:35432/contextunity")
 
     assert any("up" in call for call in calls)
     assert any("down" in call for call in calls)
     assert any(environment["CU_ISOLATED_POSTGRES_USER"] == "contextunity" for environment in docker_environments)
+    passwords = {environment["CU_ISOLATED_POSTGRES_PASSWORD"] for environment in docker_environments}
+    assert len(passwords) == 2 and min(map(len, passwords)) >= 32
 
 
 def test_isolated_postgres_cleanup_failure_is_visible(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -630,8 +643,9 @@ def test_worker_live_runtime_uses_the_isolated_postgres_authority() -> None:
     expected = "${CU_ISOLATED_POSTGRES_USER:-isolated_test}"
     assert runtime.count(expected) == 4
     assert "BRAIN_SCHEMA: ${CU_ISOLATED_BRAIN_SCHEMA:-isolated_test}" in runtime
-    assert "POSTGRES_PWD: ${CU_ISOLATED_POSTGRES_PASSWORD:-isolated_test}" in runtime
+    assert runtime.count("${CU_ISOLATED_POSTGRES_PASSWORD:?}") == 4
     assert f"postgresql://{expected}" in runner
+    assert '. "$repo/infrastructure/docker/local-dev-env.sh"' in runner
 
 
 def test_worker_live_runtime_mounts_read_only_manifest_for_worker_identity() -> None:

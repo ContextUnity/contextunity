@@ -1,6 +1,16 @@
 ---
 # Redis role -- install Redis server natively
 
+- name: Require vaulted Redis password
+  become: false
+  assert:
+    that:
+      - vault_redis_password is defined
+      - vault_redis_password | length > 0
+      - vault_redis_password is match(redis_password_pattern)
+    fail_msg: Define vault_redis_password (URL- and redis.conf-safe, see redis_password_pattern) in the vaulted secrets.
+  no_log: true
+
 - name: Install Redis
   become: true
   apt:
@@ -44,6 +54,71 @@
     path: /etc/redis/redis.conf
     regexp: "^protected-mode"
     line: "protected-mode yes"
+  notify: restart redis
+
+- name: Create Redis TLS directory
+  become: true
+  file:
+    path: /etc/redis/tls
+    state: directory
+    owner: redis
+    group: redis
+    mode: "0750"
+
+- name: Deploy Redis TLS material
+  become: true
+  copy:
+    src: "{{ cu_platform_pki_dir }}/{{ item.name }}"
+    dest: "/etc/redis/tls/{{ item.name }}"
+    owner: redis
+    group: redis
+    mode: "{{ item.mode }}"
+  loop:
+    - { name: ca.crt, mode: "0644" }
+    - { name: redis.crt, mode: "0644" }
+    - { name: redis.key, mode: "0600" }
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: "{{ item.mode == '0600' }}"
+  notify: restart redis
+
+- name: Read Redis certificate subject alternative names
+  become: true
+  command: openssl x509 -noout -ext subjectAltName -in /etc/redis/tls/redis.crt
+  register: redis_certificate_san
+  changed_when: false
+  check_mode: false
+
+# Like client hostname checks: an IP cu_redis_host needs an exact IP Address SAN, a name a DNS SAN.
+- name: Require the Redis certificate to name every client redis_url host
+  become: false
+  vars:
+    redis_client_host: "{{ hostvars[item].cu_redis_host }}"
+    redis_expected_san: "{{ ('IP Address:' if (redis_client_host is match('^[0-9.]+$') or ':' in redis_client_host) else 'DNS:') ~ redis_client_host }}"
+  assert:
+    that:
+      - redis_certificate_san.stdout is search('(?:^|[ ,])' ~ (redis_expected_san | regex_escape) ~ '(?:,|$)', multiline=True)
+    fail_msg: "Redis certificate SAN must include cu_redis_host of {{ item }}."
+  loop: "{{ groups['cu_app'] | default([]) }}"
+
+- name: Configure Redis password authentication and TLS-only listener
+  become: true
+  template:
+    src: contextunity.conf.j2
+    dest: /etc/redis/contextunity.conf
+    owner: redis
+    group: redis
+    mode: "0640"
+  notify: restart redis
+  diff: false
+  no_log: true
+
+- name: Load ContextUnity Redis settings last
+  become: true
+  lineinfile:
+    path: /etc/redis/redis.conf
+    line: include /etc/redis/contextunity.conf
+    insertafter: EOF
   notify: restart redis
 
 - name: Ensure Redis is started and enabled

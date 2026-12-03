@@ -15,9 +15,7 @@ shield_url: "{{ cu_shield_host | default(ansible_default_ipv4.address | default(
 # Runtime data (agent store, grid prefs)
 data_dir: "{{ svc_install_dir }}/data"
 
-# Redis
-redis:
-  url: "{{ redis_url | default('redis://' + (cu_redis_host | default(cu_data_host | default('localhost'))) + ':6379/0') }}"
+# Redis: the rediss:// URL with password arrives as the redis_url systemd credential.
 
 {% if grpc_tls_enabled | default(false) | bool %}
 # gRPC TLS

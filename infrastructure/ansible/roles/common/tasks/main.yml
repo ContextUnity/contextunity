@@ -58,6 +58,23 @@
     group: contextunity
     mode: "0755"
 
+- name: Trust the platform CA on app hosts
+  become: true
+  when: cu_app_services | default([]) | length > 0
+  block:
+    - name: Install platform CA certificate
+      copy:
+        src: "{{ cu_platform_pki_dir }}/ca.crt"
+        dest: /usr/local/share/ca-certificates/contextunity-platform-ca.crt
+        owner: root
+        group: root
+        mode: "0644"
+      register: platform_ca
+
+    - name: Refresh system trust store
+      command: update-ca-certificates
+      when: platform_ca.changed
+
 - name: Configure firewall (ufw)
   become: true
   when: cu_configure_firewall | default(true)
@@ -82,7 +99,7 @@
       vars:
         fw_label: PostgreSQL
         fw_port: "5432"
-        fw_source_hosts: "{{ ((groups['cu_app'] | default([])) + (groups['cu_data'] | default([]))) | unique | difference([inventory_hostname]) }}"
+        fw_source_hosts: "{{ postgres_client_hosts }}"
       when: "'postgresql' in (cu_data_services | default([]))"
 
     - name: Limit Temporal to app hosts
