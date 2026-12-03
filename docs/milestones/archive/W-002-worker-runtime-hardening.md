@@ -139,10 +139,10 @@ closure:
 ## Outcome and Purpose
 
 Close the non-critical Worker findings from the 2026-12-03 audit (`W1`–`W3`,
-`W5`, `W7`) in `0.6`, before [W-001](W-001-worker-actors-registry-and-dual-runtime-parity.md)
+`W5`, `W7`) in `0.6`, before [W-001](../W-001-worker-actors-registry-and-dual-runtime-parity.md)
 reworks the engines and registry in `0.7`. `W4` and `W6` (Huey engine and
 hard-coded workflow types) are admitted into W-001, and `W8` (`ExecuteCode`)
-into [W-102](W-102-worker-sandman-ephemeral-sandbox.md), which own those seams.
+into [W-102](../W-102-worker-sandman-ephemeral-sandbox.md), which own those seams.
 
 The 2026-12-03 Temporal hotfix (audit `C3`: `core/temporal_client.py` TLS and the
 orchestrator workflows on the platform queue) touches the same runtime. Re-verify
@@ -154,8 +154,8 @@ the Router `worker_register_schedules` platform tool are admitted here so that
 removal happens only under an explicit `replace` batch from bootstrap, and the
 Router tool stays a non-destructive upsert.
 
-Authority: [ADR-0016](../adr/0016-bounded-graph-run-and-durable-goal-workflow.md),
-[worker temporal](../architecture/worker-temporal.md).
+Authority: [ADR-0016](../../adr/0016-bounded-graph-run-and-durable-goal-workflow.md),
+[worker temporal](../../architecture/worker-temporal.md).
 
 ---
 

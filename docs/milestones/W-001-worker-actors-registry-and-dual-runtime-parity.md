@@ -36,7 +36,7 @@ Refactor live Worker internals (`engines/huey_engine.py` volatile `self._tasks` 
 2. **Five-actor C0 role config (`worker.runner.enabled`, `worker.strongman.enabled`, `worker.sandman.enabled`, `worker.testman.enabled`, `worker.auditor.enabled`) & closed workflow registry**: bind existing trusted workflows (`memory_synthesis`, `embedding_enrichment`) and the scheduled `synapse_aging` workflow (which calls the Brain aging cycle delivered by [B-001](B-001-brain-phase5-receipts-aging-curation-and-local-embeddings.md)) onto the typed registry.
 
 Runtime correctness fixes for Temporal id reuse, poller health, tenant schedules,
-and tenant-scoped sessions land first in [W-002](W-002-worker-runtime-hardening.md) (`0.6`).
+and tenant-scoped sessions land first in [W-002](archive/W-002-worker-runtime-hardening.md) (`0.6`).
 3. **Huey Engine periodic cron schedules for `PATH L`**: replace the unimplemented `HueyEngine.register_schedules()` stub with an in-process asyncio cron runner matching Temporal `PATH T` validation, timezone (`Europe/Kyiv` default), and overlap lock semantics.
 
 ---

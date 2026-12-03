@@ -190,5 +190,5 @@ helpers. Router, Brain, Shield, Worker, and Forge dead code belongs to their
 hardening milestones ([R-104](R-104-router-runtime-hardening.md),
 [B-002](B-002-brain-storage-and-handler-hardening.md),
 [S-003](S-003-shield-service-hardening.md),
-[W-002](W-002-worker-runtime-hardening.md),
+[W-002](archive/W-002-worker-runtime-hardening.md),
 [F-001](F-001-forge-posture-legacy-cleanup-and-lineage-views.md)).
