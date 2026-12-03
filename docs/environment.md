@@ -64,7 +64,8 @@ or Shield. Never place them in Markdown, committed YAML, or project manifests.
 | Redis (Compose) | `6379` | `REDIS_PORT` |
 
 gRPC services bind `0.0.0.0` by default (`<SERVICE>_HOST`). Compose publishes
-every port on `BIND_HOST` (default `127.0.0.1`).
+service and UI ports on `BIND_HOST` (default `127.0.0.1`) and always publishes
+PostgreSQL, Redis, and Temporal on `127.0.0.1`.
 
 ## Shared: identity, secrets, and config paths
 
@@ -251,6 +252,15 @@ The root [`docker-compose.yml`](../docker-compose.yml) and
 [`.env.example`](../.env.example) also use `POSTGRES_USER`, `POSTGRES_PASSWORD`,
 `POSTGRES_DB`, `REDIS_PASSWORD`, `TEMPORAL_VERSION`, `TEMPORAL_UI_VERSION`, and
 `BIND_HOST` to build the PATH T stack. Services do not read them directly.
+
+`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, and `FORGE_SESSION_SECRET` have no
+Compose defaults; Compose refuses to render without them. Local development
+values live only in
+[`infrastructure/docker/local-dev.env`](../infrastructure/docker/local-dev.env):
+pass it with `docker compose --env-file infrastructure/docker/local-dev.env`, or
+use `scripts/cu-docker.sh`, which loads it and rejects unsafe values. Compose
+embeds passwords verbatim in connection URLs, so they use only
+`[A-Za-z0-9._~-]`. Redis always requires `REDIS_PASSWORD`.
 
 ## Test-only variables
 

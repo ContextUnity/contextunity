@@ -26,7 +26,7 @@ Close the non-critical Forge web findings from the 2026-12-03 audit (`F1`–`F3`
 in `0.6`. [F-001](F-001-forge-posture-legacy-cleanup-and-lineage-views.md)
 (`0.8`) decommissions legacy stores and adds views on top of this hardened
 surface. The Ansible `FORGE_SESSION_SECRET` provisioning gap (audit `I1`) is
-owned by [P-302](P-302-deployment-infrastructure-hardening.md).
+owned by [P-302](archive/P-302-deployment-infrastructure-hardening.md).
 
 Authority: [forge service](../architecture/forge-service.md),
 [security model](../architecture/security-model.md).

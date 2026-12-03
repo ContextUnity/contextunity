@@ -31,3 +31,19 @@ Central registry for out-of-scope defects, technical debt, and architectural fin
 - **Failure condition**: those projects do not install or validate against the current lockstep platform release.
 - **Discovering source**: audit 2026-12-03 (`X4`).
 - **Owner action**: each project repository fixes its pins and manifest; the platform side is covered by the extension compatibility contract `BKL-CORE-012`.
+
+### DEF-007: Temporal frontend has no authentication or TLS
+
+- **Domain**: deployment infrastructure (`P-30x`).
+- **Location**: `infrastructure/ansible/roles/temporal/` runs `temporal server start-dev` on `temporal_bind_ip:7233`.
+- **Failure condition**: `INV-INFRA-AUTHENTICATED-STORES` requires authentication and TLS for Temporal endpoints reachable from another host; the frontend accepts plaintext, unauthenticated gRPC from any host that reaches the internal interface.
+- **Discovering source**: P-302 blueprint (coordinator decision: out of P-302 scope).
+- **Owner action**: a deployment milestone replaces `start-dev` with `temporal-server` and a YAML config carrying frontend mTLS and authorization, and moves Worker/Router clients to TLS.
+
+### DEF-008: platform PKI does not issue the certificates the hardened roles require
+
+- **Domain**: deployment infrastructure (`P-30x`).
+- **Location**: `infrastructure/generate-certs.sh`; `roles/postgres` (Debian default certificate); `roles/redis` (expects `redis.crt`/`redis.key`); `roles/cu_service/tasks/tls.yml` (expects `clients/<inventory_hostname>.crt|key`).
+- **Failure condition**: the script issues one shared `client.crt` and no Redis server certificate, so operators issue per-host client certificates and a Redis certificate whose SAN names each `cu_redis_host` by hand; PostgreSQL clients use `sslmode=require` against an unverifiable certificate.
+- **Discovering source**: P-302 task builds and reviews.
+- **Owner action**: extend certificate generation to per-host client certificates, a Redis server certificate, and a PostgreSQL server certificate from the platform CA, then move PostgreSQL clients to `sslmode=verify-full`.

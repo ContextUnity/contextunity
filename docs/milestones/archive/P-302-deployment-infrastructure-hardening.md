@@ -118,8 +118,8 @@ files before the first claim; this milestone does not re-admit those fixes.
 
 This milestone sits in the `P-30x` band: platform verification, deployment
 infrastructure, and release gates. Authority:
-[local/prod parity](../architecture/local-prod-parity.md),
-[security model](../architecture/security-model.md).
+[local/prod parity](../../architecture/local-prod-parity.md),
+[security model](../../architecture/security-model.md).
 
 ---
 
