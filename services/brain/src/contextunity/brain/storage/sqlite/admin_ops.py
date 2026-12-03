@@ -8,6 +8,7 @@ from contextunity.core.types import JsonDict
 from .admin_analytics_ops import _SqliteAnalyticsAdminOpsMixin
 from .admin_memory_ops import _SqliteMemoryAdminOpsMixin
 from .admin_trace_ops import _SqliteTraceAdminOpsMixin
+from .connection import run_coroutine_methods_off_loop
 from .store import SqliteBrainStore
 
 
@@ -22,8 +23,9 @@ class SqliteAdminOps(
         self._storage = storage
 
 
+@run_coroutine_methods_off_loop
 class AsyncSqliteAdminOps:
-    """Async ``AdminQueryProtocol`` wrapper over sync ``SqliteAdminOps``."""
+    """Async ``AdminQueryProtocol`` wrapper running sync ``SqliteAdminOps`` off-loop."""
 
     def __init__(self, storage: SqliteBrainStore) -> None:
         self._storage = storage

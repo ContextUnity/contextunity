@@ -303,7 +303,7 @@ class UdbMixin(SqliteConnectionMixin):
                        step_id, occurred_at
                 FROM debug_case_occurrences
                 WHERE case_id = ? AND tenant_id = ?
-                ORDER BY occurred_at ASC, occurrence_id ASC
+                ORDER BY cu_utc(occurred_at) ASC, occurrence_id ASC
                 LIMIT ?
                 """,
                 child_params,
@@ -313,7 +313,7 @@ class UdbMixin(SqliteConnectionMixin):
                 SELECT attempt_id, expected_case_revision, kind, attempted_at
                 FROM debug_case_mitigations
                 WHERE case_id = ? AND tenant_id = ?
-                ORDER BY attempted_at ASC, attempt_id ASC
+                ORDER BY cu_utc(attempted_at) ASC, attempt_id ASC
                 LIMIT ?
                 """,
                 child_params,
@@ -323,7 +323,7 @@ class UdbMixin(SqliteConnectionMixin):
                 SELECT recovery_id, expected_case_revision, exposure_id, kind, verified_at
                 FROM debug_case_recoveries
                 WHERE case_id = ? AND tenant_id = ?
-                ORDER BY verified_at ASC, recovery_id ASC
+                ORDER BY cu_utc(verified_at) ASC, recovery_id ASC
                 LIMIT ?
                 """,
                 child_params,
@@ -334,7 +334,7 @@ class UdbMixin(SqliteConnectionMixin):
                        trigger_occurrence_id, transitioned_at
                 FROM debug_case_transitions
                 WHERE case_id = ? AND tenant_id = ?
-                ORDER BY transitioned_at ASC, transition_id ASC
+                ORDER BY cu_utc(transitioned_at) ASC, transition_id ASC
                 LIMIT ?
                 """,
                 child_params,
@@ -762,7 +762,7 @@ class UdbMixin(SqliteConnectionMixin):
         params.append(query.limit)
         with self._get_connection() as db:
             rows = db.execute(
-                f"SELECT {_case_columns()} FROM debug_cases WHERE {' AND '.join(clauses)} ORDER BY fault_count DESC, last_occurred_at DESC LIMIT ?",
+                f"SELECT {_case_columns()} FROM debug_cases WHERE {' AND '.join(clauses)} ORDER BY fault_count DESC, cu_utc(last_occurred_at) DESC, case_id LIMIT ?",
                 tuple(params),
             ).fetchall()
         return [_debug_case_from_row(row) for row in rows]

@@ -16,6 +16,7 @@ from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 from contextunity.brain.storage.protocols.cells import CellUpsertInput
 
 from ._cell_edges_common import scope_allows
+from .codecs import token_match_sql
 from .connection import SqliteConnectionMixin
 
 
@@ -185,8 +186,9 @@ class CellsMixin(SqliteConnectionMixin):
                 sql += " AND scope_path = ?"
                 params.append(scope_path)
             if query_text:
-                sql += " AND content LIKE ?"
-                params.append(f"%{query_text}%")
+                token_sql, token_params = token_match_sql(query_text, ("content",))
+                sql += token_sql
+                params.extend(token_params)
             if metadata_filter:
                 for key, value in metadata_filter.items():
                     sql += " AND json_extract(struct_data, ?) = json_extract(?, '$')"

@@ -23,14 +23,17 @@ from contextunity.brain.storage.postgres.models import (
     StoredCell,
 )
 
-from .codecs import json_loads, sqlite_cell, vec_to_bytes
+from .codecs import (
+    LIKE_ESCAPE,
+    escape_like,
+    json_loads,
+    sqlite_cell,
+    token_match_sql,
+    vec_to_bytes,
+)
 from .connection import SqliteConnectionMixin
 
 logger = get_contextunit_logger(__name__)
-
-# sqlite-vec's KNN MATCH query has a hard maximum K of 4096. This limits one
-# nearest-neighbour query, not the number of vectors stored in the database.
-_SQLITE_VEC_MAX_K = 4096
 
 
 def _scope_filter(
@@ -90,8 +93,13 @@ class SearchMixin(SqliteConnectionMixin):
         """Hybrid vector + text search with configurable fusion.
 
         Local approximation:
-        - Vector search via sqlite-vec ``vec_distance_L2``
-        - Text search via SQLite ``LIKE`` (no tsvector/trigrams)
+        - Vector search ranks the tenant's filtered Cells by exact sqlite-vec
+          ``vec_distance_L2``; tenant, visibility, currentness, and caller
+          filters apply before ``candidate_k``.
+        - Text search splits ``query_text`` on whitespace and requires every
+          distinct token (the first 32) as a literal, ASCII-case-insensitive
+          substring of content, keywords, or title; ``%``, ``_``, and ``\\``
+          match themselves (no tsvector/trigrams).
         - Results fused using weighted sum or RRF
         """
         if not tenant_id or candidate_k <= 0 or limit <= 0:
@@ -100,143 +108,79 @@ class SearchMixin(SqliteConnectionMixin):
         vec_hits: dict[str, float] = {}
         text_hits: dict[str, float] = {}
 
+        filter_q, filter_params = _visibility_filter(user_id)
+        filter_q += f" AND {CELL_CURRENTNESS_SQL}"
+        if cell_kinds:
+            filter_q += f" AND cell_kind IN ({', '.join('?' for _ in cell_kinds)})"
+            filter_params.extend(cell_kinds)
+        if source_types:
+            filter_q += f" AND source_type IN ({', '.join('?' for _ in source_types)})"
+            filter_params.extend(source_types)
+        if scope:
+            scope_q, scope_params = _scope_filter(
+                scope, scope_match=scope_match, max_depth=max_depth
+            )
+            filter_q += scope_q
+            filter_params.extend(scope_params)
+        for key, value in sorted((metadata_filter or {}).items()):
+            filter_q += " AND json_extract(struct_data, ?) = ?"
+            filter_params.extend([f"$.{key}", value])
+        if source_key_prefix:
+            filter_q += f" AND json_extract(struct_data, '$.source_key') LIKE ? {LIKE_ESCAPE}"
+            filter_params.append(f"{escape_like(source_key_prefix)}%")
+
         with self._get_connection(load_vector=bool(query_vec)) as db:
-            # Vector search (if sqlite-vec available)
             if self.has_sqlite_vec() and query_vec:
-                count_cursor = db.execute("SELECT COUNT(*) AS total FROM vec_cells")
-                count_rows: list[sqlite3.Row] = list(count_cursor.fetchall())
-                total_cell = sqlite_cell(count_rows[0], "total") if count_rows else 0
-                total_vectors = total_cell if isinstance(total_cell, int) else 0
-                max_candidate_window = min(total_vectors, _SQLITE_VEC_MAX_K)
-                candidate_window = min(candidate_k, max_candidate_window)
+                # Exact distance scan over the tenant's filtered Cells: other
+                # tenants' vectors never compete for the candidate window.
+                cursor = db.execute(
+                    f"""
+                    SELECT cells.id AS id,
+                           vec_distance_L2(vec_cells.embedding, ?) AS l2_distance
+                    FROM cells CROSS JOIN vec_cells ON vec_cells.node_id = cells.id
+                    WHERE tenant_id = ?{filter_q}
+                    ORDER BY l2_distance, cells.id
+                    LIMIT ?
+                    """,
+                    [vec_to_bytes(query_vec), tenant_id, *filter_params, candidate_k],
+                )
+                vec_rows: list[sqlite3.Row] = list(cursor.fetchall())
+                for row in vec_rows:
+                    dist_cell = sqlite_cell(row, "l2_distance")
+                    dist = float(dist_cell) if isinstance(dist_cell, (int, float)) else 0.0
+                    vec_hits[as_str(sqlite_cell(row, "id"))] = 1.0 / (1.0 + dist)
 
-                while candidate_window > 0:
-                    cursor = db.execute(
-                        """
-                        SELECT node_id, distance
-                        FROM vec_cells
-                        WHERE embedding MATCH ?
-                        ORDER BY distance
-                        LIMIT ?
-                        """,
-                        [vec_to_bytes(query_vec), candidate_window],
-                    )
-                    vec_rows: list[sqlite3.Row] = list(cursor.fetchall())
-                    candidate_hits: dict[str, float] = {}
-                    for row in vec_rows:
-                        node_id = as_str(sqlite_cell(row, "node_id"))
-                        dist_cell = sqlite_cell(row, "distance")
-                        dist = float(dist_cell) if isinstance(dist_cell, (int, float)) else 0.0
-                        candidate_hits[node_id] = 1.0 / (1.0 + dist)
-
-                    node_placeholders = ", ".join("?" for _ in candidate_hits)
-                    filter_q = f"""
-                        SELECT id FROM cells
-                        WHERE tenant_id = ? AND id IN ({node_placeholders})
-                    """
-                    filter_params: list[object] = [tenant_id, *candidate_hits.keys()]
-
-                    visibility_q, visibility_params = _visibility_filter(user_id)
-                    filter_q += visibility_q
-                    filter_params.extend(visibility_params)
-                    filter_q += f" AND {CELL_CURRENTNESS_SQL}"
-                    if cell_kinds:
-                        kind_placeholders = ", ".join("?" for _ in cell_kinds)
-                        filter_q += f" AND cell_kind IN ({kind_placeholders})"
-                        filter_params.extend(cell_kinds)
-                    if source_types:
-                        st_ph = ", ".join("?" for _ in source_types)
-                        filter_q += f" AND source_type IN ({st_ph})"
-                        filter_params.extend(source_types)
-                    if scope:
-                        scope_q, scope_params = _scope_filter(
-                            scope, scope_match=scope_match, max_depth=max_depth
-                        )
-                        filter_q += scope_q
-                        filter_params.extend(scope_params)
-                    for key, value in sorted((metadata_filter or {}).items()):
-                        filter_q += " AND json_extract(struct_data, ?) = ?"
-                        filter_params.extend([f"$.{key}", value])
-                    if source_key_prefix:
-                        filter_q += (
-                            " AND json_extract(struct_data, '$.source_key') LIKE ? ESCAPE '\\'"
-                        )
-                        escaped = (
-                            source_key_prefix.replace("\\", "\\\\")
-                            .replace("%", "\\%")
-                            .replace("_", "\\_")
-                        )
-                        filter_params.append(f"{escaped}%")
-
-                    cursor = db.execute(filter_q, filter_params)
-                    filter_rows: list[sqlite3.Row] = list(cursor.fetchall())
-                    valid_ids = {as_str(sqlite_cell(row, "id")) for row in filter_rows}
-                    vec_hits = {
-                        node_id: score
-                        for node_id, score in candidate_hits.items()
-                        if node_id in valid_ids
-                    }
-                    if len(vec_hits) >= candidate_k or candidate_window >= max_candidate_window:
-                        break
-                    candidate_window = min(
-                        max_candidate_window,
-                        max(candidate_window + 1, candidate_window * 2),
-                    )
-
-            # Text search (LIKE fallback)
-            if query_text and query_text.strip():
-                text_q = """
+            token_q, token_params = token_match_sql(
+                query_text, ("content", "keywords_text", "title")
+            )
+            if token_q:
+                phrase = query_text.strip()
+                phrase_pattern = f"%{escape_like(phrase)}%"
+                cursor = db.execute(
+                    f"""
                     SELECT id FROM cells
-                    WHERE tenant_id = ?
-                      AND (content LIKE ? OR keywords_text LIKE ? OR title LIKE ?)
-                """
-                like_pat = f"%{query_text.strip()}%"
-                text_params: list[object] = [tenant_id, like_pat, like_pat, like_pat]
-
-                visibility_q, visibility_params = _visibility_filter(user_id)
-                text_q += visibility_q
-                text_params.extend(visibility_params)
-                text_q += f" AND {CELL_CURRENTNESS_SQL}"
-                if cell_kinds:
-                    kind_placeholders = ", ".join("?" for _ in cell_kinds)
-                    text_q += f" AND cell_kind IN ({kind_placeholders})"
-                    text_params.extend(cell_kinds)
-                if source_types:
-                    source_placeholders = ", ".join("?" for _ in source_types)
-                    text_q += f" AND source_type IN ({source_placeholders})"
-                    text_params.extend(source_types)
-                if scope:
-                    scope_q, scope_params = _scope_filter(
-                        scope, scope_match=scope_match, max_depth=max_depth
-                    )
-                    text_q += scope_q
-                    text_params.extend(scope_params)
-                for key, value in sorted((metadata_filter or {}).items()):
-                    text_q += " AND json_extract(struct_data, ?) = ?"
-                    text_params.extend([f"$.{key}", value])
-                if source_key_prefix:
-                    text_q += " AND json_extract(struct_data, '$.source_key') LIKE ? ESCAPE '\\'"
-                    escaped = (
-                        source_key_prefix.replace("\\", "\\\\")
-                        .replace("%", "\\%")
-                        .replace("_", "\\_")
-                    )
-                    text_params.append(f"{escaped}%")
-
-                text_q += """
+                    WHERE tenant_id = ?{token_q}{filter_q}
                     ORDER BY
                         CASE
                             WHEN lower(COALESCE(title, '')) = lower(?) THEN 0
-                            WHEN lower(COALESCE(title, '')) LIKE lower(?) THEN 1
-                            WHEN lower(COALESCE(keywords_text, '')) LIKE lower(?) THEN 2
+                            WHEN lower(COALESCE(title, '')) LIKE lower(?) {LIKE_ESCAPE} THEN 1
+                            WHEN lower(COALESCE(keywords_text, '')) LIKE lower(?) {LIKE_ESCAPE}
+                                THEN 2
                             ELSE 3
                         END,
                         id
                     LIMIT ?
-                """
-                text_params.extend([query_text.strip(), like_pat, like_pat, candidate_k])
-
-                cursor = db.execute(text_q, text_params)
+                    """,
+                    [
+                        tenant_id,
+                        *token_params,
+                        *filter_params,
+                        phrase,
+                        phrase_pattern,
+                        phrase_pattern,
+                        candidate_k,
+                    ],
+                )
                 text_rows: list[sqlite3.Row] = list(cursor.fetchall())
                 for rank, row in enumerate(text_rows, 1):
                     text_hits[as_str(sqlite_cell(row, "id"))] = 1.0 / rank
@@ -263,7 +207,7 @@ class SearchMixin(SqliteConnectionMixin):
                     for rid in all_ids
                 ]
 
-            ranked = sorted(scored, key=lambda x: x[1], reverse=True)[:limit]
+            ranked = sorted(scored, key=lambda x: (-x[1], x[0]))[:limit]
 
             # Fetch node data
             ranked_ids = [r[0] for r in ranked]

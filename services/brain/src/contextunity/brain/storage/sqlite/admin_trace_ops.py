@@ -136,7 +136,7 @@ class _SqliteTraceAdminOpsMixin:
             conditions.append("terminal_status = ?")
             params.append(status)
         if hours is not None:
-            conditions.append("created_at > datetime('now', ?)")
+            conditions.append("cu_utc(created_at) > cu_utc(datetime('now', ?))")
             params.append(f"-{int(hours)} hours")
         where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
 
@@ -157,7 +157,7 @@ class _SqliteTraceAdminOpsMixin:
                        trace_schema_version, prompt_evidence, steps
                 FROM execution_traces
                 {where}
-                ORDER BY created_at DESC
+                ORDER BY cu_utc(created_at) DESC, id DESC
                 LIMIT ? OFFSET ?
                 """,
                 query_params,
@@ -249,7 +249,7 @@ class _SqliteTraceAdminOpsMixin:
                        trace_schema_version, prompt_evidence, steps
                 FROM execution_traces
                 {where}
-                ORDER BY created_at DESC
+                ORDER BY cu_utc(created_at) DESC, id DESC
                 LIMIT 200
                 """,
                 params,

@@ -14,7 +14,7 @@ from contextunity.core.types import JsonDict, JsonValue, is_json_dict, is_object
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.payloads.terminal_trace import validate_terminal_trace
 
-from .codecs import json_dumps, json_loads, sqlite_cell
+from .codecs import json_dumps, json_loads, sqlite_cell, utc_instant_text
 from .connection import SqliteConnectionMixin
 
 
@@ -147,8 +147,12 @@ class TracesMixin(SqliteConnectionMixin):
             conditions.append("session_id = ?")
             params.append(session_id)
         if since:
-            conditions.append("created_at > ?")
-            params.append(since)
+            try:
+                since_text = utc_instant_text(since)
+            except ValueError as exc:
+                raise BrainValidationError("execution trace since timestamp is invalid") from exc
+            conditions.append("cu_utc(created_at) > ?")
+            params.append(since_text)
 
         where = " AND ".join(conditions)
         params.append(limit)
@@ -164,7 +168,7 @@ class TracesMixin(SqliteConnectionMixin):
                        control_evidence, final_verdict
                 FROM execution_traces
                 WHERE {where}
-                ORDER BY created_at DESC
+                ORDER BY cu_utc(created_at) DESC, id DESC
                 LIMIT ?
                 """,
                 params,
@@ -213,7 +217,7 @@ class TracesMixin(SqliteConnectionMixin):
                 """
                 DELETE FROM execution_traces
                 WHERE tenant_id = ?
-                  AND created_at < datetime('now', ? || ' days')
+                  AND cu_utc(created_at) < cu_utc(datetime('now', ? || ' days'))
                 """,
                 (tenant_id, f"-{older_than_days}"),
             )

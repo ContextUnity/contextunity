@@ -146,16 +146,13 @@ async def test_search_currentness_filters_stale_source_cells_before_candidate_li
 @pytest.mark.asyncio
 async def test_sqlite_vector_search_removes_superseded_source_vectors(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A capped sqlite-vec KNN query cannot be occupied by superseded source Cells."""
-    from contextunity.brain.storage.sqlite import search as sqlite_search
+    """Superseded source vectors never occupy the SQLite vector candidate window."""
     from contextunity.brain.storage.sqlite.codecs import vec_to_bytes
 
     store = SqliteBrainStore(db_path=str(tmp_path / "currentness-vectors.sqlite3"), vector_dim=8)
     if not store.has_sqlite_vec():
         pytest.skip("sqlite-vec unavailable")
-    monkeypatch.setattr(sqlite_search, "_SQLITE_VEC_MAX_K", 1)
     tenant_id = "tenant-a"
     subject = CellSourceSubject(tenant_id=tenant_id)
     profile = NormalizationProfile(profile_id="knowledge", profile_version="1.0.0")

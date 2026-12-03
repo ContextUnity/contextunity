@@ -5,9 +5,12 @@ from __future__ import annotations
 import json
 import sqlite3
 import struct
+from collections.abc import Sequence
 
 from contextunity.core.parsing import json_loads as parse_wire_json
 from contextunity.core.types import JsonDict, JsonValue, is_json_dict, is_json_value
+
+from contextunity.brain.storage.engram_operation_receipts import parse_datetime
 
 
 def fetchone_row(cur: sqlite3.Cursor) -> sqlite3.Row | None:
@@ -41,6 +44,58 @@ def vec_to_bytes(embedding: list[float] | None) -> bytes | None:
     if not embedding:
         return None
     return struct.pack(f"<{len(embedding)}f", *embedding)
+
+
+def utc_instant_text(value: object) -> str | None:
+    """Normalize one stored or bound timestamp for the SQL function ``cu_utc``.
+
+    Args:
+        value: ISO-8601 text in any stored shape (``T`` or space separator,
+            optional fraction, optional ``Z``/offset); text without an offset
+            is UTC. ``None`` stays ``None``.
+
+    Returns:
+        Fixed-width UTC text ``YYYY-MM-DDTHH:MM:SS.ffffff`` whose text order
+        equals instant order at microsecond precision.
+
+    Raises:
+        ValueError: The value is not timestamp text; SQLite then fails the
+            statement instead of comparing an unknown instant.
+    """
+    if value is None:
+        return None
+    return parse_datetime(value).replace(tzinfo=None).isoformat(timespec="microseconds")
+
+
+LIKE_ESCAPE = "ESCAPE '\\'"
+# Bounds the per-token LIKE clauses of one lexical query; later tokens are ignored.
+_MAX_TEXT_TOKENS = 32
+
+
+def escape_like(value: str) -> str:
+    """Escape ``value`` for literal use inside a ``LIKE ... ESCAPE '\\'`` pattern."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def token_match_sql(query_text: str, columns: Sequence[str]) -> tuple[str, list[object]]:
+    """Build the lexical predicate shared by SQLite text filters.
+
+    Args:
+        query_text: Caller text, split on whitespace into distinct tokens;
+            tokens after the first 32 are ignored.
+        columns: Trusted column names searched for each token.
+
+    Returns:
+        ``AND``-prefixed SQL requiring every token as a literal substring of at
+        least one column (``%``, ``_``, and ``\\`` match themselves), plus its
+        parameters. Both are empty when the text has no tokens.
+    """
+    tokens = list(dict.fromkeys(query_text.split()))[:_MAX_TEXT_TOKENS]
+    column_q = " OR ".join(f"{column} LIKE ? {LIKE_ESCAPE}" for column in columns)
+    return (
+        "".join(f" AND ({column_q})" for _ in tokens),
+        [f"%{escape_like(token)}%" for token in tokens for _ in columns],
+    )
 
 
 def json_dumps(data: object) -> str | None:
@@ -97,6 +152,10 @@ def row_to_dict(row: sqlite3.Row) -> JsonDict:
 
 
 __all__ = [
+    "LIKE_ESCAPE",
+    "escape_like",
+    "token_match_sql",
+    "utc_instant_text",
     "fetchone_row",
     "json_dict_field",
     "sqlite_cell",

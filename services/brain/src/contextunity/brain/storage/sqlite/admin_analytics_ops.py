@@ -24,7 +24,7 @@ class _SqliteAnalyticsAdminOpsMixin:
             conditions.append("tenant_id = ?")
             params.append(tenant_id)
         if hours is not None:
-            conditions.append("created_at > datetime('now', ?)")
+            conditions.append("cu_utc(created_at) > cu_utc(datetime('now', ?))")
             params.append(f"-{int(hours)} hours")
         where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
 
@@ -175,7 +175,7 @@ class _SqliteAnalyticsAdminOpsMixin:
             conditions.append("tenant_id = ?")
             params.append(tenant_id)
         if hours is not None:
-            conditions.append("created_at > datetime('now', ?)")
+            conditions.append("cu_utc(created_at) > cu_utc(datetime('now', ?))")
             params.append(f"-{int(hours)} hours")
         where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
 

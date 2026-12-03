@@ -331,14 +331,14 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
                 "UPDATE graph_enrichment_jobs SET state = 'failed', claimant_id = NULL, "
                 "lease_expires_at = NULL, error_code = ?, updated_at = datetime('now') "
                 "WHERE tenant_id = ? AND state IN ('claimed', 'publishing') "
-                "AND julianday(lease_expires_at) <= julianday(?) AND attempt >= retry_limit",
+                "AND cu_utc(lease_expires_at) <= cu_utc(?) AND attempt >= retry_limit",
                 (retry_exhausted_code, tenant_id, now_value),
             )
             conn.execute(
                 "UPDATE graph_enrichment_jobs SET state = 'queued', attempt = attempt + 1, claimant_id = NULL, "
                 "lease_expires_at = NULL, error_code = ?, updated_at = datetime('now') "
                 "WHERE tenant_id = ? AND state IN ('claimed', 'publishing') "
-                "AND julianday(lease_expires_at) <= julianday(?) AND attempt < retry_limit",
+                "AND cu_utc(lease_expires_at) <= cu_utc(?) AND attempt < retry_limit",
                 (lease_lost_code, tenant_id, now_value),
             )
             rows = conn.execute(
@@ -394,7 +394,7 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
                 "UPDATE graph_enrichment_jobs SET state = ?, attempt = attempt + CASE WHEN ? = 'queued' THEN 1 ELSE 0 END, claimant_id = ?, lease_expires_at = ?, "
                 "error_code = ?, updated_at = datetime('now') "
                 "WHERE tenant_id = ? AND job_id = ? AND state = ? AND claimant_id = ? "
-                "AND lease_epoch = ? AND julianday(lease_expires_at) > julianday(?) RETURNING *",
+                "AND lease_epoch = ? AND cu_utc(lease_expires_at) > cu_utc(?) RETURNING *",
                 (
                     transition.state,
                     transition.state,
@@ -435,7 +435,7 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
             row = conn.execute(
                 "UPDATE graph_enrichment_jobs SET lease_expires_at = ?, updated_at = datetime('now') "
                 "WHERE tenant_id = ? AND job_id = ? AND state = ? AND claimant_id = ? "
-                "AND lease_epoch = ? AND julianday(lease_expires_at) > julianday(?) RETURNING *",
+                "AND lease_epoch = ? AND cu_utc(lease_expires_at) > cu_utc(?) RETURNING *",
                 (
                     expires_at.isoformat(),
                     lease.tenant_id,
@@ -484,7 +484,7 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
             job = conn.execute(
                 "SELECT 1 FROM graph_enrichment_jobs WHERE tenant_id = ? AND job_id = ? "
                 "AND source_id = ? AND source_revision_id = ? AND state = 'publishing' "
-                "AND claimant_id = ? AND lease_epoch = ? AND julianday(lease_expires_at) > julianday(?)",
+                "AND claimant_id = ? AND lease_epoch = ? AND cu_utc(lease_expires_at) > cu_utc(?)",
                 (
                     snapshot.tenant_id,
                     str(lease.job_id),
@@ -644,7 +644,7 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
                 "UPDATE graph_enrichment_jobs SET state = 'published', claimant_id = NULL, "
                 "lease_expires_at = NULL, error_code = NULL, updated_at = datetime('now') "
                 "WHERE tenant_id = ? AND job_id = ? AND state = 'publishing' AND claimant_id = ? "
-                "AND lease_epoch = ? AND julianday(lease_expires_at) > julianday(?)",
+                "AND lease_epoch = ? AND cu_utc(lease_expires_at) > cu_utc(?)",
                 (
                     lease.tenant_id,
                     str(lease.job_id),

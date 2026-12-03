@@ -144,7 +144,7 @@ class ConversationHistoryMixin(SqliteConnectionMixin):
                 str(graph_run_id) if graph_run_id is not None else None,
             ),
             "older_than": (
-                "created_at < datetime('now', ? || ' days')",
+                "cu_utc(created_at) < cu_utc(datetime('now', ? || ' days'))",
                 f"-{older_than_days}" if older_than_days is not None else None,
             ),
         }
@@ -163,7 +163,7 @@ class ConversationHistoryMixin(SqliteConnectionMixin):
                            metadata_version, idempotency_key, metadata, created_at
                     FROM conversation_records
                     WHERE tenant_id = ? AND {clause}{user_clause}
-                    ORDER BY created_at {order}, record_id {order}
+                    ORDER BY cu_utc(created_at) {order}, record_id {order}
                     LIMIT ? OFFSET ?
                     """,
                     (tenant_id, selector, *user_params, limit, offset),
@@ -177,11 +177,17 @@ class ConversationHistoryMixin(SqliteConnectionMixin):
             row = fetchone_row(
                 db.execute(
                     """
-                    SELECT count(*) AS total, min(created_at) AS oldest,
-                           max(created_at) AS newest
-                    FROM conversation_records WHERE tenant_id = ?
+                    SELECT count(*) AS total,
+                           (SELECT created_at FROM conversation_records
+                            WHERE tenant_id = :tenant_id
+                            ORDER BY cu_utc(created_at), record_id LIMIT 1) AS oldest,
+                           (SELECT created_at FROM conversation_records
+                            WHERE tenant_id = :tenant_id
+                            ORDER BY cu_utc(created_at) DESC, record_id DESC
+                            LIMIT 1) AS newest
+                    FROM conversation_records WHERE tenant_id = :tenant_id
                     """,
-                    (tenant_id,),
+                    {"tenant_id": tenant_id},
                 )
             )
         if row is None:
@@ -211,7 +217,7 @@ class ConversationHistoryMixin(SqliteConnectionMixin):
                 f"""
                 DELETE FROM conversation_records
                 WHERE tenant_id = ? AND record_id IN ({placeholders})
-                  AND created_at < ?
+                  AND cu_utc(created_at) < cu_utc(?)
                 """,
                 [tenant_id, *(str(record_id) for record_id in record_ids), cutoff.isoformat()],
             )

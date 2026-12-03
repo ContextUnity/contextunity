@@ -94,8 +94,8 @@ class SqliteEngramOperationReceiptsMixin:
                     AND source.state='active' AND source.visibility='tenant' AND source.user_id IS NULL
                     AND cell.visibility='tenant' AND cell.user_id IS NULL
                     AND source.current_revision_id=grant.source_revision_id
-                    AND revision.result_state='active' AND julianday(revision.accepted_at)>=julianday(?)
-                    AND julianday(revision.accepted_at)<julianday(?)
+                    AND revision.result_state='active' AND cu_utc(revision.accepted_at)>=cu_utc(?)
+                    AND cu_utc(revision.accepted_at)<cu_utc(?)
                     AND {CELL_CURRENTNESS_SQL.replace("cells.", "cell.")}
                 ORDER BY revision.accepted_at, source.source_id, manifest.record_key, cell.id
                 LIMIT ?""",
@@ -158,7 +158,7 @@ class SqliteEngramOperationReceiptsMixin:
                     AND target_cell.visibility='tenant' AND target_cell.user_id IS NULL
                     AND source_cell_source.visibility='tenant' AND source_cell_source.user_id IS NULL
                     AND target_cell_source.visibility='tenant' AND target_cell_source.user_id IS NULL
-                    AND julianday(revision.created_at)>=julianday(?) AND julianday(revision.created_at)<julianday(?)
+                    AND cu_utc(revision.created_at)>=cu_utc(?) AND cu_utc(revision.created_at)<cu_utc(?)
                     AND ("""
                     + CELL_CURRENTNESS_SQL.replace("cells.", "source_cell.")
                     + ")"
