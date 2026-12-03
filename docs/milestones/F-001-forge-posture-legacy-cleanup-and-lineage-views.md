@@ -30,7 +30,7 @@ Clean out Forge's remaining legacy scaffolding and ship the first wave of bounde
 2. Decompose oversized `dashboard/pages/specs.py` (753 LOC) and add bounded **Graph Journey + UDB** and **Context Lineage** (`BrainCell → BrainSynapse → BrainEngram`) evidence views.
 
 Forge serving posture (TLS, host binding, CSRF, redirects) is hardened first by
-[F-002](F-002-forge-web-surface-hardening.md) in `0.6`. Forge keeps no durable
+[F-002](archive/F-002-forge-web-surface-hardening.md) in `0.6`. Forge keeps no durable
 state of its own: review decisions, registry entries, and sync requests that
 later Forge milestones introduce are stored by their owner services (Brain and
 Worker), as named in [F-201](F-201-forge-worker-testman-views-and-review-queues.md),
