@@ -124,7 +124,7 @@ acceptance_criteria:
 
 ### task: sqlite-runtime-and-search-parity
 
-> Note: the SQLite side of B4, B10, and B11 was addressed by hotfix run `brain-sqlite-local-repair` (delivery commit `ae7fa6b6`); re-verify the remaining scope (PostgreSQL parity and B9) before building this task.
+> Note: the SQLite side of B4, B10, and B11 was addressed by hotfix run `brain-sqlite-local-repair` (delivery commit `508caca4`); re-verify the remaining scope (PostgreSQL parity and B9) before building this task.
 
 ```yaml
 task_ref: sqlite-runtime-and-search-parity
