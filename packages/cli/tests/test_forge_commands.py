@@ -68,7 +68,7 @@ def forge_brain(monkeypatch: pytest.MonkeyPatch) -> _ForgeBrain:
 def _invoke(arguments: list[str]):
     from contextunity.cli.main import app
 
-    return CliRunner().invoke(app, arguments)
+    return CliRunner().invoke(app, arguments, input="token")
 
 
 def test_forge_status_json_shapes_tenant_hours_request(forge_brain: _ForgeBrain) -> None:
@@ -82,8 +82,8 @@ def test_forge_status_json_shapes_tenant_hours_request(forge_brain: _ForgeBrain)
             "12",
             "--url",
             "brain.test:50151",
-            "--token",
-            "token",
+            "--token-file",
+            "-",
             "--json",
         ]
     )
@@ -99,10 +99,10 @@ def test_forge_status_json_shapes_tenant_hours_request(forge_brain: _ForgeBrain)
 
 def test_forge_traces_json_shapes_search_and_session_requests(forge_brain: _ForgeBrain) -> None:
     searched = _invoke(
-        ["forge", "traces", "--tenant", "tenant-a", "--hours", "6", "--limit", "7", "--token", "token", "--json"]
+        ["forge", "traces", "--tenant", "tenant-a", "--hours", "6", "--limit", "7", "--token-file", "-", "--json"]
     )
     session = _invoke(
-        ["forge", "traces", "--tenant", "tenant-a", "--session", "session-a", "--token", "token", "--json"]
+        ["forge", "traces", "--tenant", "tenant-a", "--session", "session-a", "--token-file", "-", "--json"]
     )
 
     assert searched.exit_code == 0, searched.output
@@ -118,7 +118,7 @@ def test_forge_traces_json_shapes_search_and_session_requests(forge_brain: _Forg
 
 
 def test_forge_memory_json_shapes_tenant_request(forge_brain: _ForgeBrain) -> None:
-    result = _invoke(["forge", "memory", "--tenant", "tenant-a", "--token", "token", "--json"])
+    result = _invoke(["forge", "memory", "--tenant", "tenant-a", "--token-file", "-", "--json"])
 
     assert result.exit_code == 0, result.output
     assert json.loads(result.output) == {"layer_stats": {"short_term": 2}}
@@ -136,8 +136,8 @@ def test_forge_conversations_json_shapes_tenant_user_limit_request(forge_brain: 
             "user-a",
             "--limit",
             "8",
-            "--token",
-            "token",
+            "--token-file",
+            "-",
             "--json",
         ]
     )
@@ -155,7 +155,7 @@ def test_forge_conversations_json_shapes_tenant_user_limit_request(forge_brain: 
 
 
 def test_forge_status_terminal_projects_remote_result(forge_brain: _ForgeBrain) -> None:
-    result = _invoke(["forge", "status", "--url", "brain.test:50151", "--token", "token"])
+    result = _invoke(["forge", "status", "--url", "brain.test:50151", "--token-file", "-"])
 
     assert result.exit_code == 0, result.output
     assert "Forge Status" in result.output
@@ -167,7 +167,7 @@ def test_forge_status_terminal_projects_remote_result(forge_brain: _ForgeBrain) 
 def test_forge_status_propagates_remote_error_without_terminal_output(forge_brain: _ForgeBrain) -> None:
     forge_brain.fail_status = True
 
-    result = _invoke(["forge", "status", "--token", "token"])
+    result = _invoke(["forge", "status", "--token-file", "-"])
 
     assert result.exit_code != 0
     assert result.exception is not None

@@ -9,6 +9,7 @@ from typing import Annotated
 
 import typer
 import yaml
+from contextunity.core.atomic_io import write_atomic_text
 from rich.console import Console
 from rich.panel import Panel
 
@@ -68,23 +69,17 @@ def _merge_local_env(path: Path, *, config_dir: Path, shield_enabled: bool) -> N
         for key in missing:
             lines.append(f"{key}={managed[key]}")
 
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    os.chmod(path, 0o600)
+    write_atomic_text(path, "\n".join(lines) + "\n")
     for key, value in managed.items():
         if not os.environ.get(key):
             os.environ[key] = value
 
 
 def _mask_secret_value(value: str) -> str:
-    """Mask secret value while preserving minimal prefix/suffix context."""
+    """Mask secret value completely without revealing prefix, suffix, or length."""
     if not value:
         return "(empty)"
-    text = str(value)
-    n = len(text)
-    if n <= 4:
-        return "*" * n
-    suffix_len = 6 if n > 10 else 2
-    return f"{text[:2]}***{text[-suffix_len:]}"
+    return "********"
 
 
 def _display_value(field_name: str, value: str, *, show_secrets: bool) -> str:
@@ -169,19 +164,21 @@ def config_init(
     if config_existed and not write_config:
         console.print(f"[yellow]Skipped existing config: {config_file}[/yellow]")
     else:
-        with open(config_file, "w", encoding="utf-8") as f:
-            _ = f.write("# ContextUnity Platform Configuration\n")
-            _ = f.write("# Each section maps to a service. Per-service files (brain.yml, etc.) override these.\n\n")
-            _ = f.write("# Optional wiring (shield, redis) — kept at the bottom of this file.\n")
-            _ = f.write("# Strict rule: integrations are OFF unless enabled: true.\n")
-            _ = f.write("# If enabled: true for shield, url must be non-empty (host:port).\n")
-            _ = f.write("# A url alone never enables wiring; omit extra keys — unknown keys are rejected.\n\n")
-            yaml_text = yaml.dump(unified_config, default_flow_style=False, sort_keys=False)
-            yaml_text = yaml_text.replace(
-                "redis:\n  enabled: false\n",
-                "redis:\n  enabled: false\n  # url: redis://localhost:6379/0  # use rediss:// for TLS\n",
-            )
-            _ = f.write(yaml_text)
+        yaml_text = yaml.dump(unified_config, default_flow_style=False, sort_keys=False)
+        yaml_text = yaml_text.replace(
+            "redis:\n  enabled: false\n",
+            "redis:\n  enabled: false\n  # url: redis://localhost:6379/0  # use rediss:// for TLS\n",
+        )
+        config_text = (
+            "# ContextUnity Platform Configuration\n"
+            "# Each section maps to a service. Per-service files (brain.yml, etc.) override these.\n\n"
+            "# Optional wiring (shield, redis) — kept at the bottom of this file.\n"
+            "# Strict rule: integrations are OFF unless enabled: true.\n"
+            "# If enabled: true for shield, url must be non-empty (host:port).\n"
+            "# A url alone never enables wiring; omit extra keys — unknown keys are rejected.\n\n"
+            + yaml_text
+        )
+        write_atomic_text(config_file, config_text)
         if config_existed:
             console.print(f"[green]Overwritten {config_file}[/green]")
         else:

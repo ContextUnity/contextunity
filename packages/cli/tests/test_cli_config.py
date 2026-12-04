@@ -87,7 +87,7 @@ def test_shield_rejects_unknown_nested_keys() -> None:
         ({}, [], "reached local"),
         ({"CU_OPERATOR_PROFILE": "remote"}, [], "reached remote"),
         ({"CU_OPERATOR_PROFILE": "remote"}, ["--profile", "local"], "reached local"),
-        ({}, ["--profile", "ghost", "--token", "bearer"], _UNKNOWN.format("ghost", "local, remote")),
+        ({}, ["--profile", "ghost", "--token-file", "-"], _UNKNOWN.format("ghost", "local, remote")),
         ({"CU_OPERATOR_PROFILE": "ghost", "CU_TOKEN": "bearer"}, [], _UNKNOWN.format("ghost", "local, remote")),
         ({}, ["--profile", ""], _UNKNOWN.format("", "local, remote")),
         ({"CU_OPERATOR_CREDENTIALS": "/nonexistent/c.json"}, [], _UNKNOWN.format("local", "none")),
@@ -107,7 +107,7 @@ def test_service_commands_resolve_the_stored_login_profile_or_fail_closed(
     monkeypatch.setattr(CLIClient, "brain", reach_service)
     monkeypatch.setattr(CLIClient, "router", reach_service)
 
-    result = CliRunner().invoke(app, [*command, *args])
+    result = CliRunner().invoke(app, [*command, *args], input="bearer")
 
     assert isinstance(result.exception, LookupError if outcome.startswith("reached") else ConfigurationError)
     assert result.exit_code != 0 and outcome in str(result.exception)

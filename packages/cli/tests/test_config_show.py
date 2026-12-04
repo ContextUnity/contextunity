@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -228,3 +229,101 @@ def test_config_show_secrets_opt_in_reveals_configured_values() -> None:
     assert _PLATFORM_SECRET in result.output
     assert _PROJECT_SECRET in result.output
     assert _SENSITIVE_URL in result.output
+
+
+@pytest.mark.parametrize(
+    ("env_var", "field_label", "secret_value"),
+    [
+        ("CU_PLATFORM_SECRET", "platform_secret", "Q7Z9W2X4M8K3P6"),
+        ("CU_PROJECT_SECRET", "project_secret", "R5T8Y1U4I7O2A9"),
+    ],
+)
+def test_config_show_masks_every_secret_pattern_without_original_characters(
+    monkeypatch: pytest.MonkeyPatch,
+    env_var: str,
+    field_label: str,
+    secret_value: str,
+) -> None:
+    from contextunity.cli.main import app
+
+    monkeypatch.setenv(env_var, secret_value)
+    reset_core_config()
+    reset_cli_config()
+
+    masked_result = CliRunner().invoke(app, ["config", "show"])
+    assert masked_result.exit_code == 0, masked_result.output
+    line = next(ln for ln in masked_result.output.splitlines() if field_label in ln)
+    rendered_value = line.split("=", 1)[1].strip()
+    assert rendered_value == "********"
+    assert not any(ch in rendered_value for ch in secret_value)
+
+    revealed_result = CliRunner().invoke(app, ["config", "show", "--show-secrets"])
+    assert revealed_result.exit_code == 0, revealed_result.output
+    assert secret_value in revealed_result.output
+
+
+def test_config_init_writes_env_and_config_atomically_with_mode_0600(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from contextunity.cli.main import app
+
+    config_dir = tmp_path / "init-config"
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    monkeypatch.setenv("CU_CONFIG_DIR", str(config_dir))
+    monkeypatch.chdir(work_dir)
+
+    result = CliRunner().invoke(app, ["config", "init", "--yes"])
+
+    assert result.exit_code == 0, result.output
+    env_file = work_dir / ".env"
+    cfg_file = config_dir / "contextunity.yml"
+    assert stat.S_IMODE(env_file.stat().st_mode) == 0o600
+    assert stat.S_IMODE(cfg_file.stat().st_mode) == 0o600
+    assert [p.name for p in work_dir.iterdir()] == [".env"]
+    assert [p.name for p in config_dir.iterdir()] == ["contextunity.yml"]
+
+
+def test_commands_accept_token_file_and_stdin_and_reject_argv_token(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from contextunity.cli.main import app
+    from contextunity.core.operator_credentials import KIND_LOCAL_PLATFORM_ADMIN, CredentialProfile, save_profile
+
+    creds_path = tmp_path / "credentials.json"
+    monkeypatch.setenv("CU_OPERATOR_CREDENTIALS", str(creds_path))
+    save_profile(
+        "local",
+        CredentialProfile(
+            token="stored-token",
+            kind=KIND_LOCAL_PLATFORM_ADMIN,
+            brain_url="http://127.0.0.1:50051",
+            minted_at="2026-01-01T00:00:00Z",
+            exp_unix=1800000000.0,
+        ),
+    )
+
+    seen_tokens: list[str | None] = []
+
+    class _FakeCLIClient:
+        def __init__(self, *, token: str | None = None, **_kwargs: object) -> None:
+            seen_tokens.append(token)
+            raise LookupError("stopped-after-token-capture")
+
+    monkeypatch.setattr("contextunity.cli.commands.tenant.CLIClient", _FakeCLIClient)
+    runner = CliRunner()
+
+    argv_rejected = runner.invoke(app, ["tenant", "list", "--token", "leaked-on-argv"])
+    assert argv_rejected.exit_code == 2
+
+    token_file = tmp_path / "admin.token"
+    token_file.write_text("file-admin-token\n", encoding="utf-8")
+    from_file = runner.invoke(app, ["tenant", "list", "--token-file", str(token_file)])
+    assert isinstance(from_file.exception, LookupError)
+
+    from_stdin = runner.invoke(app, ["tenant", "list", "--token-file", "-"], input="stdin-admin-token\n")
+    assert isinstance(from_stdin.exception, LookupError)
+
+    assert seen_tokens == ["file-admin-token", "stdin-admin-token"]

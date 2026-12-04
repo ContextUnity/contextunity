@@ -9,7 +9,7 @@ from uuid import UUID
 
 import typer
 from contextunity.cli.client import CLIClient
-from contextunity.cli.commands._options import ProfileOption
+from contextunity.cli.commands._options import ProfileOption, TokenOption
 from contextunity.core.udb import DebugCase, DebugCaseQuery, DebugCaseState
 from rich.console import Console
 from rich.table import Table
@@ -37,7 +37,7 @@ def debug_cases(
     tenant: Annotated[str, typer.Option("--tenant", "-t")],
     profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     state: Annotated[DebugCaseState | None, typer.Option("--state")] = None,
     minimum_fault_count: Annotated[int, typer.Option("--minimum-fault-count", min=1)] = 1,
     trace_id: Annotated[UUID | None, typer.Option("--trace-id")] = None,
@@ -103,7 +103,7 @@ def debug_case(
     tenant: Annotated[str, typer.Option("--tenant", "-t")],
     profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     history_limit: Annotated[int, typer.Option("--history-limit", min=1, max=100)] = 20,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:

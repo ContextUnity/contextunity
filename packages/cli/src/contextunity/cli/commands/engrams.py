@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Annotated
 
 import typer
 from contextunity.cli import client as cli_client
-from contextunity.cli.commands._options import ProfileOption
+from contextunity.cli.commands._options import ProfileOption, TokenOption
 from contextunity.core.search_cells import SearchScope
 from rich.console import Console
 
@@ -175,7 +175,7 @@ def engrams_propose(
     input_path: Annotated[Path, typer.Option("--input", help="Validated Engram proposal JSON file.")],
     profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Propose one authenticated review-required Engram draft."""
@@ -203,7 +203,7 @@ def engrams_curate(
     input_path: Annotated[Path, typer.Option("--input", help="Validated Engram command JSON file.")],
     profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Curate one authenticated Engram from a local command envelope."""
@@ -231,7 +231,7 @@ def engrams_list(
     profile: ProfileOption = None,
     limit: Annotated[int, typer.Option("--limit", min=1, max=100)] = 100,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """List one bounded page of authorized Engrams."""
@@ -267,7 +267,7 @@ def engrams_show(
     scope_path: Annotated[str | None, typer.Option("--scope-path")] = None,
     profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Show one authorized Engram by identity."""
@@ -301,7 +301,7 @@ def engrams_view(
     scope_path: Annotated[str | None, typer.Option("--scope-path")] = None,
     profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Read a pinned Engram View or Brain's freshly authorized Markdown fallback."""
@@ -335,7 +335,7 @@ def engrams_focus(
     scope_path: Annotated[str | None, typer.Option("--scope-path")] = None,
     profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Focus one pinned View line or return Brain's authorized Markdown fallback."""

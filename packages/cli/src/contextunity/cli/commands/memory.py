@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 
 import typer
 from contextunity.cli.client import CLIClient
-from contextunity.cli.commands._options import ProfileOption
+from contextunity.cli.commands._options import ProfileOption, TokenOption
 from contextunity.cli.commands.cell_edges import cell_edges_app
 from contextunity.cli.commands.cells import cells_app
 from contextunity.cli.commands.engrams import engrams_app
@@ -59,7 +59,7 @@ def synapses_query(
     min_q: Annotated[float, typer.Option("--min-q")] = 0.6,
     limit: Annotated[int, typer.Option("--limit")] = 5,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Query BrainSynapses ranked by q_composite."""
@@ -133,7 +133,7 @@ def synapses_record(
     node_role: Annotated[str, typer.Option("--node-role")] = "worker",
     status: Annotated[str, typer.Option("--status")] = "active",
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Record one BrainSynapse learning trace."""
@@ -189,7 +189,7 @@ def synapses_update_q(
     review_id: Annotated[str | None, typer.Option("--review-id")] = None,
     event_id: Annotated[str | None, typer.Option("--event-id")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Update Q-values/fault/status on one tenant-owned BrainSynapse.
@@ -260,7 +260,7 @@ def outcomes_report(
     profile: ProfileOption = None,
     occurred_at: Annotated[str | None, typer.Option("--occurred-at")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Report one admin-authorized fact; Brain alone chooses learning updates."""

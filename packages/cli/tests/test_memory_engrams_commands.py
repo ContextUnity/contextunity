@@ -226,7 +226,7 @@ class FakeCLIClient:
 def _invoke(arguments: list[str]):
     from contextunity.cli.main import app
 
-    return CliRunner().invoke(app, arguments, terminal_width=1000)
+    return CliRunner().invoke(app, arguments, input="operator-bearer", terminal_width=1000)
 
 
 def _install_client(
@@ -261,8 +261,8 @@ def test_curate_validates_local_file_then_forwards_operator_token(
             "curate",
             "--input",
             str(input_path),
-            "--token",
-            "operator-bearer",
+            "--token-file",
+            "-",
             "--json",
         ]
     )
@@ -293,8 +293,8 @@ def test_propose_forwards_authenticated_input_without_curating_or_rendering_mark
             "remote",
             "--url",
             "brain.example:50051",
-            "--token",
-            "operator-bearer",
+            "--token-file",
+            "-",
             "--json",
         ]
     )
@@ -422,7 +422,7 @@ def test_list_uses_bounded_query_and_closes_client(monkeypatch: pytest.MonkeyPat
     brain = FakeBrain(_record())
     client_calls = _install_client(monkeypatch, brain)
 
-    result = _invoke(["memory", "engrams", "list", "--limit", "1", "--token", "operator-bearer", "--json"])
+    result = _invoke(["memory", "engrams", "list", "--limit", "1", "--token-file", "-", "--json"])
 
     assert result.exit_code == 0, result.output
     assert brain.queries == [EngramQuery(limit=1)]
@@ -444,8 +444,8 @@ def test_show_missing_engram_is_nonzero_and_closes_client(monkeypatch: pytest.Mo
             str(uuid4()),
             "--scope-mode",
             "tenant",
-            "--token",
-            "operator-bearer",
+            "--token-file",
+            "-",
         ]
     )
 
@@ -497,8 +497,8 @@ def test_view_renders_the_authorized_typed_projection(monkeypatch: pytest.Monkey
             "exact",
             "--scope-path",
             "system",
-            "--token",
-            "operator-bearer",
+            "--token-file",
+            "-",
             "--json",
         ]
     )
@@ -718,15 +718,15 @@ def test_engram_rpc_failures_close_client(monkeypatch: pytest.MonkeyPatch, tmp_p
         input_path = tmp_path / "engram.json"
         input_path.write_text(_command().model_dump_json(), encoding="utf-8")
         brain.curate_error = failure
-        arguments = ["memory", "engrams", "curate", "--input", str(input_path), "--token", "operator-bearer"]
+        arguments = ["memory", "engrams", "curate", "--input", str(input_path), "--token-file", "-"]
     elif operation == "propose":
         input_path = tmp_path / "proposal.json"
         input_path.write_text(_proposal().model_dump_json(), encoding="utf-8")
         brain.propose_error = failure
-        arguments = ["memory", "engrams", "propose", "--input", str(input_path), "--token", "operator-bearer"]
+        arguments = ["memory", "engrams", "propose", "--input", str(input_path), "--token-file", "-"]
     elif operation == "list":
         brain.query_error = failure
-        arguments = ["memory", "engrams", "list", "--token", "operator-bearer"]
+        arguments = ["memory", "engrams", "list", "--token-file", "-"]
     else:
         brain.get_error = failure
         arguments = [
@@ -737,8 +737,8 @@ def test_engram_rpc_failures_close_client(monkeypatch: pytest.MonkeyPatch, tmp_p
             str(uuid4()),
             "--scope-mode",
             "tenant",
-            "--token",
-            "operator-bearer",
+            "--token-file",
+            "-",
         ]
 
     result = _invoke(arguments)

@@ -65,10 +65,11 @@ def test_list_command_constructs_client_and_traverses_topology_scope(
             "remote",
             "--url",
             "remote:brain.example:50051",
-            "--token",
-            "operator-token",
+            "--token-file",
+            "-",
             "--json",
         ],
+        input="operator-token",
     )
 
     assert result.exit_code == 0, result.output

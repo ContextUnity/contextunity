@@ -8,7 +8,7 @@ from typing import Annotated
 
 import typer
 from contextunity.cli.client import CLIClient
-from contextunity.cli.commands._options import ProfileOption
+from contextunity.cli.commands._options import ProfileOption, TokenOption
 from contextunity.core.cell_edges import TraverseCellGraphInput
 from contextunity.core.types import JsonDict
 from pydantic import BaseModel
@@ -57,7 +57,7 @@ def list_cell_edges_command(
     limit: Annotated[int, typer.Option("--limit")] = 100,
     profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Traverse authorized topology only; Cell content is never projected."""

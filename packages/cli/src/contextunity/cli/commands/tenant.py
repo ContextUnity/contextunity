@@ -8,7 +8,7 @@ from typing import Annotated
 
 import typer
 from contextunity.cli.client import CLIClient
-from contextunity.cli.commands._options import ProfileOption
+from contextunity.cli.commands._options import ProfileOption, TokenOption
 from rich.console import Console
 from rich.table import Table
 
@@ -28,7 +28,7 @@ def _client(profile: str | None, tenant: str | None, url: str | None, token: str
 def tenant_list(
     profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """List tenants the caller may administer."""
@@ -59,7 +59,7 @@ def tenant_stats(
     tenant: Annotated[str, typer.Option(..., "--tenant", "-t", help="Tenant to report stats for.")],
     profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     hours: Annotated[int, typer.Option("--hours")] = 24,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:

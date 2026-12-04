@@ -13,7 +13,7 @@ from uuid import UUID
 
 import typer
 from contextunity.cli.client import CLIClient
-from contextunity.cli.commands._options import ProfileOption
+from contextunity.cli.commands._options import ProfileOption, TokenOption
 from contextunity.core.types import ContextUnitPayload
 from rich.console import Console
 from rich.table import Table
@@ -37,7 +37,7 @@ def agent_run(
     input_text: Annotated[str | None, typer.Option("--input")] = None,
     profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Execute a registered agent graph through ContextRouter."""
@@ -76,7 +76,7 @@ def agent_traces(
     tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     agent_id: Annotated[str | None, typer.Option("--agent-id")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     hours: Annotated[int, typer.Option("--hours")] = 24,
     limit: Annotated[int, typer.Option("--limit")] = 50,
     as_json: Annotated[bool, typer.Option("--json")] = False,
@@ -131,7 +131,7 @@ def agent_trace(
     profile: ProfileOption = None,
     tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Read one terminal Execution Trace through Brain admin authority."""

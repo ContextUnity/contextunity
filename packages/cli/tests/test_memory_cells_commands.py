@@ -123,10 +123,11 @@ def test_search_forwards_canonical_parameters_renders_ordered_json_and_closes(
             "remote",
             "--url",
             "remote:brain.example:50051",
-            "--token",
-            "operator-token",
+            "--token-file",
+            "-",
             "--json",
         ],
+        input="operator-token",
     )
 
     assert result.exit_code == 0, result.output
