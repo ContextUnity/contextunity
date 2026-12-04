@@ -7,6 +7,7 @@ reads execution history back through ContextBrain's admin observability RPCs.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from typing import Annotated
 from uuid import UUID
@@ -31,7 +32,7 @@ def _client(profile: str | None, tenant: str | None, url: str | None, token: str
 
 @agent_app.command("run")
 def agent_run(
-    graph: Annotated[str, typer.Argument(help="Registered graph/agent name, e.g. 'coder'.")],
+    graph: Annotated[str, typer.Argument(help="Registered graph id, e.g. 'my_project:coder'.")],
     tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     input_text: Annotated[str | None, typer.Option("--input")] = None,
     profile: Annotated[str | None, typer.Option("--profile")] = None,
@@ -63,16 +64,7 @@ async def _agent_run_impl(
         console.print(f"  {exc}", markup=False, soft_wrap=True)
         raise typer.Exit(1) from exc
     if isinstance(operator_token.project_binding, PlatformBound):
-        console.print(
-            "[red]✗ The active operator credential is platform-bound and cannot execute a graph.[/red]",
-            soft_wrap=True,
-        )
-        console.print(
-            "  Router graph execution requires a token bound to the graph's project and scoped to one tenant "
-            + "with router:execute (ADR-0017); supply it through --token or CU_TOKEN.",
-            soft_wrap=True,
-        )
-        raise typer.Exit(1)
+        client = _local_execution_client(client, graph, raw_router_url=url, token_override=token)
     router = client.router()
     try:
         payload: ContextUnitPayload | None = {"input": input_text} if input_text is not None else None
@@ -87,6 +79,66 @@ async def _agent_run_impl(
     console.print(f"Graph: {graph}")
     output = result.get("final_output") or result.get("response") or result
     console.print(json.dumps(output, indent=2, default=str), soft_wrap=True)
+
+
+def _local_execution_client(
+    client: CLIClient, graph: str, *, raw_router_url: str | None, token_override: str | None
+) -> CLIClient:
+    """Return a client that forwards a freshly minted local execution bearer for ``graph``.
+
+    The platform-bound operator credential is exchanged only when no ``--token``
+    override is given and ``local_execution_signer`` admits the stored profile for
+    its Brain target and the loopback Router target. The graph id is
+    ``<project>:<graph>`` or ``project:<project>:<graph>`` with every segment
+    non-empty, and Router's own ``project_id_from_agent_id`` derives the project
+    from it; the tenant is the single ``--tenant`` value. The bearer lives only
+    in the returned client.
+
+    Raises:
+        typer.Exit: With code 1 when local signing is not admitted, when
+            ``--tenant`` is missing, or when the graph id is not project-qualified.
+    """
+    from contextunity.cli.auth import local_execution_signer, mint_local_execution_bearer
+    from contextunity.core.exceptions import ConfigurationError, SecurityError
+
+    signer = None
+    if not token_override:
+        with contextlib.suppress(ConfigurationError, SecurityError, ValueError):
+            # The raw --url reaches the admission check so a `remote:` prefix is seen before normalization.
+            signer = local_execution_signer(
+                client.profile,
+                brain_url=client.resolve_brain_url(),
+                router_url=raw_router_url or client.resolve_router_url(),
+            )
+    if signer is None:
+        console.print(
+            "[red]✗ The active operator credential is platform-bound and cannot execute a graph.[/red]",
+            soft_wrap=True,
+        )
+        console.print(
+            "  Router graph execution requires a token bound to the graph's project and scoped to one tenant "
+            + "with router:execute (ADR-0017); supply it through --token or CU_TOKEN.",
+            soft_wrap=True,
+        )
+        raise typer.Exit(1)
+
+    from contextunity.router.service.mixins.execution.identity import project_id_from_agent_id
+
+    segments = graph.split(":")
+    project_id = project_id_from_agent_id(graph) if len(segments) >= 2 and all(segments) else None
+    tenant_id = (client.tenant or "").strip()
+    if not project_id or not tenant_id:
+        console.print(
+            "[red]✗ Local graph execution needs a project-qualified graph id and exactly one tenant.[/red]",
+            soft_wrap=True,
+        )
+        console.print(
+            "  Pass the graph as <project>:<graph> and the tenant through --tenant.", markup=False, soft_wrap=True
+        )
+        raise typer.Exit(1)
+    operator_token, platform_backend = signer
+    bearer = mint_local_execution_bearer(operator_token, platform_backend, project_id=project_id, tenant_id=tenant_id)
+    return CLIClient(profile=client.profile, tenant=tenant_id, router_url=raw_router_url, token=bearer)
 
 
 @agent_app.command("traces")

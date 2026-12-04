@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -241,6 +241,77 @@ def signed_local_token(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     reset_core_config()
 
 
+@pytest.fixture
+def stored_local_profile(signed_local_token: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A `local` platform-admin profile from the production login seam; yields the isolated CU_CONFIG_DIR."""
+    from contextunity.cli.commands.local_auth import run_local_auth_login
+    from contextunity.cli.config import reset_cli_config
+
+    _ = signed_local_token
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    monkeypatch.setenv("CU_CONFIG_DIR", str(config_dir))
+    monkeypatch.setenv("CU_OPERATOR_CREDENTIALS", str(tmp_path / "credentials.json"))
+    monkeypatch.delenv("CU_TOKEN", raising=False)
+    monkeypatch.delenv("CU_OPERATOR_PROFILE", raising=False)
+    monkeypatch.delenv("CU_PROFILE", raising=False)
+    reset_cli_config()
+    _ = run_local_auth_login(profile="local")
+    yield config_dir
+    reset_cli_config()
+
+
+_GRAPH = "cli-test-project:coder"
+_LOOPBACK = "127.0.0.1:1"
+_PLATFORM_BOUND = "platform-bound and cannot execute a graph"
+_LOCAL_INPUT_REQUIRED = "needs a project-qualified graph id and exactly one tenant"
+
+
+def _unchanged(_monkeypatch: pytest.MonkeyPatch, _config_dir: Path) -> list[str]:
+    return []
+
+
+def _platform_bearer() -> str:
+    from contextunity.core.operator_auth import mint_local_operator_token
+
+    return mint_local_operator_token(platform_secret="cli-platform-secret")[0]
+
+
+def _platform_bearer_in_cu_token(monkeypatch: pytest.MonkeyPatch, _config_dir: Path) -> list[str]:
+    monkeypatch.setenv("CU_TOKEN", _platform_bearer())
+    return []
+
+
+def _platform_bearer_as_token_option(_monkeypatch: pytest.MonkeyPatch, _config_dir: Path) -> list[str]:
+    return ["--token", _platform_bearer()]
+
+
+def _legacy_project_secret_alias_only(monkeypatch: pytest.MonkeyPatch, _config_dir: Path) -> list[str]:
+    from contextunity.cli.config import reset_cli_config
+    from contextunity.core.config import reset_core_config
+
+    monkeypatch.setenv("CU_PLATFORM_SECRET", "")
+    monkeypatch.setenv("CU_PROJECT_SECRET", "cli-platform-secret")
+    reset_cli_config()
+    reset_core_config()
+    return []
+
+
+def _tenant_scoped_profile(_monkeypatch: pytest.MonkeyPatch, _config_dir: Path) -> list[str]:
+    from contextunity.cli.commands.local_auth import run_local_auth_login
+
+    _ = run_local_auth_login(tenants=("cli-platform",), profile="local")
+    return []
+
+
+def _cli_config(text: str) -> Callable[[pytest.MonkeyPatch, Path], list[str]]:
+    def write(_monkeypatch: pytest.MonkeyPatch, config_dir: Path) -> list[str]:
+        _ = (config_dir / "contextunity.yml").write_text(text, encoding="utf-8")
+        return []
+
+    return write
+
+
 def _scoped_bearer(
     *,
     permissions: tuple[str, ...],
@@ -402,6 +473,156 @@ class TestAgentCommands:
         assert "--token or CU_TOKEN" in result.output
         assert "Traceback" not in result.output
         assert router_clients == []
+
+    def test_agent_run_executes_from_the_stored_local_platform_profile(
+        self, router_grpc_addr: str, stored_local_profile: Path
+    ) -> None:
+        """The stored local platform-admin profile alone runs a registered graph on a loopback Router."""
+        from contextunity.cli.main import app
+        from contextunity.core.signing import get_signing_backend
+
+        process_backend = get_signing_backend()
+
+        result = runner.invoke(
+            app,
+            [
+                "agent",
+                "run",
+                "cli-test-project:coder",
+                "--tenant",
+                "cli-platform",
+                "--input",
+                "summarize fixture",
+                "--url",
+                router_grpc_addr,
+                "--json",
+            ],
+        )
+
+        assert result.exit_code == 0, result.output
+        dynamic = json.loads(result.output)["dynamic"]
+        assert dynamic["intent"] == "rag"
+        assert dynamic["should_retrieve"] is False
+        assert get_signing_backend() is process_backend
+
+    @pytest.mark.parametrize(
+        ("bearer_project", "bearer_tenant"),
+        [
+            pytest.param("other-project", "cli-platform", id="bearer-bound-to-another-project"),
+            pytest.param("cli-test-project", "other-tenant", id="bearer-scoped-to-another-tenant"),
+        ],
+    )
+    def test_router_rejects_a_local_execution_bearer_bound_outside_the_requested_graph(
+        self, bearer_project: str, bearer_tenant: str, router_grpc_addr: str, stored_local_profile: Path
+    ) -> None:
+        """A bearer minted for one project and tenant cannot run a graph registered to another."""
+        from contextunity.cli.auth import local_execution_signer, mint_local_execution_bearer
+        from contextunity.cli.client import CLIClient
+        from contextunity.cli.main import app
+        from contextunity.core.exceptions import PlatformServiceError
+
+        _ = stored_local_profile
+        operator_token, platform_backend = local_execution_signer(
+            None, brain_url=CLIClient().resolve_brain_url(), router_url=router_grpc_addr
+        )
+        bearer = mint_local_execution_bearer(
+            operator_token, platform_backend, project_id=bearer_project, tenant_id=bearer_tenant
+        )
+
+        result = runner.invoke(app, ["agent", "run", _GRAPH, "--url", router_grpc_addr, "--token", bearer, "--json"])
+
+        assert result.exit_code != 0
+        assert isinstance(result.exception, PlatformServiceError), repr(result.exception)
+        assert str(result.exception) == (
+            "Router ExecuteAgent failed (PERMISSION_DENIED): [SECURITY_ERROR] Security request denied"
+        )
+
+    @pytest.mark.parametrize(
+        ("arrange", "graph", "tenant", "url", "expected"),
+        [
+            pytest.param(
+                _platform_bearer_in_cu_token, _GRAPH, "cli-platform", _LOOPBACK, _PLATFORM_BOUND, id="CU_TOKEN"
+            ),
+            pytest.param(
+                _platform_bearer_as_token_option, _GRAPH, "cli-platform", _LOOPBACK, _PLATFORM_BOUND, id="--token"
+            ),
+            pytest.param(
+                _unchanged, _GRAPH, "cli-platform", f"remote:{_LOOPBACK}", _PLATFORM_BOUND, id="remote-target"
+            ),
+            pytest.param(
+                _unchanged,
+                _GRAPH,
+                "cli-platform",
+                "router.prod.example:50050",
+                _PLATFORM_BOUND,
+                id="non-loopback-router",
+            ),
+            pytest.param(
+                _tenant_scoped_profile, _GRAPH, "cli-platform", _LOOPBACK, _PLATFORM_BOUND, id="scoped-profile"
+            ),
+            pytest.param(
+                _cli_config("shield:\n  enabled: true\n  url: localhost:50054\n"),
+                _GRAPH,
+                "cli-platform",
+                _LOOPBACK,
+                _PLATFORM_BOUND,
+                id="local-shield-posture",
+            ),
+            pytest.param(
+                _cli_config("cli:\n  default_target: stack:prod\n"),
+                _GRAPH,
+                "cli-platform",
+                _LOOPBACK,
+                _PLATFORM_BOUND,
+                id="production-posture",
+            ),
+            pytest.param(_unchanged, _GRAPH, None, _LOOPBACK, _LOCAL_INPUT_REQUIRED, id="missing-tenant"),
+            pytest.param(
+                _legacy_project_secret_alias_only, _GRAPH, "cli-platform", _LOOPBACK, _PLATFORM_BOUND, id="alias-root"
+            ),
+            pytest.param(_unchanged, ":coder", "cli-platform", _LOOPBACK, _LOCAL_INPUT_REQUIRED, id="empty-project"),
+            pytest.param(_unchanged, "coder", "cli-platform", _LOOPBACK, _LOCAL_INPUT_REQUIRED, id="bare-graph-name"),
+            pytest.param(
+                _unchanged, "cli-test-project:", "cli-platform", _LOOPBACK, _LOCAL_INPUT_REQUIRED, id="empty-graph"
+            ),
+            pytest.param(
+                _unchanged, "project::coder", "cli-platform", _LOOPBACK, _LOCAL_INPUT_REQUIRED, id="empty-middle"
+            ),
+        ],
+    )
+    def test_agent_run_refuses_local_execution_before_any_router_call(
+        self,
+        arrange: Callable[[pytest.MonkeyPatch, Path], list[str]],
+        graph: str,
+        tenant: str | None,
+        url: str,
+        expected: str,
+        stored_local_profile: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Outside the local admission rule the stored platform credential is never exchanged."""
+        from contextunity.cli.client import CLIClient
+        from contextunity.cli.main import app
+        from contextunity.core.signing import get_signing_backend
+
+        extra_argv = arrange(monkeypatch, stored_local_profile)
+        process_backend = get_signing_backend()
+        router_clients: list[object] = []
+
+        def _record_router_client(client: CLIClient) -> None:
+            router_clients.append(client)
+
+        monkeypatch.setattr(CLIClient, "router", _record_router_client)
+        tenant_argv = ["--tenant", tenant] if tenant is not None else []
+
+        result = runner.invoke(app, ["agent", "run", graph, *tenant_argv, "--url", url, *extra_argv])
+
+        assert result.exit_code == 1, result.output
+        assert isinstance(result.exception, SystemExit), repr(result.exception)
+        assert expected in result.output
+        assert "Traceback" not in result.output
+        assert router_clients == []
+        assert get_signing_backend() is process_backend
 
     def test_agent_traces(self, brain_grpc_addr: str, signed_local_token: str, monkeypatch: pytest.MonkeyPatch):
         from contextunity.cli.main import app

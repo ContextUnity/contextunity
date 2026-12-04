@@ -242,14 +242,19 @@ Brain `_require_admin_tenant_scope`: `admin:all` + omitted RPC tenant → all te
 
 `contextunity local blackboard-smoke` attenuates the stored local platform
 operator token to `memory:read`/`memory:write` for one tenant and signs the
-result with the `CU_PLATFORM_SECRET` root. It is the only CLI path that signs
-with that root after login, and
+result with the `CU_PLATFORM_SECRET` root. `contextunity agent run` signs a
+local execution bearer with the same root. These are the two CLI paths that
+sign with that root after login.
 [`local_platform_signer`](../../packages/cli/src/contextunity/cli/auth.py)
-admits it only when every condition holds:
+admits the smoke and
+[`local_execution_signer`](../../packages/cli/src/contextunity/cli/auth.py)
+admits `agent run` through one shared admission, only when every condition
+holds:
 
 1. `CU_TOKEN` is unset. An injected bearer has no stored provenance, even when
    it verifies under the same root.
-2. The Brain target carries no `remote:` prefix.
+2. The Brain target carries no `remote:` prefix. For `agent run`, the Router
+   target also carries no `remote:` prefix and is a loopback endpoint.
 3. The CLI configuration resolves to the `local-no-shield` posture:
    `cli.default_target: local` and `shield.enabled: false`. A `stack:*` target
    or an enabled Shield is refused.
@@ -260,7 +265,14 @@ admits it only when every condition holds:
    unexpired, and its bearer verifies as `PlatformBound` under the platform
    HMAC authority. `ensure_local_auth_ready` applies this same check before it
    reuses a profile.
-6. `CU_PLATFORM_SECRET` is configured.
+6. A platform HMAC root is configured. `agent run` requires
+   `CU_PLATFORM_SECRET` itself; the smoke resolves the root through
+   `get_signing_backend`, which also accepts the deprecated no-Shield
+   `CU_PROJECT_SECRET` alias.
+
+The smoke installs its platform backend as the process signing backend.
+`agent run` signs with a backend it builds for the one call and leaves the
+process signing backend unchanged.
 
 Every refusal, including a missing, expired, or unverifiable credential, prints
 one diagnostic and exits 1. An absent `contextunity.yml` resolves to the
@@ -269,10 +281,36 @@ introspection forwards the stored bearer unchanged and never signs.
 
 No CLI-minted profile carries `router:execute`. Router execution RPCs
 (`contextunity agent run`) derive the tenant from a single-tenant token and
-require a `ProjectBound` token for the graph's project (ADR-0017), so they take
-a project-bound, tenant-scoped bearer through `--token` or `CU_TOKEN`. The CLI
-rejects a platform-bound credential, including the default `local` profile,
-before any Router call and exits 1.
+require a `ProjectBound` token for the graph's project (ADR-0017). A
+project-bound, tenant-scoped bearer supplied through `--token` or `CU_TOKEN` is
+forwarded unchanged.
+
+When the resolved credential is platform-bound, `agent run` exchanges it for a
+local execution bearer only if no `--token` is given and `local_execution_signer`
+admits the stored profile under the conditions above.
+[`mint_local_execution_bearer`](../../packages/cli/src/contextunity/cli/auth.py)
+then mints a root token that is held in memory for the one call and never
+stored:
+
+| Claim | Value |
+|-------|-------|
+| Project binding | `ProjectBound(<project>)`, where the project is the first segment of the graph id `<project>:<graph>` (or the second of `project:<project>:<graph>`), derived by Router's `project_id_from_agent_id` |
+| Tenants | the single `--tenant` value |
+| Permissions | `router:execute` (Router interceptor), `trace:write` (Router persists the terminal Execution Trace to Brain under the caller token), `privacy:anonymize`, `privacy:deanonymize`, `privacy:check_pii` (scopes each PII-masking node attenuates to) |
+| Principal | `user_id` is the stored operator token's `agent_id` (`local:operator`); `agent_id` is `cli:operator` |
+| Expiry | 5 minutes (`LOCAL_EXECUTION_TOKEN_TTL_S`), capped at the stored operator token's expiry |
+| Signature | platform HMAC root under key id `<project>:hmac-001` |
+
+A missing `--tenant`, a bare graph name, or a graph id with an empty project or
+graph segment exits 1 before any Router call. Router still enforces the registered project, its
+`allowed_tenants`, and the graph registry. A graph whose nodes attenuate to
+further caller scopes, such as `tool:<name>` bindings, needs a project bearer
+through `--token` or `CU_TOKEN`.
+
+In every other case, including `CU_TOKEN` or `--token` holding a platform-bound
+bearer, a `remote:` or non-loopback Router target, a `local-scoped` profile, and
+any posture other than `local-no-shield`, the CLI rejects the platform-bound
+credential before any Router call and exits 1.
 
 ## Security invariants
 

@@ -16,6 +16,7 @@ from contextunity.core.operator_credentials import (
     KIND_LOCAL_PLATFORM_ADMIN,
     TARGET_LOCAL,
     CredentialProfile,
+    brain_url_is_local,
     clear_profile,
     credential_is_expired,
     credential_target,
@@ -30,20 +31,24 @@ from contextunity.core.permissions import Permissions
 from contextunity.core.signing import AuthBackend, HmacBackend, _request_session_token, get_signing_backend
 from contextunity.core.token_utils import (
     build_verifier_backend_from_token_string,
+    serialize_token,
     verify_token_string,
 )
-from contextunity.core.tokens import ContextToken, PlatformBound, TokenBuilder
+from contextunity.core.tokens import ContextToken, PlatformBound, ProjectBound, TokenBuilder
 
 # Re-export credential store for CLI callers
 __all__ = [
+    "LOCAL_EXECUTION_TOKEN_TTL_S",
     "CredentialProfile",
     "clear_profile",
     "list_profiles",
     "load_credentials",
     "load_profile",
     "load_profile_token",
+    "local_execution_signer",
     "local_platform_signer",
     "resolve_credentials_path",
+    "mint_local_execution_bearer",
     "mint_local_operator_token",
     "mint_shield_session_token",
     "now_iso",
@@ -54,6 +59,15 @@ __all__ = [
 ]
 
 mint_local_admin_token = mint_local_operator_token
+
+LOCAL_EXECUTION_TOKEN_TTL_S = 300.0
+_LOCAL_EXECUTION_PERMISSIONS: tuple[str, ...] = (
+    Permissions.ROUTER_EXECUTE,
+    Permissions.TRACE_WRITE,
+    Permissions.PRIVACY_ANONYMIZE,
+    Permissions.PRIVACY_DEANONYMIZE,
+    Permissions.PRIVACY_CHECK_PII,
+)
 
 
 def _now_iso() -> str:
@@ -128,13 +142,16 @@ def verified_local_platform_token(entry: CredentialProfile) -> ContextToken:
     return token
 
 
-def local_platform_signer(profile: str | None, *, brain_url: str) -> tuple[ContextToken, AuthBackend]:
-    """Admit local platform signing for one stored profile and return its token and HMAC backend.
+def _admitted_local_platform_token(
+    profile: str | None, *, brain_url: str, router_url: str | None = None
+) -> ContextToken:
+    """Admit local platform signing for one stored profile and return its verified token.
 
-    Signing with the ``CU_PLATFORM_SECRET`` root is admitted only when all hold:
+    Signing with the platform HMAC root is admitted only when all hold:
 
     * no ``CU_TOKEN`` override is set — an injected bearer has no stored provenance;
-    * ``brain_url`` carries no ``remote:`` prefix;
+    * neither ``brain_url`` nor ``router_url`` carries a ``remote:`` prefix;
+    * ``router_url``, when given, is a loopback endpoint;
     * the CLI configuration resolves to the ``local-no-shield`` posture
       (``cli.default_target: local`` and ``shield.enabled: false``);
     * the stored profile is a ``local-platform-admin`` credential that passes
@@ -142,8 +159,7 @@ def local_platform_signer(profile: str | None, *, brain_url: str) -> tuple[Conte
     * ``verified_local_platform_token`` accepts the stored bearer.
 
     Raises:
-        ConfigurationError: If any admission condition fails or
-            ``CU_PLATFORM_SECRET`` is not configured.
+        ConfigurationError: If any admission condition fails.
         SecurityError: If the stored bearer fails verification.
     """
     if (get_env("CU_TOKEN") or "").strip():
@@ -152,7 +168,7 @@ def local_platform_signer(profile: str | None, *, brain_url: str) -> tuple[Conte
             "(`contextunity local auth login`).",
             code="CONFIGURATION_ERROR",
         )
-    if brain_url.strip().startswith("remote:"):
+    if any(target.strip().startswith("remote:") for target in (brain_url, router_url or "")):
         raise ConfigurationError(
             "A `remote:` target is not the local runtime; local platform signing is refused.",
             code="CONFIGURATION_ERROR",
@@ -180,8 +196,86 @@ def local_platform_signer(profile: str | None, *, brain_url: str) -> tuple[Conte
             code="CONFIGURATION_ERROR",
         )
     validate_profile_for_use(entry, brain_url=brain_url)
-    token = verified_local_platform_token(entry)
+    if router_url is not None and not brain_url_is_local(router_url):
+        raise ConfigurationError(
+            "Local platform signing requires a loopback Router target.",
+            code="CONFIGURATION_ERROR",
+        )
+    return verified_local_platform_token(entry)
+
+
+def local_platform_signer(profile: str | None, *, brain_url: str) -> tuple[ContextToken, AuthBackend]:
+    """Admit local platform signing for ``brain_url`` and return the token and the process signing backend.
+
+    Applies ``_admitted_local_platform_token`` and installs the platform HMAC
+    backend that ``get_signing_backend`` resolves as the process signing backend.
+
+    Raises:
+        ConfigurationError: If any admission condition fails or no platform HMAC
+            root is configured.
+        SecurityError: If the stored bearer fails verification.
+    """
+    token = _admitted_local_platform_token(profile, brain_url=brain_url)
     return token, get_signing_backend(project_id="platform")
+
+
+def local_execution_signer(profile: str | None, *, brain_url: str, router_url: str) -> tuple[ContextToken, HmacBackend]:
+    """Admit local graph execution and return the operator token with an isolated platform HMAC backend.
+
+    Applies ``_admitted_local_platform_token`` for ``brain_url`` and the loopback
+    ``router_url``, and requires ``CU_PLATFORM_SECRET`` itself. The returned
+    backend is built from that secret and leaves the process signing backend
+    untouched.
+
+    Raises:
+        ConfigurationError: If any admission condition fails or
+            ``CU_PLATFORM_SECRET`` is not configured.
+        SecurityError: If the stored bearer fails verification.
+    """
+    token = _admitted_local_platform_token(profile, brain_url=brain_url, router_url=router_url)
+    platform_secret = get_core_config().security.platform_secret.strip()
+    if not platform_secret:
+        raise ConfigurationError(
+            "Local graph execution requires CU_PLATFORM_SECRET.",
+            code="CONFIGURATION_ERROR",
+        )
+    return token, HmacBackend("platform", platform_secret)
+
+
+def mint_local_execution_bearer(
+    operator_token: ContextToken,
+    platform_backend: HmacBackend,
+    *,
+    project_id: str,
+    tenant_id: str,
+) -> str:
+    """Mint the in-memory Router execution bearer for one local graph run.
+
+    ``operator_token`` and ``platform_backend`` are the pair that
+    ``local_execution_signer`` admitted. The bearer is a root token carrying
+    ``ProjectBound(project_id)``, ``allowed_tenants=(tenant_id,)``, and the stored
+    operator's ``agent_id`` as ``user_id``. Its permissions are the ones Router
+    takes from the caller token on every graph run: ``router:execute`` admits
+    ``ExecuteAgent`` and ``StreamAgent`` at the interceptor, ``trace:write``
+    persists the terminal Execution Trace to Brain, and ``privacy:anonymize``,
+    ``privacy:deanonymize`` and ``privacy:check_pii`` are the scopes each node
+    with PII masking attenuates to. It expires after
+    ``LOCAL_EXECUTION_TOKEN_TTL_S`` or at the operator token's expiry, whichever
+    comes first. It is signed with the platform HMAC root under the
+    ``<project_id>:hmac-001`` key id, which the local no-Shield Router verifier
+    binds to the same project.
+    """
+    token = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=_LOCAL_EXECUTION_PERMISSIONS,
+        project_binding=ProjectBound(project_id),
+        allowed_tenants=(tenant_id,),
+        ttl_s=LOCAL_EXECUTION_TOKEN_TTL_S,
+        user_id=operator_token.agent_id,
+        agent_id="cli:operator",
+    )
+    capped = replace(token, exp_unix=min(token.exp_unix or 0.0, operator_token.exp_unix or 0.0))
+    return serialize_token(capped, backend=HmacBackend(project_id, platform_backend.secret))
 
 
 async def mint_shield_session_token(

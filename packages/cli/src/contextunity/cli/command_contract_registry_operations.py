@@ -34,11 +34,11 @@ OPERATIONS_CONTRACTS: tuple[CommandContract, ...] = (
         capability="router:execute",
         service_owner="router",
         api_path="grpc:RouterService/ExecuteAgent",
-        tenant_behavior="Tenant derived from a single-tenant token bound to the graph's project — never passed in-band; a mismatch is rejected server-side.",
+        tenant_behavior="Tenant derived from a single-tenant token bound to the graph's project — never passed in-band; a mismatch is rejected server-side. On a local no-Shield loopback stack the stored local-platform-admin profile is exchanged for a short-lived in-memory bearer bound to the graph id's project and the single --tenant.",
         output_modes=("rich", "json"),
         event_behavior="Executes the named graph; Router emits its own trace/provenance events.",
         local_parity=True,
-        failure_behavior="A platform-bound credential (any CLI-minted local profile) exits 1 before any Router call; unknown graph, Shield block, or RPC error exits non-zero.",
+        failure_behavior="A platform-bound credential outside the local platform signing admission (CU_TOKEN or --token, remote: or non-loopback Router target, local-scoped profile, non-local-no-shield posture, CU_PLATFORM_SECRET unset) exits 1 before any Router call, as does an admitted local run without --tenant or with a graph id that is not <project>:<graph> with non-empty segments; unknown graph, Shield block, or RPC error exits non-zero.",
         phase="P2",
     ),
     CommandContract(

@@ -8,8 +8,10 @@ from pathlib import Path
 
 import pytest
 from contextunity.cli.auth import (
+    LOCAL_EXECUTION_TOKEN_TTL_S,
     clear_profile,
     load_profile,
+    mint_local_execution_bearer,
     mint_shield_session_token,
     save_profile,
     verify_stored_token,
@@ -31,6 +33,8 @@ from contextunity.core.operator_credentials import (
     CredentialProfile,
 )
 from contextunity.core.permissions import Permissions
+from contextunity.core.signing import HmacBackend
+from contextunity.core.tokens import ProjectBound
 
 mint_local_admin_token = mint_local_operator_token
 
@@ -124,6 +128,53 @@ def test_stage_a_mints_operator_token_matrix(
     verified = verify_stored_token(bearer)
     assert verified.allowed_tenants == allowed_tenants
     assert (Permissions.ADMIN_ALL in verified.permissions) is expected_platform_admin
+
+
+@pytest.mark.parametrize(
+    ("operator_ttl_s", "expected_ttl_s"),
+    [(None, LOCAL_EXECUTION_TOKEN_TTL_S), (60.0, 60.0)],
+    ids=["short-ttl-constant", "capped-by-operator-expiry"],
+)
+async def test_local_execution_bearer_is_minimal_and_verifies_on_the_router_verifier_path(
+    operator_ttl_s: float | None, expected_ttl_s: float
+) -> None:
+    from contextunity.core.auth_posture import VerifierAuthority, resolve_verified_project_binding
+    from contextunity.core.security.backend_resolver import build_verifier_backend
+    from contextunity.core.token_utils import verify_token_string
+
+    started = time.time()
+    _bearer, operator_token, operator_exp = mint_local_operator_token(
+        platform_secret=PROJECT_SECRET, ttl_s=operator_ttl_s
+    )
+
+    bearer = mint_local_execution_bearer(
+        operator_token, HmacBackend("platform", PROJECT_SECRET), project_id="demo-project", tenant_id="demo"
+    )
+
+    backend = await build_verifier_backend(bearer, shield_url="", service_name="Router", allow_local_platform_hmac=True)
+    assert backend is not None
+    token = verify_token_string(bearer, backend)
+    assert token is not None
+    binding = resolve_verified_project_binding(
+        token,
+        authority=VerifierAuthority.PLATFORM_HMAC,
+        verifier_project_id=bearer.split(":", 1)[0],
+        allow_legacy_project=False,
+    )
+    assert binding == ProjectBound("demo-project")
+    assert sorted(token.permissions) == [
+        "privacy:anonymize",
+        "privacy:check_pii",
+        "privacy:deanonymize",
+        "router:execute",
+        "trace:write",
+    ]
+    assert token.allowed_tenants == ("demo",)
+    assert token.user_id == "local:operator"
+    assert token.agent_id == "cli:operator"
+    assert token.exp_unix is not None
+    assert token.exp_unix <= operator_exp
+    assert expected_ttl_s - 2 <= token.exp_unix - started <= expected_ttl_s + 1
 
 
 def test_stage_a_save_and_load_profile(credentials_path: Path) -> None:
