@@ -63,3 +63,4 @@ manifest pool modality typing (`type: llm | classifier | embedding`), native emb
 * [ADR-0021: Manifest v1alpha10, Standalone Tools, and Direct Tool Execution Seam](0021-manifest-v1alpha10-standalone-tools-and-direct-execution.md)
 * [ADR-0022: Unified Model Pools, Dynamic Execution Strategies, and Gateway Decomposition](0022-unified-model-pools-execution-strategies-and-gateway-decomposition.md)
 * [ADR-0023: Authoritative Model Pricing Catalog, Multimodal Capability Tiers, and Manifest Pool Typing](0023-unified-model-catalog-multimodal-tiers-and-pool-manifest-integration.md)
+* [ADR-0024: `contextunity` as the Control Centre Over Installed Services, Named Targets, and Light/Full Run Modes](0024-single-platform-command-targets-and-run-modes.md) (proposed)

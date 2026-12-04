@@ -37,6 +37,7 @@ In plain words: Worker keeps workflow state across restarts, and Shield becomes 
 - **Worker:** durable `WorkflowRunRecord` with `ADR-0008` recovery markers, five-actor registry (including scheduled Synapse aging) and Huey cron (`W-001`).
 - **Shield:** ShieldVault PostgreSQL backend, project-scoped secret auth and `SecurityAudit` on every RPC (`S-001`); production Ed25519/KMS signer, the platform-admin principal, non-widening cross-tenant policy and recovery proof (`S-002`).
 - **Trace artifacts:** service-principal execution trace artifacts (`P-002`).
+- **CLI & run modes:** `contextunity` as the control centre that shows the commands of every installed service beside its own, with named targets (`P-103`); services that start themselves for `local up`, `light` and `full` run modes with the same features, and `local up` off by default on deployed hosts (`P-104`), both proposed in `ADR-0024`; and a per-token request limit in the shared interceptor (`P-005`).
 
 ### `0.8` — SDK, protocols, Lab and Forge foundation
 In plain words: a small installable SDK, typed UI protocols, a read-only "lab" that indexes docs into Brain, and a cleaned-up Forge.
