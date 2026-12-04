@@ -1,4 +1,4 @@
-"""Operator state paths — shared config directory and credentials file resolution."""
+"""Operator state paths — config directory, credentials file, and local database directory."""
 
 from __future__ import annotations
 
@@ -45,6 +45,33 @@ def resolve_config_dir(*, fallback_dirs: Sequence[Path] | None = None) -> Path:
     return Path.home() / ".contextunity"
 
 
+def resolve_state_db_dir() -> Path:
+    """Return ``{resolve_config_dir()}/db``, the home of local service databases.
+
+    The path is computed on every call and nothing is created on disk.
+    """
+    return resolve_config_dir() / "db"
+
+
+def prepare_default_state_db(relative_path: str) -> Path:
+    """Return the default local database path ``{resolve_state_db_dir()}/{relative_path}``.
+
+    Creates the parent directory and its missing ancestors with owner-only mode
+    ``0o700``; directories that already exist keep their current permissions.
+    The database file itself is not created. Callers use this only when no
+    explicit database path is configured.
+    """
+    target = resolve_state_db_dir() / relative_path
+    missing: list[Path] = []
+    current = target.parent
+    while not current.exists():
+        missing.append(current)
+        current = current.parent
+    for directory in reversed(missing):
+        directory.mkdir(mode=0o700, exist_ok=True)
+    return target
+
+
 def resolve_credentials_path(*, fallback_dirs: Sequence[Path] | None = None) -> Path:
     """Return the operator credentials file path.
 
@@ -73,7 +100,9 @@ def resolve_operator_profile(*, default: str = "local") -> str:
 __all__ = [
     "DEFAULT_OPERATOR_FALLBACK_DIRS",
     "default_operator_fallback_dirs",
+    "prepare_default_state_db",
     "resolve_config_dir",
     "resolve_credentials_path",
     "resolve_operator_profile",
+    "resolve_state_db_dir",
 ]

@@ -82,7 +82,7 @@ All modules follow the 400-Line Code Scale standard. The `BrainService` uses a m
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `POSTGRES_DSN` | — | PostgreSQL connection string; required by standalone `contextbrain serve` (`contextunity local up` uses SQLite at `CU_BRAIN_SQLITE_PATH`) |
+| `POSTGRES_DSN` | — | PostgreSQL connection string; required by standalone `contextbrain serve` (`contextunity local up` uses SQLite at `CU_BRAIN_SQLITE_PATH`, default `<config dir>/db/brain.sqlite3`) |
 | `BRAIN_PORT` | `50051` | gRPC server port |
 | `BRAIN_HOST` | `0.0.0.0` | gRPC bind address |
 | `CU_BRAIN_EMBEDDING_PROVIDER` | `onnx` | `onnx`, `openai`, `ollama`, `vllm`, `sentence_transformers`, or `deterministic` (requires `CU_BRAIN_DEBUG=true`) |

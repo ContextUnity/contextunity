@@ -30,6 +30,9 @@ process bearer never authenticates an unauthenticated HTTP request.
 Standalone — see [docs/reference/operator-auth.md](../../docs/reference/operator-auth.md) and
 `services/forge/.env.example`.
 
+Forge keeps `agents.sqlite3` and `grid_prefs.sqlite` in `FORGE_DATA_DIR`
+(default `<config dir>/db/forge`).
+
 ## Development
 
 ```bash

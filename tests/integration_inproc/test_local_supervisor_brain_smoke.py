@@ -9,10 +9,10 @@ write/read. This proves the actual factory boots a working Brain: real
 ``SqliteBrainStore``, real ``BrainPermissionInterceptor``, real
 ``DuckDBStore``, real embedder, real gRPC.
 
-Sandboxes ``HOME`` to a tmp dir first — ``SqliteBrainStore()``'s
-default ``db_path`` is ``~/.contextunity/brain_local.sqlite3`` (local mode
-means "persist on the developer's machine" by design), which would otherwise
-touch the real host filesystem from a test run.
+Sandboxes ``HOME`` and pins ``CU_BRAIN_SQLITE_PATH`` to a tmp dir first — the
+default ``SqliteBrainStore`` path is ``<config dir>/db/brain.sqlite3`` (local
+mode means "persist on the developer's machine" by design), which would
+otherwise touch the real host filesystem from a test run.
 
 Relies entirely on this directory's autouse ``inproc_auth_env`` fixture
 (``conftest.py``) for signing backend / project identity setup and teardown

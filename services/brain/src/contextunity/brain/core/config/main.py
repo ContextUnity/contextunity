@@ -243,7 +243,8 @@ class BrainConfig(ServiceConfig):
     schema_name: str = "brain"
     tenants: list[str] = Field(default_factory=list)
     project_path: str = ""
-    sqlite_path: str = "~/.contextunity/brain_local.sqlite3"
+    # None selects the local default <config dir>/db/brain.sqlite3 at store open.
+    sqlite_path: str | None = Field(default=None, min_length=1)
 
     # Sub-configurations
     models: ModelsConfig = Field(default_factory=ModelsConfig)

@@ -131,7 +131,7 @@ src/contextunity/worker/
 | `WORKER_PORT` | `50052` | gRPC server port |
 | `CU_BRAIN_GRPC_URL` | `localhost:50051` | Brain gRPC endpoint |
 | `WORKER_MODULES` | `` | Extra worker module import paths |
-| `WORKER_ENGINE` | `temporal` | Execution backend (`temporal` or `huey`) |
+| `WORKER_ENGINE` | `temporal` | Execution backend (`temporal` or `huey`); the `contextunity local up` Huey queue persists in `<config dir>/db/worker.sqlite3` |
 | `WORKER_TENANTS` | `` | Required comma-separated tenant allowlist for embedding jobs and Memory Synthesis writes |
 | `WORKER_MEMORY_SYNTHESIS_ENABLED` | `false` | Enables fail-closed MemorySynthesisWorkflow batches; embedding enrichment must also be enabled |
 | `WORKER_MEMORY_SYNTHESIS_TRIGGER_MODE` | `admin` | Allowed synthesis trigger: `scheduled`, `threshold`, or `admin` |

@@ -2,6 +2,7 @@
 
 import grpc
 from contextunity.core import get_contextunit_logger, worker_pb2_grpc
+from contextunity.core.config import prepare_default_state_db
 
 from .config import get_config
 from .service import WorkerService
@@ -10,7 +11,11 @@ logger = get_contextunit_logger(__name__)
 
 
 async def create_local_worker() -> grpc.aio.Server:
-    """Create a gracefully degraded local Worker service."""
+    """Create a gracefully degraded local Worker service.
+
+    The SqliteHuey queue lives at ``<config dir>/db/worker.sqlite3`` in an
+    owner-only directory.
+    """
     logger.info("Initializing Local Worker Service (SqliteHuey)")
 
     from .interceptors import WorkerPermissionInterceptor
@@ -21,13 +26,9 @@ async def create_local_worker() -> grpc.aio.Server:
     server = grpc.aio.server(interceptors=[WorkerPermissionInterceptor(shield_url=shield_url, config=config)])
 
     try:
-        from pathlib import Path
-
         from huey import SqliteHuey
 
-        db_path = Path("~/.contextunity/worker_local.sqlite3").expanduser()
-        db_path.parent.mkdir(parents=True, exist_ok=True)
-
+        db_path = prepare_default_state_db("worker.sqlite3")
         huey_instance = SqliteHuey("contextunity-worker-local", filename=str(db_path))
         logger.info(f"SqliteHuey initialized at {db_path}")
     except ImportError:

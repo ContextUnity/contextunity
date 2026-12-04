@@ -342,16 +342,16 @@ class AgentStore:
 
 
 def default_store() -> AgentStore:
-    """Create a default AgentStore using the forge config data path.
+    """Create an AgentStore at the Forge ``agents.sqlite3`` state path.
 
-    This factory function reads the database path from the forge configuration.
+    The path comes from ``ForgeConfig.state_db_path``.
 
     Returns:
         An AgentStore instance connected to agents.sqlite3.
     """
     from contextunity.forge.config import get_config
 
-    return AgentStore(get_config().data_path / "agents.sqlite3")
+    return AgentStore(get_config().state_db_path("agents.sqlite3"))
 
 
 __all__ = ["AgentRecord", "AgentStore", "default_store"]

@@ -110,7 +110,7 @@ accepted for read/bootstrap but new logins write the explicit names above.
 
 | Variable | Default | Role |
 |----------|---------|------|
-| `CU_CONFIG_DIR` | `CWD/.contextunity` → `~/.contextunity` | Config + credentials directory |
+| `CU_CONFIG_DIR` | `CWD/.contextunity` → `~/.contextunity` | Config, credentials, and local database (`db/`) directory |
 | `CONTEXTUNITY_CONFIG_DIR` | — | Alias read after `CU_CONFIG_DIR` by the operator credentials/config-dir resolver only |
 | `FORGE_SESSION_SECRET` | built-in dev key on loopback | Forge session-cookie signing key; required when Forge binds a non-loopback host |
 | `CU_OPERATOR_CREDENTIALS` | `{CU_CONFIG_DIR}/credentials.json` | Explicit credentials file |
@@ -262,7 +262,7 @@ sessions.
 
 | Module | Responsibility |
 |--------|----------------|
-| `contextunity.core.config.paths` | `CU_CONFIG_DIR`, credentials path, profile env |
+| `contextunity.core.config.paths` | `CU_CONFIG_DIR`, credentials path, profile env, local database directory (`db/`) |
 | `contextunity.core.operator_credentials` | File I/O, kinds, audience helpers |
 | `contextunity.core.operator_auth` | Local HMAC mint + TTL constants |
 | `contextunity.cli.commands.local_auth` | `local auth *` commands |

@@ -28,9 +28,11 @@ from .models import LogLevel, ServiceConfig, ServiceDegradationConfig, SharedCon
 from .paths import (
     DEFAULT_OPERATOR_FALLBACK_DIRS,
     default_operator_fallback_dirs,
+    prepare_default_state_db,
     resolve_config_dir,
     resolve_credentials_path,
     resolve_operator_profile,
+    resolve_state_db_dir,
 )
 
 __all__ = [
@@ -61,7 +63,9 @@ __all__ = [
     # Operator paths
     "DEFAULT_OPERATOR_FALLBACK_DIRS",
     "default_operator_fallback_dirs",
+    "prepare_default_state_db",
     "resolve_config_dir",
     "resolve_credentials_path",
     "resolve_operator_profile",
+    "resolve_state_db_dir",
 ]

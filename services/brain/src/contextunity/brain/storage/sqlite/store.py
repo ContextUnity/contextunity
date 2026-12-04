@@ -9,6 +9,7 @@ import sqlite3
 from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.config import prepare_default_state_db
 
 from contextunity.brain.embedding_space import DEFAULT_EMBEDDING_DIMENSION
 from contextunity.brain.storage._braincell_hash_rows import validate_persisted_braincell_hash_rows
@@ -91,18 +92,22 @@ class SqliteBrainStore(
 
     def __init__(
         self,
-        db_path: str = "~/.contextunity/brain_local.sqlite3",
+        db_path: str | None = None,
         vector_dim: int = DEFAULT_EMBEDDING_DIMENSION,
     ):
         """Create the local SQLite database and initialize its schema.
 
         Args:
-            db_path: Database path; ``~`` is expanded and parent directories
-                are created.
+            db_path: Explicit database path; ``~`` is expanded and parent
+                directories are created. ``None`` selects
+                ``<config dir>/db/brain.sqlite3`` in an owner-only directory.
             vector_dim: Embedding dimension used by local vector tables.
         """
-        self.db_path = Path(db_path).expanduser()
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        if db_path is None:
+            self.db_path = prepare_default_state_db("brain.sqlite3")
+        else:
+            self.db_path = Path(db_path).expanduser()
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.vector_dim = vector_dim
         self._init_schema()
 

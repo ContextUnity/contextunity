@@ -155,7 +155,7 @@ Forge must show **backend engine honestly** (`huey` vs `temporal`), not imply Te
 
 `contextunity local up` (see [cli-architecture.md](cli-architecture.md)):
 
-- Starts in-process Brain (SQLite), Worker (Huey), and Router, plus Forge when `contextunity-forge` is installed
+- Starts in-process Brain (SQLite), Worker (Huey), and Router, plus Forge when `contextunity-forge` is installed; their SQLite files live under `<config dir>/db/` ([environment.md](../environment.md))
 - Does **not** start Shield: Shield stays an external service (`shield.enabled` + `shield.url` in `contextunity.yml`), which `local up` only probes; with Shield disabled, local auth uses the HMAC `CU_PLATFORM_SECRET` posture
 - **Does not** require Temporal for core DX
 - Missing GPU/Borg/object features: **explicit skip/label**, not fake success
@@ -168,7 +168,7 @@ Forge must show **backend engine honestly** (`huey` vs `temporal`), not imply Te
 |-------|---------------|--------------------|
 | `WORKER_ENGINE` | `huey` | `temporal` (gRPC + in-process pollers in one Worker) |
 | `TEMPORAL_HOST` | unset / unused on PATH L | `temporal:7233` or cluster |
-| Brain DSN / mode | SQLite path | Postgres DSN + schema |
+| Brain DSN / mode | SQLite at `<config dir>/db/brain.sqlite3` or `CU_BRAIN_SQLITE_PATH` | Postgres DSN + schema |
 | `SHIELD_SECRET_BACKEND` | `sqlite` (default), or `env` in dev mode | `sqlite`; `env` is refused outside dev mode; `postgres` and `vault` fail as unimplemented |
 | Embedder | local / mock in tests | production model endpoint |
 | Generic external-object adapter | Not implemented | Not implemented |

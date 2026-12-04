@@ -134,7 +134,7 @@ def test_production_app_grid_preferences_require_admin_read_and_persist(
         "error": "Insufficient permissions — admin:read required",
         "code": "FORBIDDEN",
     }
-    denied_store = SqlitePrefs(configured_forge_auth.data_path / "grid_prefs.sqlite")
+    denied_store = SqlitePrefs(configured_forge_auth.state_db_path("grid_prefs.sqlite"))
     try:
         denied_prefs = denied_store.get("denied-user", "forge_traces")
         assert denied_prefs.col_presets == {}
@@ -164,7 +164,7 @@ def test_production_app_grid_preferences_require_admin_read_and_persist(
         col_presets={"before": {"visibility": {"old": True}}},
         searches=("before",),
     )
-    preexisting_store = SqlitePrefs(configured_forge_auth.data_path / "grid_prefs.sqlite")
+    preexisting_store = SqlitePrefs(configured_forge_auth.state_db_path("grid_prefs.sqlite"))
     try:
         preexisting_store.save("user-42", "forge_traces", preexisting_prefs)
     finally:
@@ -202,7 +202,7 @@ def test_production_app_grid_preferences_require_admin_read_and_persist(
         assert invalid_response.status_code == 400
         assert invalid_response.json() == {"status": "error", "message": "Invalid JSON"}
 
-    store_before_success = SqlitePrefs(configured_forge_auth.data_path / "grid_prefs.sqlite")
+    store_before_success = SqlitePrefs(configured_forge_auth.state_db_path("grid_prefs.sqlite"))
     try:
         unchanged_prefs = store_before_success.get("user-42", "forge_traces")
         assert unchanged_prefs.col_presets == preexisting_prefs.col_presets
@@ -217,9 +217,9 @@ def test_production_app_grid_preferences_require_admin_read_and_persist(
     )
     assert persisted.status_code == 200
     assert persisted.json() == {"status": "ok"}
-    assert (configured_forge_auth.data_path / "grid_prefs.sqlite").is_file()
+    assert configured_forge_auth.state_db_path("grid_prefs.sqlite").is_file()
     close_default_sqlite_prefs()
-    reopened_store = SqlitePrefs(configured_forge_auth.data_path / "grid_prefs.sqlite")
+    reopened_store = SqlitePrefs(configured_forge_auth.state_db_path("grid_prefs.sqlite"))
     try:
         stored = reopened_store.get("user-42", "forge_traces")
         assert stored.col_presets == {"mine": {"visibility": {"a": True}}}

@@ -46,6 +46,15 @@ in this order (later wins):
 generated `CU_PLATFORM_SECRET` into `.env` in the current directory, and writes
 `contextunity.yml` into `CU_CONFIG_DIR` (default `~/.contextunity`).
 
+Local service databases live in owner-only (`0700`) directories under
+`<config dir>/db/`: `brain.sqlite3`, `worker.sqlite3` (local Huey queue),
+`forge/agents.sqlite3`, and `forge/grid_prefs.sqlite`. Explicit paths
+(`CU_BRAIN_SQLITE_PATH`, `FORGE_DATA_DIR`) are used as given. Databases at the
+previous default paths (`~/.contextunity/brain_local.sqlite3`,
+`~/.contextunity/worker_local.sqlite3`, `~/.contextunity/forge/`) are not used
+or modified; to keep old local data, stop the services and move the file to the
+new path yourself.
+
 Keep credentials in `.env` files outside version control, systemd credentials,
 or Shield. Never place them in Markdown, committed YAML, or project manifests.
 
@@ -75,7 +84,7 @@ the CLI.
 
 | Variable | Default | Read by | Purpose |
 | --- | --- | --- | --- |
-| `CU_CONFIG_DIR` | `./.contextunity` if present, else `~/.contextunity` | Core config, CLI | Directory holding `contextunity.yml`, per-service YAML, and `credentials.json`. `CONTEXTUNITY_CONFIG_DIR` is a legacy alias. The CLI also accepts `--config-dir`. |
+| `CU_CONFIG_DIR` | `./.contextunity` if present, else `~/.contextunity` | Core config, CLI | Directory holding `contextunity.yml`, per-service YAML, `credentials.json`, and local service databases under `db/`. `CONTEXTUNITY_CONFIG_DIR` is a legacy alias. The CLI also accepts `--config-dir`. |
 | `CU_<SERVICE>_CONFIG_FILE` | unset | Core config | Explicit config file for one service (for example `CU_BRAIN_CONFIG_FILE`). |
 | `CU_PLATFORM_SECRET` | empty | All services, CLI | Platform HMAC root for no-Shield signing and local platform operator tokens. Required by `contextunity local up`. |
 | `CU_PROJECT_SECRET` | empty | All services, SDK | Per-project Shield bootstrap secret; a no-Shield alias only. |
@@ -178,9 +187,9 @@ Read by the Brain config loader in
 | `PGVECTOR_DIM` | embedding dimension | Must equal `CU_BRAIN_EMBEDDING_DIMENSION`. |
 | `BRAIN_SCHEMA` | `brain` | PostgreSQL schema. |
 | `BRAIN_INSTANCE_NAME` | `shared` | Instance name for discovery. |
-| `CU_BRAIN_SQLITE_PATH` | `~/.contextunity/brain_local.sqlite3` | SQLite database used by `contextunity local up`. |
+| `CU_BRAIN_SQLITE_PATH` | `<config dir>/db/brain.sqlite3` | SQLite database used by `contextunity local up`. |
 | `CU_BRAIN_DEBUG` | `false` | Debug mode; required for the `deterministic` embedder. |
-| `CU_BRAIN_EMBEDDING_PROVIDER` | `onnx` | Embedding provider. `CU_BRAIN_EMBEDDING_PROFILE`, `_MODEL`, `_DIMENSION`, `_ENDPOINT`, `_API_KEY`, `_DEVICE`, `_MODEL_CACHE_DIR` configure it. |
+| `CU_BRAIN_EMBEDDING_PROVIDER` | `onnx` | Embedding provider. `CU_BRAIN_EMBEDDING_PROFILE`, `_MODEL`, `_DIMENSION`, `_ENDPOINT`, `_API_KEY`, `_DEVICE`, `_MODEL_CACHE_DIR` configure it. The ONNX model cache defaults to `$XDG_CACHE_HOME/contextunity/huggingface` (`~/.cache/contextunity/huggingface` when `XDG_CACHE_HOME` is unset or relative). |
 | `CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED` | `false` | Durable embedding job consumption. |
 | `CU_BRAIN_UDB_ENABLED` | config default | UniversalDebugBus storage and queries. |
 | `CU_BRAIN_SOURCE_PURGE_ENABLED` | config default | Source purge RPCs. |
@@ -245,7 +254,7 @@ the Forge entrypoint.
 | `FORGE_HTTP_TLS_MODE` | `off` | `off` (loopback only), `native` (Forge serves TLS from the cert/key files), `proxy` (a TLS-terminating proxy fronts Forge), or `local-dev-plaintext` (explicit dev-only plaintext on a non-loopback bind). `native` and `proxy` mark session and CSRF cookies `Secure`. |
 | `FORGE_HTTP_TLS_CERT_FILE` / `FORGE_HTTP_TLS_KEY_FILE` | unset | Readable PEM certificate and key; required for and only accepted with `FORGE_HTTP_TLS_MODE=native`. |
 | `FORGE_SESSION_SECRET` | empty (loopback uses a built-in dev key) | Starlette session cookie signing key. Required for a non-loopback bind. |
-| `FORGE_DATA_DIR` | `~/.contextunity/forge` | Runtime data directory. |
+| `FORGE_DATA_DIR` | `<config dir>/db/forge` | Runtime data directory holding `agents.sqlite3` and `grid_prefs.sqlite`. |
 | `FORGE_PROJECT_ID` | `contextforge` | Shield project id. |
 
 ## Compose-only variables

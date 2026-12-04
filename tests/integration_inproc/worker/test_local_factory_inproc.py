@@ -29,6 +29,7 @@ async def test_local_worker_denies_missing_permission_through_public_grpc(
     unused_tcp_port: int,
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CU_CONFIG_DIR", str(tmp_path / "cfg"))
     cfg = WorkerConfig(
         shield_url="",
         port=unused_tcp_port,

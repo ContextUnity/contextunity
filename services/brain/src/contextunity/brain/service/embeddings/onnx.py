@@ -107,6 +107,20 @@ def _import_onnx_module(name: str) -> object:
         raise EmbeddingError(_ONNX_IMPORT_ERROR) from exc
 
 
+def resolve_model_cache_dir(config: EmbeddingProviderConfig) -> Path:
+    """Return the Hugging Face cache directory for the ONNX model assets.
+
+    ``config.model_cache_dir`` wins when set. Otherwise the directory is
+    ``$XDG_CACHE_HOME/contextunity/huggingface`` when ``XDG_CACHE_HOME`` is a
+    non-empty absolute path, else ``~/.cache/contextunity/huggingface``.
+    """
+    if config.model_cache_dir:
+        return Path(config.model_cache_dir).expanduser()
+    xdg_cache_home = Path(get_env("XDG_CACHE_HOME") or "")
+    cache_home = xdg_cache_home if xdg_cache_home.is_absolute() else Path.home() / ".cache"
+    return cache_home / "contextunity" / "huggingface"
+
+
 class ImportlibOnnxDependencies:
     """Production ONNX adapter: current importlib imports and Hub prefetch."""
 
@@ -119,7 +133,7 @@ class ImportlibOnnxDependencies:
                 f"Unsupported ONNX embedding model: {config.model}; supported={_MODEL}"
             )
         hub_module = self._hub if self._hub is not None else _import_onnx_module("huggingface_hub")
-        cache_dir = Path(config.model_cache_dir or "~/.cache/contextunity/huggingface").expanduser()
+        cache_dir = resolve_model_cache_dir(config)
         local_files_only = (get_env("HF_HUB_OFFLINE") or "").strip().lower() in {
             "1",
             "true",

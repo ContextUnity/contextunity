@@ -404,6 +404,52 @@ def test_onnx_provider_downloads_external_model_data() -> None:
     ]
 
 
+class _CacheDirRecordingHub:
+    def __init__(self) -> None:
+        self.cache_dirs: set[Path] = set()
+
+    def hf_hub_download(self, *, cache_dir: Path, filename: str, **_: object) -> str:
+        self.cache_dirs.add(cache_dir)
+        return filename
+
+
+@pytest.mark.parametrize(
+    ("xdg_cache_home", "model_cache_dir", "expected"),
+    [
+        ("{tmp}/xdg", None, "{tmp}/xdg/contextunity/huggingface"),
+        (None, None, "{tmp}/home/.cache/contextunity/huggingface"),
+        ("", None, "{tmp}/home/.cache/contextunity/huggingface"),
+        ("relative/cache", None, "{tmp}/home/.cache/contextunity/huggingface"),
+        ("{tmp}/xdg", "{tmp}/models", "{tmp}/models"),
+    ],
+    ids=["xdg_cache_home", "home_default", "empty_xdg", "relative_xdg_ignored", "explicit_wins"],
+)
+def test_onnx_model_cache_dir_precedence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    xdg_cache_home: str | None,
+    model_cache_dir: str | None,
+    expected: str,
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    if xdg_cache_home is None:
+        monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    else:
+        monkeypatch.setenv("XDG_CACHE_HOME", xdg_cache_home.format(tmp=tmp_path))
+    config = EmbeddingProviderConfig(
+        provider="onnx",
+        space_id="embeddinggemma-768-v1",
+        model="onnx-community/embeddinggemma-300m-ONNX",
+        dimension=768,
+        model_cache_dir=None if model_cache_dir is None else model_cache_dir.format(tmp=tmp_path),
+    )
+    hub = _CacheDirRecordingHub()
+
+    _ = ImportlibOnnxDependencies(hub=hub).prefetch_assets(config)
+
+    assert hub.cache_dirs == {Path(expected.format(tmp=tmp_path))}
+
+
 def test_onnx_prefetch_rejects_unsupported_model() -> None:
     config = EmbeddingProviderConfig(
         provider="onnx",

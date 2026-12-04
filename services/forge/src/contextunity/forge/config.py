@@ -14,6 +14,7 @@ from contextunity.core.config import (
     ServiceConfigRegistry,
     get_env,
     load_service_config,
+    prepare_default_state_db,
 )
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.operator_credentials import is_loopback_host
@@ -54,9 +55,13 @@ class ForgeConfig(ServiceConfig):
         description="Shield project id (contextforge)",
     )
     http_port: int = Field(default=8300, description="Starlette HTTP port")
-    data_dir: str = Field(
-        default_factory=lambda: str(Path.home() / ".contextunity" / "forge"),
-        description="Runtime data directory (Agent SQLite store, grid prefs)",
+    data_dir: str | None = Field(
+        default=None,
+        min_length=1,
+        description=(
+            "Explicit runtime data directory (Agent SQLite store, grid prefs); "
+            "unset selects <config dir>/db/forge"
+        ),
     )
     dashboard_password: str = Field(
         default="",
@@ -81,12 +86,18 @@ class ForgeConfig(ServiceConfig):
             return self.session_secret.strip()
         return "forge-dev-session"
 
-    @property
-    def data_path(self) -> Path:
-        """Runtime data directory as a Path (created on access)."""
-        p = Path(self.data_dir)
-        p.mkdir(parents=True, exist_ok=True)
-        return p
+    def state_db_path(self, name: str) -> Path:
+        """Return the path of the Forge SQLite database file ``name``.
+
+        An explicit ``data_dir`` is created when missing and returned joined
+        with ``name``. Otherwise the path is ``<config dir>/db/forge/<name>`` in
+        an owner-only directory.
+        """
+        if self.data_dir is None:
+            return prepare_default_state_db(f"forge/{name}")
+        directory = Path(self.data_dir)
+        directory.mkdir(parents=True, exist_ok=True)
+        return directory / name
 
 
 def load_config(config_path: str | None = None) -> ForgeConfig:

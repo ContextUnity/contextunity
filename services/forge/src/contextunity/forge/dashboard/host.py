@@ -122,13 +122,13 @@ _prefs_lock = threading.Lock()
 
 
 def default_sqlite_prefs() -> SqlitePrefs:
-    """Process singleton SqlitePrefs under Forge data_dir."""
+    """Process singleton SqlitePrefs at the Forge ``grid_prefs.sqlite`` state path."""
     global _default_prefs
     if _default_prefs is not None:
         return _default_prefs
     with _prefs_lock:
         if _default_prefs is None:
-            db_path = get_config().data_path / "grid_prefs.sqlite"
+            db_path = get_config().state_db_path("grid_prefs.sqlite")
             _default_prefs = SqlitePrefs(db_path)
         return _default_prefs
 
