@@ -29,13 +29,14 @@ pytestmark = pytest.mark.inproc
 
 
 @pytest.fixture
-def brain_grpc_addr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
-    """Real in-process Brain gRPC server with the synapses feature flag enabled."""
+def brain_grpc_addr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[str]:
+    """Real in-process Brain gRPC server; Synapses and UDB are enabled unless parametrized ``False``."""
     from contextunity.brain.core.config import BrainConfig
     from contextunity.brain.core.config import reset_core_config as reset_brain_config
 
-    monkeypatch.setenv("CU_BRAIN_SYNAPSES_ENABLED", "true")
-    monkeypatch.setenv("CU_BRAIN_UDB_ENABLED", "true")
+    gates = "true" if getattr(request, "param", True) else "false"
+    monkeypatch.setenv("CU_BRAIN_SYNAPSES_ENABLED", gates)
+    monkeypatch.setenv("CU_BRAIN_UDB_ENABLED", gates)
     reset_brain_config()
 
     server_port: list[int] = []
@@ -371,6 +372,37 @@ class TestAgentCommands:
             "Graph 'missing-agent' not registered in multi-graph map for 'cli-test-project'"
         )
 
+    @pytest.mark.parametrize("scoped", [False, True], ids=["local-platform-admin", "local-scoped"])
+    def test_agent_run_rejects_platform_bound_operator_before_any_router_call(
+        self, scoped: bool, signed_local_token: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Both CLI-minted local profiles are PlatformBound, so no RouterClient is ever built."""
+        from contextunity.cli.client import CLIClient
+        from contextunity.cli.main import app
+        from contextunity.core.operator_auth import mint_local_operator_token
+
+        bearer = signed_local_token
+        if scoped:
+            bearer, _token, _exp = mint_local_operator_token(
+                platform_secret="cli-platform-secret", allowed_tenants=("cli-platform",)
+            )
+        monkeypatch.setenv("CU_TOKEN", bearer)
+        router_clients: list[object] = []
+
+        def _record_router_client(client: CLIClient) -> None:
+            router_clients.append(client)
+
+        monkeypatch.setattr(CLIClient, "router", _record_router_client)
+
+        result = runner.invoke(app, ["agent", "run", "cli-test-project:coder", "--url", "127.0.0.1:1"])
+
+        assert result.exit_code == 1
+        assert isinstance(result.exception, SystemExit), repr(result.exception)
+        assert "platform-bound and cannot execute a graph" in result.output
+        assert "--token or CU_TOKEN" in result.output
+        assert "Traceback" not in result.output
+        assert router_clients == []
+
     def test_agent_traces(self, brain_grpc_addr: str, signed_local_token: str, monkeypatch: pytest.MonkeyPatch):
         from contextunity.cli.main import app
 
@@ -557,6 +589,50 @@ class TestDebugCommands:
         )
         assert denied.exit_code != 0
         assert case_id not in denied.output
+
+
+@pytest.mark.parametrize("brain_grpc_addr", [False], indirect=True, ids=["default-off-gates"])
+@pytest.mark.parametrize(
+    ("command", "yaml_key", "env_var"),
+    [
+        pytest.param(("memory", "synapses", "query"), "synapses.enabled", "CU_BRAIN_SYNAPSES_ENABLED", id="query"),
+        pytest.param(
+            ("memory", "synapses", "record", "--agent-id", "agent-cli", "--action-type", "tool_call"),
+            "synapses.enabled",
+            "CU_BRAIN_SYNAPSES_ENABLED",
+            id="record",
+        ),
+        pytest.param(("debug", "cases"), "udb.enabled", "CU_BRAIN_UDB_ENABLED", id="debug-cases"),
+    ],
+)
+def test_default_off_brain_feature_exits_with_config_remedy(
+    command: tuple[str, ...],
+    yaml_key: str,
+    env_var: str,
+    brain_grpc_addr: str,
+    signed_local_token: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Brain feature that ships disabled yields the exact key to set, not a traceback."""
+    from contextunity.cli.main import app
+
+    _ = signed_local_token
+    monkeypatch.setenv(
+        "CU_TOKEN",
+        _scoped_bearer(
+            permissions=("memory:read", "memory:write", "trace:read", "admin:read"),
+            allowed_tenants=("cli-platform",),
+        ),
+    )
+
+    result = runner.invoke(app, [*command, "--tenant", "cli-platform", "--url", brain_grpc_addr])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit), repr(result.exception)
+    assert f"`{yaml_key}: true` in brain.yml under CU_CONFIG_DIR" in result.output
+    assert f"{env_var}=true" in result.output
+    assert "restart Brain" in result.output
+    assert "Traceback" not in result.output
 
 
 class TestMemorySynapseCommands:

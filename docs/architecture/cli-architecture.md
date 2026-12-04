@@ -59,6 +59,23 @@ Secret-like keys are stripped from YAML/TOML; secrets come from environment vari
 | `contextunity up` | CLI | Resolves `cli.default_target`; the `local` target runs `local up`, `stack:*` targets are rejected |
 | `contextunity local start\|status\|stop [--profile]` | `UserSystemdManager` (`systemd --user`) | Background profile-scoped local service lifecycle without PID-file races |
 | `contextunity tui` | Loopback read-only Textual client | Attaches to local loopback services via `LocalTuiTargetResolver` and `ServiceHealthReader`, rendering redacted bounded journal logs without minting tokens |
+| `contextunity status [--json] [--watch]` | CLI + Core `ServiceHealthReader` | Reports liveness and degradation per service; exits 1 when health cannot be determined or a directly probed local service is not serving |
+
+### Service health source
+
+`contextunity status` and the TUI health panel read one source, [`read_service_health`](../../packages/cli/src/contextunity/cli/service_health.py):
+
+| Configuration | Source | Row shape (`--json`) |
+|---|---|---|
+| `redis.enabled: true` | Registry rows from `ServiceHealthReader.read` | `ServiceHealthView`: `identity`, `liveness`, `degradation`, `signals` |
+| `redis.enabled: false` and `cli.default_target: local` (the `local init` default) | Direct probe of `brain_url`, `router_url`, `worker_url` through the official gRPC health service, and Forge `http://127.0.0.1:<forge.http_port>/healthz` when Forge is installed | `LocalServiceProbe`: `source: "local_direct_probe"`, `service`, `endpoint` (userinfo, query, and fragment redacted), `liveness`, `degradation: "unknown"` |
+| `redis.enabled: false` and any other target | None | `[]` (exit 1) |
+
+A direct probe has no registry identity, so it carries no `runtime_id` and its degradation is always `unknown`. `liveness` is `serving`, `not_serving`, `unreachable`, or `unavailable` (endpoint rejected or unresolvable). `local up` runs each local gRPC server as a [`LocalGrpcRuntime`](../../packages/cli/src/contextunity/cli/local/service_process.py), which installs the official health service the probe reads, reports SERVING after start, and reports NOT_SERVING before a graceful stop. `status --watch` repeats until interrupted and exits with the result of its last reading.
+
+### Local write path and default-off Brain features
+
+`contextunity local blackboard-smoke` is the Brain write and read path that works on the default local configuration: it attenuates the stored `local-platform-admin` profile token to `memory:read`/`memory:write` for one tenant and signs it with the `CU_PLATFORM_SECRET` root under the admission rule in [operator-auth.md](../reference/operator-auth.md#permission-model). `synapses.enabled`, `udb.enabled`, `cell_edges.enabled`, `engrams.enabled`, and `engram_view.enabled` default to `false` in Brain. `memory` and `debug` commands that reach a disabled Synapse or UDB gate exit 1 and name the key to set: `synapses.enabled: true` or `udb.enabled: true` in `brain.yml` under `CU_CONFIG_DIR`, or `CU_BRAIN_SYNAPSES_ENABLED=true` / `CU_BRAIN_UDB_ENABLED=true`, followed by a Brain restart.
 
 Dependency-backed stacks (PostgreSQL, Redis, Temporal) run from the repository `docker-compose.yml` or the Ansible deployment in `infrastructure/`; the CLI has no `stack` command group.
 

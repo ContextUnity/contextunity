@@ -34,11 +34,12 @@ class _CliTargetConfig(Protocol):
 
 @dataclass(frozen=True)
 class LocalTuiTarget:
-    """One verified local operator credential coupled to one Router target."""
+    """One verified local operator credential, its stored signed bearer, and one Router target."""
 
     profile: str
     router_url: str
     token: ContextToken
+    bearer: str
 
 
 class LocalTuiTargetResolver:
@@ -112,7 +113,7 @@ class LocalTuiTargetResolver:
         if not token.has_permission(Permissions.ROUTER_INTROSPECT):
             self._renewal_required(profile_name, "credential lacks router:introspect")
 
-        return LocalTuiTarget(profile=profile_name, router_url=router_url, token=token)
+        return LocalTuiTarget(profile=profile_name, router_url=router_url, token=token, bearer=stored["token"])
 
     def _validate_profile(self, profile_name: str, profile: CredentialProfile, *, brain_url: str) -> None:
         if profile["kind"] != KIND_LOCAL_PLATFORM_ADMIN:

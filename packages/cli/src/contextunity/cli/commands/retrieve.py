@@ -53,7 +53,7 @@ def _retrieve_request(
 async def _retrieve(
     *,
     request: RetrieveContextRequest,
-    profile: str,
+    profile: str | None,
     url: str | None,
     token: str | None,
 ) -> RetrieveContextResult:
@@ -81,7 +81,7 @@ def retrieve_context_command(
     scope_mode: Annotated[str, typer.Option("--scope-mode")] = "tenant",
     scope_path: Annotated[str | None, typer.Option("--scope-path")] = None,
     scope_max_depth: Annotated[int | None, typer.Option("--scope-max-depth")] = None,
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: Annotated[str | None, typer.Option("--profile")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
     token: Annotated[str | None, typer.Option("--token")] = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,

@@ -172,7 +172,7 @@ async def _authorized_view_or_markdown(
 @engrams_app.command("propose")
 def engrams_propose(
     input_path: Annotated[Path, typer.Option("--input", help="Validated Engram proposal JSON file.")],
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: Annotated[str | None, typer.Option("--profile")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
     token: Annotated[str | None, typer.Option("--token")] = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
@@ -185,7 +185,7 @@ def engrams_propose(
 
 async def _engrams_propose_impl(
     proposal: ProposeEngramInput,
-    profile: str,
+    profile: str | None,
     url: str | None,
     token: str | None,
 ) -> EngramRecord:
@@ -200,7 +200,7 @@ async def _engrams_propose_impl(
 @engrams_app.command("curate")
 def engrams_curate(
     input_path: Annotated[Path, typer.Option("--input", help="Validated Engram command JSON file.")],
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: Annotated[str | None, typer.Option("--profile")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
     token: Annotated[str | None, typer.Option("--token")] = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
@@ -213,7 +213,7 @@ def engrams_curate(
 
 async def _engrams_curate_impl(
     command: EngramCommand,
-    profile: str,
+    profile: str | None,
     url: str | None,
     token: str | None,
 ) -> EngramRecord:
@@ -227,7 +227,7 @@ async def _engrams_curate_impl(
 
 @engrams_app.command("list")
 def engrams_list(
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: Annotated[str | None, typer.Option("--profile")] = None,
     limit: Annotated[int, typer.Option("--limit", min=1, max=100)] = 100,
     url: Annotated[str | None, typer.Option("--url")] = None,
     token: Annotated[str | None, typer.Option("--token")] = None,
@@ -240,7 +240,7 @@ def engrams_list(
 
 async def _engrams_list_impl(
     limit: int,
-    profile: str,
+    profile: str | None,
     url: str | None,
     token: str | None,
 ) -> list[EngramRecord]:
@@ -264,7 +264,7 @@ def engrams_show(
     engram_id: Annotated[str, typer.Option("--engram-id")],
     scope_mode: Annotated[str, typer.Option("--scope-mode")],
     scope_path: Annotated[str | None, typer.Option("--scope-path")] = None,
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: Annotated[str | None, typer.Option("--profile")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
     token: Annotated[str | None, typer.Option("--token")] = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
@@ -281,7 +281,7 @@ def engrams_show(
 async def _engrams_show_impl(
     engram_id: str,
     scope: SearchScope,
-    profile: str,
+    profile: str | None,
     url: str | None,
     token: str | None,
 ) -> EngramRecord | None:
@@ -298,7 +298,7 @@ def engrams_view(
     engram_id: Annotated[str, typer.Option("--engram-id")],
     scope_mode: Annotated[str, typer.Option("--scope-mode")],
     scope_path: Annotated[str | None, typer.Option("--scope-path")] = None,
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: Annotated[str | None, typer.Option("--profile")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
     token: Annotated[str | None, typer.Option("--token")] = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
@@ -316,7 +316,7 @@ def engrams_view(
 
 
 async def _engrams_view_impl(
-    engram_id: str, scope: SearchScope, profile: str, url: str | None, token: str | None
+    engram_id: str, scope: SearchScope, profile: str | None, url: str | None, token: str | None
 ) -> tuple[EngramRecord, EngramViewIndex | None] | None:
     client = cli_client.create_cli_client(profile=profile, tenant=None, url=url, token=token)
     brain = client.brain()
@@ -332,7 +332,7 @@ def engrams_focus(
     scope_mode: Annotated[str, typer.Option("--scope-mode")],
     line_id: Annotated[str, typer.Option("--line-id")],
     scope_path: Annotated[str | None, typer.Option("--scope-path")] = None,
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: Annotated[str | None, typer.Option("--profile")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
     token: Annotated[str | None, typer.Option("--token")] = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
@@ -355,7 +355,7 @@ async def _engrams_focus_impl(
     engram_id: str,
     scope: SearchScope,
     line_id: str,
-    profile: str,
+    profile: str | None,
     url: str | None,
     token: str | None,
 ) -> tuple[EngramRecord, EngramViewFocusResponse | None] | None:

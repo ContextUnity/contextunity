@@ -253,41 +253,47 @@ def status(
         typer.Option("--watch", help="Continuously reconcile full service-health state."),
     ] = False,
 ) -> None:
-    """Check transport liveness and optional degradation as separate states."""
+    """Report service liveness and degradation; exit 1 when undetermined or a local service is not serving.
+
+    ``--watch`` repeats until interrupted and exits with the result of its last reading.
+    """
     import asyncio
     import json
 
     from contextunity.cli.config import get_cli_config
     from contextunity.cli.local import LocalSupervisor, redact_endpoint_for_display
+    from contextunity.cli.service_health import (
+        HEALTH_UNAVAILABLE_MESSAGE,
+        describe_health_row,
+        health_is_determined_and_serving,
+        read_service_health,
+    )
+    from contextunity.core.service_health.models import ServiceHealthView
     from contextunity.core.service_health.reader import ServiceHealthReader
 
+    healthy = False
+
     async def _run() -> None:
-        reader = ServiceHealthReader(get_cli_config())
+        nonlocal healthy
+        config = get_cli_config()
+        reader = ServiceHealthReader(config)
         try:
             while True:
-                views = await reader.read()
+                rows = await read_service_health(reader, config)
                 if json_output:
-                    console.print(
-                        json.dumps(
-                            [view.model_dump(mode="json") for view in views],
-                            sort_keys=True,
-                        )
-                    )
-                elif not views:
-                    console.print("Service health unavailable: no typed live registry rows.")
+                    typer.echo(json.dumps([row.model_dump(mode="json") for row in rows], sort_keys=True))
+                elif not rows:
+                    console.print(HEALTH_UNAVAILABLE_MESSAGE)
                 else:
                     console.print("[bold green]Service Health:[/bold green]")
-                    for view in views:
-                        identity = view.identity
-                        assert identity is not None
-                        console.print(
-                            f"- [bold cyan]{identity.service}[/bold cyan] ({identity.instance}) "
-                            f"liveness={view.liveness} degradation={view.degradation}"
-                        )
-                        for signal in view.signals:
-                            console.print(f"  - {signal.severity}: {signal.code.value} x{signal.count}")
+                    for row in rows:
+                        console.print(f"- {describe_health_row(row)}", markup=False, soft_wrap=True)
+                        if isinstance(row, ServiceHealthView):
+                            for signal in row.signals:
+                                console.print(f"  - {signal.severity}: {signal.code.value} x{signal.count}")
+                healthy = health_is_determined_and_serving(rows)
                 if not watch:
-                    break
+                    return
                 await asyncio.sleep(2)
         finally:
             await reader.aclose()
@@ -295,7 +301,7 @@ def status(
     try:
         asyncio.run(_run())
     except KeyboardInterrupt:
-        return
+        pass  # --watch ends on interrupt; the exit code reflects the last reading.
 
     if not json_output and not watch:
         external = LocalSupervisor.get_external_services_status()
@@ -305,6 +311,8 @@ def status(
                 display_endpoint = redact_endpoint_for_display(endpoint)
                 color = "green" if ok else "yellow"
                 console.print(f"- [{color}]{name}[/{color}] {display_endpoint} ({detail})")
+    if not healthy:
+        raise typer.Exit(1)
 
 
 @app.command("contracts")

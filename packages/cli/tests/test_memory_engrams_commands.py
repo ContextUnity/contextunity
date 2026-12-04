@@ -270,7 +270,7 @@ def test_curate_validates_local_file_then_forwards_operator_token(
     assert result.exit_code == 0, result.output
     assert brain.curate_commands == [command]
     assert brain.closed == 1
-    assert client_calls == [("default", None, "operator-bearer")]
+    assert client_calls == [(None, None, "operator-bearer")]
 
 
 def test_propose_forwards_authenticated_input_without_curating_or_rendering_markdown(
@@ -424,7 +424,7 @@ def test_list_uses_bounded_query_and_closes_client(monkeypatch: pytest.MonkeyPat
     assert brain.queries == [EngramQuery(limit=1)]
     assert brain.closed == 1
     assert str(brain.record.engram_id) in result.output
-    assert client_calls == [("default", None, "operator-bearer")]
+    assert client_calls == [(None, None, "operator-bearer")]
 
 
 def test_show_missing_engram_is_nonzero_and_closes_client(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -449,7 +449,7 @@ def test_show_missing_engram_is_nonzero_and_closes_client(monkeypatch: pytest.Mo
     assert "Engram unavailable or not found." in result.output
     assert len(brain.get_ids) == 1
     assert brain.closed == 1
-    assert client_calls == [("default", None, "operator-bearer")]
+    assert client_calls == [(None, None, "operator-bearer")]
 
 
 def test_show_renders_authorized_record(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -512,7 +512,7 @@ def test_view_renders_the_authorized_typed_projection(monkeypatch: pytest.Monkey
     ]
     assert brain.focus_requests == []
     assert brain.closed == 1
-    assert client_calls == [("default", None, "operator-bearer")]
+    assert client_calls == [(None, None, "operator-bearer")]
 
 
 def test_focus_uses_the_typed_view_request_and_renders_one_line(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -742,4 +742,4 @@ def test_engram_rpc_failures_close_client(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert result.exit_code != 0
     assert "secret Brain failure" not in result.output
     assert brain.closed == 1
-    assert client_calls == [("default", None, "operator-bearer")]
+    assert client_calls == [(None, None, "operator-bearer")]

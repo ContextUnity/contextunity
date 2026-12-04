@@ -86,24 +86,24 @@ def _http_server(handler: type[BaseHTTPRequestHandler]) -> Generator[int, None, 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("endpoint", ["8.8.8.8:80", "169.254.169.254:80"])
+@pytest.mark.parametrize("endpoint", ["8.8.8.8:80", "169.254.169.254:80", "0.0.0.0:80"])
 async def test_reader_rejects_non_private_registry_endpoint_before_probe_io(
     monkeypatch: pytest.MonkeyPatch,
     endpoint: str,
 ) -> None:
-    _patch_discover(
-        monkeypatch,
-        [
-            _row(
-                endpoint=endpoint,
-                service="forge",
-                target=ServiceHealthTarget(transport="http", health_path="/healthz"),
-            )
-        ],
-    )
-    views = await ServiceHealthReader(_config()).read()
+    target = ServiceHealthTarget(transport="http", health_path="/healthz")
+    _patch_discover(monkeypatch, [_row(endpoint=endpoint, service="forge", target=target)])
+    reader = ServiceHealthReader(_config())
+    views = await reader.read()
     assert len(views) == 1
     assert views[0].liveness == "unavailable"
+    assert await reader.probe_endpoint(endpoint, target) == "unavailable"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("endpoint", ["", "localhost", "http://127.0.0.1:80", "127.0.0.1:80/healthz", "127.0.0.1:0"])
+async def test_direct_probe_reports_a_malformed_endpoint_as_unavailable_without_raising(endpoint: str) -> None:
+    assert await ServiceHealthReader(_config()).probe_endpoint(endpoint, _TARGET) == "unavailable"
 
 
 @pytest.mark.asyncio

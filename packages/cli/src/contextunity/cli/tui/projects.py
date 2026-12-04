@@ -21,7 +21,7 @@ def introspect_registrations(target: LocalTuiTarget) -> list[IntrospectionProjec
     try:
         return fetch_introspection_registrations(
             router_url=target.router_url,
-            token=target.token,
+            token=target.bearer,
             timeout_s=3,
         )
     except Exception as exc:

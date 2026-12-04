@@ -25,7 +25,13 @@ from grpc_health.v1 import health_pb2, health_pb2_grpc
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from .config import ResolvedServiceDegradationConfig, resolve_service_degradation_config
-from .models import ServiceHealthView, ServiceLivenessState, ServiceName, ServiceRuntimeIdentity
+from .models import (
+    ServiceHealthTarget,
+    ServiceHealthView,
+    ServiceLivenessState,
+    ServiceName,
+    ServiceRuntimeIdentity,
+)
 from .redis import SnapshotReadResult, create_redis_degradation_store
 
 logger = get_contextunit_logger(__name__)
@@ -80,7 +86,8 @@ class _ResolvedEndpoint:
 _RESOLVER_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="service-health-dns")
 
 
-async def _resolve_safe_endpoint(endpoint: str, *, timeout_seconds: float) -> _ResolvedEndpoint:
+async def _resolve_safe_endpoint(endpoint: str, *, timeout_seconds: float) -> tuple[_ResolvedEndpoint, ...]:
+    """Resolve ``host:port`` to every address, rejecting the endpoint if any is outside the private network."""
     if "://" in endpoint or "/" in endpoint or "@" in endpoint:
         raise ValueError("service endpoint must be host:port only")
     try:
@@ -111,18 +118,19 @@ async def _resolve_safe_endpoint(endpoint: str, *, timeout_seconds: float) -> _R
         sockaddr = info[4]
         address_text = str(sockaddr[0]).split("%", maxsplit=1)[0]
         address = ipaddress.ip_address(address_text)
-        if (
+        # Loopback is checked first: ``::1`` also lies in the IPv6 reserved block.
+        if not address.is_loopback and (
             address.is_global
             or address.is_multicast
             or address.is_unspecified
             or address.is_reserved
             or address.is_link_local
-            or not (address.is_private or address.is_loopback)
+            or not address.is_private
         ):
             raise ValueError("service endpoint resolves outside the private service network")
         if address_text not in addresses:
             addresses.append(address_text)
-    return _ResolvedEndpoint(host=host, port=port, address=addresses[0])
+    return tuple(_ResolvedEndpoint(host=host, port=port, address=address) for address in addresses)
 
 
 @runtime_checkable
@@ -276,11 +284,7 @@ class ServiceHealthReader:
         store_failed: list[bool],
     ) -> ServiceHealthView:
         async with semaphore:
-            try:
-                liveness = await self._probe(row)
-            except Exception as exc:
-                logger.warning("Service-health probe unavailable: %s", type(exc).__name__)
-                liveness = "unavailable"
+            liveness = await self.probe_endpoint(row.endpoint, identity.target)
             degradation = "unknown"
             signals = ()
             if store is not None:
@@ -308,16 +312,30 @@ class ServiceHealthReader:
                 signals=signals,
             )
 
-    async def _probe(self, row: ServiceInfo) -> ServiceLivenessState:
-        target = row.health_target
-        assert target is not None
+    async def probe_endpoint(self, endpoint: str, target: ServiceHealthTarget) -> ServiceLivenessState:
+        """Probe one ``host:port`` through its closed health target without registry identity.
+
+        The endpoint must resolve only to private or loopback addresses. Each
+        resolved address is tried in resolver order until one answers. Returns
+        ``unavailable`` when the endpoint is rejected, unresolvable, or the
+        probe fails unexpectedly; this method does not raise.
+        """
         try:
-            endpoint = await _resolve_safe_endpoint(row.endpoint, timeout_seconds=self._timeouts.dns_seconds)
+            candidates = await _resolve_safe_endpoint(endpoint, timeout_seconds=self._timeouts.dns_seconds)
+            liveness: ServiceLivenessState = "unreachable"
+            for candidate in candidates:
+                liveness = await self._probe_address(candidate, target)
+                if liveness != "unreachable":
+                    break
+            return liveness
         except ServiceHealthReaderTimeoutError as exc:
             _log_timeout(exc)
             return "unavailable"
-        except (OSError, TimeoutError, ValueError):
+        except Exception as exc:
+            logger.warning("Service-health probe unavailable: %s", type(exc).__name__)
             return "unavailable"
+
+    async def _probe_address(self, endpoint: _ResolvedEndpoint, target: ServiceHealthTarget) -> ServiceLivenessState:
         if target.transport == "grpc":
             channel = None
             try:

@@ -85,6 +85,7 @@ def test_resolves_one_verified_platform_profile_to_loopback_target(monkeypatch: 
     assert target.profile == "local"
     assert target.router_url == "127.0.0.1:50050"
     assert target.token == _platform_token()
+    assert target.bearer == _platform_profile()["token"]
 
     default_target = _resolver().resolve(profile="local")
 

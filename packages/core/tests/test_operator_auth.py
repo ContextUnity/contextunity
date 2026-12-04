@@ -1,5 +1,6 @@
 """Local operator authorization profile tests."""
 
+import pytest
 from contextunity.core.authz import authorize
 from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.operator_auth import mint_local_operator_token
@@ -46,3 +47,46 @@ def test_platform_operator_can_introspect_router_registrations() -> None:
     assert token.allowed_tenants == ()
     assert decision.allowed
     assert has_introspection_access(token.permissions, "sample_project")
+
+
+@pytest.mark.parametrize(
+    ("allowed_tenants", "permissions"),
+    [
+        pytest.param(
+            None,
+            {
+                "admin:all",
+                "admin:read",
+                "brain:read",
+                "brain:write",
+                "brain:embed",
+                "docs:read",
+                "docs:write",
+                "trace:read",
+                "trace:artifacts:read",
+                "memory:read",
+                "router:introspect",
+            },
+            id="platform-admin",
+        ),
+        pytest.param(
+            ("tenant-a",),
+            {"admin:read", "brain:read", "trace:read", "trace:artifacts:read", "memory:read"},
+            id="tenant-scoped",
+        ),
+    ],
+)
+def test_local_operator_mint_grants_exactly_the_documented_permissions(
+    allowed_tenants: tuple[str, ...] | None,
+    permissions: set[str],
+) -> None:
+    """Neither local profile carries Router execution authority: it is project-bound (ADR-0017)."""
+    _bearer, token, _expires_at = mint_local_operator_token(
+        platform_secret="test-platform-secret",
+        allowed_tenants=allowed_tenants,
+    )
+
+    assert set(token.permissions) == permissions
+    assert token.project_binding == PlatformBound()
+    assert not token.has_permission(Permissions.ROUTER_EXECUTE)
+    assert not token.has_permission(Permissions.ROUTER_EXECUTE_TOOL)

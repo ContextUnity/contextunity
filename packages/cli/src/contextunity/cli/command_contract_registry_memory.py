@@ -41,7 +41,7 @@ MEMORY_CONTRACTS: tuple[CommandContract, ...] = (
         output_modes=("rich", "json"),
         event_behavior="Read-only query, no event emission.",
         local_parity=True,
-        failure_behavior="Missing token or Brain RPC error exits non-zero.",
+        failure_behavior="Missing token or Brain RPC error exits non-zero; a disabled synapses gate exits 1 with the config key to set.",
         phase="P2",
     ),
     CommandContract(
@@ -53,7 +53,7 @@ MEMORY_CONTRACTS: tuple[CommandContract, ...] = (
         output_modes=("rich", "json"),
         event_behavior="Writes one BrainSynapse row; oversized --action-data is PassByRef-converted server-side.",
         local_parity=True,
-        failure_behavior="Validation error or Brain RPC error exits non-zero.",
+        failure_behavior="Validation error or Brain RPC error exits non-zero; a disabled synapses gate exits 1 with the config key to set.",
         phase="P2",
     ),
     CommandContract(

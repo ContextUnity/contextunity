@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextunity.cli.local.env import redact_endpoint_for_display
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.operator_credentials import (
     TARGET_LOCAL,
@@ -31,7 +32,8 @@ def validate_profile_for_use(profile: CredentialProfile, *, brain_url: str) -> N
     if stored_brain and normalize_service_url(stored_brain) != resolved:
         raise ConfigurationError(
             "Credential audience mismatch: profile brain_url="
-            f"{stored_brain!r} but CLI resolves Brain URL {resolved!r}. "
+            f"{redact_endpoint_for_display(stored_brain)!r} but CLI resolves Brain URL "
+            f"{redact_endpoint_for_display(resolved)!r}. "
             "Re-run login for the intended target or set CU_OPERATOR_PROFILE.",
             code="CONFIGURATION_ERROR",
         )

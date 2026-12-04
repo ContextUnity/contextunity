@@ -311,19 +311,34 @@ async def test_reader_skips_one_malformed_registry_row_without_losing_valid_peer
 
 
 @pytest.mark.asyncio
-async def test_grpc_probe_reaches_validated_address_through_real_channel(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("answers", "expected"),
+    [
+        pytest.param(("127.0.0.1",), "serving", id="single-address"),
+        pytest.param(("::1", "127.0.0.1"), "serving", id="ipv6-loopback-first-without-listener"),
+    ],
+)
+async def test_grpc_probe_reaches_validated_address_through_real_channel(
+    monkeypatch: pytest.MonkeyPatch,
+    answers: tuple[str, ...],
+    expected: str,
+) -> None:
+    """Registry rows and direct probes try every validated DNS answer in order."""
     async with _serving_worker() as port:
         calls: list[tuple[str, object]] = []
 
         def lookup(host: str, port_num: object, *_args: object, **_kwargs: object) -> list[object]:
             calls.append((host, port_num))
-            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port_num))]
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port_num)) for address in answers]
 
         monkeypatch.setattr(socket, "getaddrinfo", lookup)
         _patch_discover(monkeypatch, [_row(endpoint=f"worker.internal:{port}")])
-        views = await ServiceHealthReader(_config()).read()
-    assert views[0].liveness == "serving"
-    assert calls == [("worker.internal", port)]
+        reader = ServiceHealthReader(_config(), timeouts=ServiceHealthReaderTimeouts(probe_seconds=0.5))
+        views = await reader.read()
+        direct = await reader.probe_endpoint(f"worker.internal:{port}", _WORKER_TARGET)
+    assert views[0].liveness == expected
+    assert direct == expected
+    assert calls == [("worker.internal", port), ("worker.internal", port)]
 
 
 @pytest.mark.asyncio

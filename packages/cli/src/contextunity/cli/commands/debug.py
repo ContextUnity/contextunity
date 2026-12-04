@@ -9,12 +9,14 @@ from uuid import UUID
 
 import typer
 from contextunity.cli.client import CLIClient
+from contextunity.cli.feature_gates import FeatureGateGroup
 from contextunity.core.udb import DebugCase, DebugCaseQuery, DebugCaseState
 from rich.console import Console
 from rich.table import Table
 
 debug_app = typer.Typer(
     name="debug",
+    cls=FeatureGateGroup,
     help="Inspect Brain-owned DebugCases through the typed SDK.",
     no_args_is_help=True,
 )
@@ -23,7 +25,7 @@ console = Console()
 
 def _client(
     *,
-    profile: str,
+    profile: str | None,
     tenant: str,
     url: str | None,
     token: str | None,
@@ -34,7 +36,7 @@ def _client(
 @debug_app.command("cases")
 def debug_cases(
     tenant: Annotated[str, typer.Option("--tenant", "-t")],
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: Annotated[str | None, typer.Option("--profile")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
     token: Annotated[str | None, typer.Option("--token")] = None,
     state: Annotated[DebugCaseState | None, typer.Option("--state")] = None,
@@ -66,7 +68,7 @@ def debug_cases(
 async def _debug_cases_impl(
     *,
     tenant: str,
-    profile: str,
+    profile: str | None,
     url: str | None,
     token: str | None,
     state: DebugCaseState | None,
@@ -100,7 +102,7 @@ async def _debug_cases_impl(
 def debug_case(
     case_id: Annotated[UUID, typer.Argument()],
     tenant: Annotated[str, typer.Option("--tenant", "-t")],
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: Annotated[str | None, typer.Option("--profile")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
     token: Annotated[str | None, typer.Option("--token")] = None,
     history_limit: Annotated[int, typer.Option("--history-limit", min=1, max=100)] = 20,
@@ -124,7 +126,7 @@ async def _debug_case_impl(
     *,
     case_id: UUID,
     tenant: str,
-    profile: str,
+    profile: str | None,
     url: str | None,
     token: str | None,
     history_limit: int,

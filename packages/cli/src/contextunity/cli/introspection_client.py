@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from contextunity.core.tokens import ContextToken
 from contextunity.core.types import is_json_dict, is_object_dict, is_object_list
 from contextunity.router.service.introspection_contract import (
     IntrospectionGraphEdgeJsonWire,
@@ -206,26 +205,20 @@ def extract_introspection_projects(payload: Mapping[str, object]) -> list[Intros
 def fetch_introspection_registrations(
     *,
     router_url: str,
-    token: str | ContextToken,
+    token: str,
     project_id: str | None = None,
     timeout_s: float = 3,
 ) -> list[IntrospectionProjectWire]:
-    """Call ``IntrospectRegistrations`` and return parsed project contracts."""
+    """Call ``IntrospectRegistrations`` with an already-signed bearer and return parsed project contracts.
+
+    ``token`` is forwarded verbatim as the ``Authorization`` bearer; this client never signs.
+    """
     from contextunity.core import router_pb2_grpc
     from contextunity.core.contextunit_pb2 import ContextUnit
     from contextunity.core.grpc_utils import create_channel_sync
-    from contextunity.core.signing import get_signing_backend
-    from contextunity.core.token_utils import create_grpc_metadata_with_token
-    from contextunity.core.tokens import PlatformBound
     from google.protobuf import struct_pb2
 
-    backend_project_id = (
-        "platform"
-        if isinstance(token, ContextToken) and isinstance(token.project_binding, PlatformBound)
-        else project_id or "cli-introspect"
-    )
-    backend = get_signing_backend(project_id=backend_project_id)
-    metadata = create_grpc_metadata_with_token(token, backend=backend)
+    metadata = (("authorization", f"Bearer {token.strip().removeprefix('Bearer ')}"),)
 
     payload = struct_pb2.Struct()
     if project_id:

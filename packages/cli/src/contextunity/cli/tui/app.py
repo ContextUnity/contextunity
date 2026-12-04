@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar, Protocol, override
+from typing import TYPE_CHECKING, ClassVar, override
 
 from contextunity.cli.local.tui_target import LocalTuiTarget
 from contextunity.cli.tui.config import render_config_tab
@@ -16,13 +16,8 @@ from textual.containers import Horizontal, ScrollableContainer
 from textual.widgets import Footer, Header, Input, RichLog, TabbedContent, TabPane
 
 if TYPE_CHECKING:
-    from contextunity.core.service_health.models import ServiceHealthView
-
-
-class _HealthReader(Protocol):
-    async def read(self) -> tuple[ServiceHealthView, ...]: ...
-
-    async def aclose(self) -> None: ...
+    from contextunity.cli.config import CliConfig
+    from contextunity.cli.service_health import HealthReader
 
 
 class LocalTuiApp(App[None]):
@@ -51,21 +46,23 @@ class LocalTuiApp(App[None]):
         self,
         target: LocalTuiTarget,
         *,
-        health_reader: _HealthReader | None = None,
+        health_reader: HealthReader | None = None,
         max_log_lines: int | None = None,
+        config: CliConfig | None = None,
     ) -> None:
         super().__init__()
-        if health_reader is None or max_log_lines is None:
+        if config is None:
             from contextunity.cli.config import get_cli_config
 
             config = get_cli_config()
-            if health_reader is None:
-                from contextunity.core.service_health.reader import ServiceHealthReader
+        if health_reader is None:
+            from contextunity.core.service_health.reader import ServiceHealthReader
 
-                health_reader = ServiceHealthReader(config)
-            if max_log_lines is None:
-                max_log_lines = config.cli.tui.max_log_lines
+            health_reader = ServiceHealthReader(config)
+        if max_log_lines is None:
+            max_log_lines = config.cli.tui.max_log_lines
         self._target = target
+        self._config = config
         self._health_reader = health_reader
         self._max_log_lines = max_log_lines
         self._known_projects: set[str] = set()
@@ -184,21 +181,22 @@ class LocalTuiApp(App[None]):
     async def _refresh_health(self) -> None:
         log = self.query_one("#health-log", RichLog)
         _ = log.clear()
+        from contextunity.cli.service_health import (
+            HEALTH_UNAVAILABLE_MESSAGE,
+            describe_health_row,
+            read_service_health,
+        )
+
         try:
-            views = await self._health_reader.read()
+            rows = await read_service_health(self._health_reader, self._config)
         except Exception:
             log.write("Service health unavailable.")
             return
-        if not views:
-            log.write("Service health unavailable: no typed live registry rows.")
+        if not rows:
+            log.write(HEALTH_UNAVAILABLE_MESSAGE)
             return
-        for view in views:
-            identity = view.identity
-            if identity is None:
-                continue
-            log.write(
-                f"{identity.service}/{identity.instance}: liveness={view.liveness} degradation={view.degradation}"
-            )
+        for row in rows:
+            log.write(describe_health_row(row))
 
     @work(thread=True, exclusive=True, group="projects")
     def _load_projects(self) -> None:

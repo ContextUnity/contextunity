@@ -115,6 +115,7 @@ class LocalSupervisor:
             return
         try:
             from contextunity.brain.service.local import create_local_brain
+            from contextunity.cli.local.service_process import LocalGrpcRuntime
             from contextunity.router.service.local import create_local_router
             from contextunity.worker.local import create_local_worker
 
@@ -122,7 +123,13 @@ class LocalSupervisor:
             brain_srv = await create_local_brain()
             router_srv = await create_local_router()
             worker_srv = await create_local_worker()
-            self.grpc_servers.extend([brain_srv, router_srv, worker_srv])
+            self.grpc_servers.extend(
+                [
+                    LocalGrpcRuntime("brain", brain_srv),
+                    LocalGrpcRuntime("router", router_srv),
+                    LocalGrpcRuntime("worker", worker_srv),
+                ]
+            )
             _ = await asyncio.gather(*(srv.start() for srv in self.grpc_servers))
         except ImportError as error:
             console.print(f"[red]Failed to import local factories: {error}[/red]")

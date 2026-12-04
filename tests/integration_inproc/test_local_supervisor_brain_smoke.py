@@ -26,15 +26,23 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
+import signal
 import socket
 import sqlite3
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import AsyncGenerator, Callable, Generator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+import grpc
 import pytest
 from contextunity.core import TokenBuilder
 from contextunity.core.sdk.payload import get_dict_list, get_json_dict, get_required_str
+from grpc_health.v1 import health_pb2
+
+if TYPE_CHECKING:
+    from contextunity.cli.local.activation import LocalServiceName
 
 pytestmark = pytest.mark.inproc
 
@@ -81,6 +89,39 @@ def _isolate_local_brain(
         reset_core_config()
 
 
+_WATCHED_STOP_GRACE_SECONDS = 2.0
+_HealthWatch = grpc.aio.UnaryStreamCall[health_pb2.HealthCheckRequest, health_pb2.HealthCheckResponse]
+
+
+@asynccontextmanager
+async def _watch_health(port: int, service: str) -> AsyncGenerator[_HealthWatch]:
+    """Open the official health ``Watch`` stream for one local service; cancel it on exit."""
+    from contextunity.core.service_health import GRPC_HEALTH_SERVICE_NAMES
+
+    channel = grpc.aio.insecure_channel(f"127.0.0.1:{port}")
+    watch = channel.unary_stream(
+        "/grpc.health.v1.Health/Watch",
+        request_serializer=health_pb2.HealthCheckRequest.SerializeToString,
+        response_deserializer=health_pb2.HealthCheckResponse.FromString,
+    )
+    call = watch(
+        health_pb2.HealthCheckRequest(service=GRPC_HEALTH_SERVICE_NAMES[service]),
+        timeout=10,
+    )
+    try:
+        yield call
+    finally:
+        _ = call.cancel()
+        await channel.close()
+
+
+async def _next_status(watch: _HealthWatch) -> object:
+    message = await watch.read()
+    if not isinstance(message, health_pb2.HealthCheckResponse):
+        pytest.fail("health Watch stream ended before the expected status")
+    return message.status
+
+
 def _blackboard_row_count(db_path: Path) -> int:
     with sqlite3.connect(db_path) as db:
         row = db.execute("SELECT COUNT(*) FROM blackboard").fetchone()
@@ -98,12 +139,23 @@ async def test_create_local_brain_serves_real_blackboard_write_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextunity.brain.service.local import create_local_brain
+    from contextunity.cli.local.service_process import LocalGrpcRuntime
+    from contextunity.core.config import SharedConfig
     from contextunity.core.sdk import BrainClient
+    from contextunity.core.service_health import GRPC_HEALTH_SERVICE_NAMES, ServiceHealthTarget
+    from contextunity.core.service_health.reader import ServiceHealthReader
 
     with _isolate_local_brain(tmp_path, monkeypatch) as (db_path, port):
-        server = await create_local_brain()
-        await server.start()
+        runtime = LocalGrpcRuntime("brain", await create_local_brain())
+        await runtime.start()
         try:
+            # The CLI local runtime exposes the official health service `contextunity status` probes.
+            liveness = await ServiceHealthReader(SharedConfig()).probe_endpoint(
+                f"127.0.0.1:{port}",
+                ServiceHealthTarget(transport="grpc", health_service=GRPC_HEALTH_SERVICE_NAMES["brain"]),
+            )
+            assert liveness == "serving"
+
             token = TokenBuilder().mint_root(
                 user_ctx={},
                 permissions=("memory:read", "memory:write"),
@@ -126,8 +178,54 @@ async def test_create_local_brain_serves_real_blackboard_write_read(
             # The on-disk file this test is sandboxing against actually got used —
             # proves HOME redirection worked, not that the write silently no-op'd.
             assert db_path.exists()
+
+            # A watcher that is still connected during the graceful stop is told NOT_SERVING.
+            async with _watch_health(port, "brain") as watch:
+                assert await _next_status(watch) == health_pb2.HealthCheckResponse.SERVING
+                stopping = asyncio.create_task(runtime.stop(_WATCHED_STOP_GRACE_SECONDS))
+                assert await _next_status(watch) == health_pb2.HealthCheckResponse.NOT_SERVING
+            await stopping
         finally:
-            await server.stop(grace=2)
+            await runtime.stop(0)
+
+
+@pytest.mark.asyncio
+async def test_local_service_process_stops_gracefully_on_sigterm(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The subprocess entry (`_run`) owns the SIGTERM the supervisor sends and stops through its runtime."""
+    from contextunity.cli.local import service_process
+    from contextunity.core.config import SharedConfig
+    from contextunity.core.service_health import GRPC_HEALTH_SERVICE_NAMES, ServiceHealthTarget
+    from contextunity.core.service_health.reader import ServiceHealthReader
+
+    loop = asyncio.get_running_loop()
+    unowned_sigterm = asyncio.Event()
+    # Replaced by `_run`'s own handler; it only fires if `_run` stops owning SIGTERM.
+    loop.add_signal_handler(signal.SIGTERM, unowned_sigterm.set)
+    reader = ServiceHealthReader(SharedConfig())
+    target = ServiceHealthTarget(transport="grpc", health_service=GRPC_HEALTH_SERVICE_NAMES["brain"])
+    with _isolate_local_brain(tmp_path, monkeypatch) as (_db_path, port):
+        serving = asyncio.create_task(service_process._run("brain"))  # pyright: ignore[reportPrivateUsage]
+        try:
+            deadline = loop.time() + 10
+            while await reader.probe_endpoint(f"127.0.0.1:{port}", target) != "serving":
+                assert not serving.done(), "local brain process entry exited before serving"
+                assert loop.time() < deadline, "local brain process entry did not start serving"
+                await asyncio.sleep(0.05)
+
+            os.kill(os.getpid(), signal.SIGTERM)
+            await asyncio.wait_for(serving, timeout=10)
+
+            assert not unowned_sigterm.is_set()
+            assert await reader.probe_endpoint(f"127.0.0.1:{port}", target) == "unreachable"
+        finally:
+            if not serving.done():
+                _ = serving.cancel()
+                _ = await asyncio.gather(serving, return_exceptions=True)
+            # `_run` removed its handlers on the way out, so none is left behind on the test loop.
+            assert loop.remove_signal_handler(signal.SIGTERM) is unowned_sigterm.is_set()
 
 
 @pytest.mark.asyncio
@@ -169,3 +267,38 @@ async def test_local_brain_prunes_expired_blackboard_records_in_process(
             assert count == 0
         finally:
             await server.stop(grace=2)
+
+
+class _NotGrpcServer:
+    def __init__(self) -> None:
+        self.started = False
+
+    async def start(self) -> None:
+        self.started = True
+
+    async def stop(self, grace: float | None) -> None:
+        del grace
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("service", "make_server", "error"),
+    [
+        pytest.param("router", _NotGrpcServer, TypeError, id="factory-result-is-not-a-grpc-server"),
+        pytest.param("forge", grpc.aio.server, ValueError, id="service-without-grpc-health-target"),
+    ],
+)
+async def test_local_runtime_rejects_a_server_it_cannot_expose_health_for_before_starting_it(
+    service: LocalServiceName,
+    make_server: Callable[[], _NotGrpcServer | grpc.aio.Server],
+    error: type[Exception],
+) -> None:
+    from contextunity.cli.local.service_process import LocalGrpcRuntime
+
+    server = make_server()
+
+    with pytest.raises(error):
+        _ = LocalGrpcRuntime(service, server)
+
+    if isinstance(server, _NotGrpcServer):
+        assert not server.started

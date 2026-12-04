@@ -5,15 +5,7 @@ from __future__ import annotations
 from contextunity.core.config import get_env
 from contextunity.core.config.paths import resolve_operator_profile
 from contextunity.core.exceptions import ConfigurationError, SecurityError
-from contextunity.core.operator_credentials import (
-    TARGET_LOCAL,
-    brain_url_is_local,
-    credential_is_expired,
-    credential_target,
-    is_local_credential_kind,
-    load_profile,
-)
-from contextunity.core.tokens import PlatformBound
+from contextunity.core.operator_credentials import brain_url_is_local, load_profile
 
 
 def ensure_local_auth_ready(*, profile: str | None = None) -> None:
@@ -36,18 +28,12 @@ def ensure_local_auth_ready(*, profile: str | None = None) -> None:
         raise ConfigurationError("CU_PLATFORM_SECRET is missing; run `contextunity local init`")
 
     entry = load_profile(active_profile)
-    if (
-        entry is not None
-        and is_local_credential_kind(entry["kind"])
-        and credential_target(entry) == TARGET_LOCAL
-        and not credential_is_expired(entry)
-    ):
-        try:
-            from contextunity.cli.auth import verify_stored_token
+    if entry is not None:
+        from contextunity.cli.auth import verified_local_platform_token
 
-            verified = verify_stored_token(entry["token"])
-            if isinstance(verified.project_binding, PlatformBound):
-                return
+        try:
+            _ = verified_local_platform_token(entry)
+            return
         except (ConfigurationError, SecurityError):
             pass
 

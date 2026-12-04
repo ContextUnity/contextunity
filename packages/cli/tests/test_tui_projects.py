@@ -13,6 +13,7 @@ def _target() -> LocalTuiTarget:
     return LocalTuiTarget(
         profile="local",
         router_url="localhost:50050",
+        bearer="stored.local.bearer",
         token=ContextToken(
             token_id="stored-local-operator",
             project_binding=PlatformBound(),
@@ -28,7 +29,7 @@ def test_tui_introspection_uses_resolved_profile_target(monkeypatch: pytest.Monk
     def fake_fetch_introspection_registrations(
         *,
         router_url: str,
-        token: ContextToken,
+        token: str,
         timeout_s: float,
     ) -> list[projects.IntrospectionProjectWire]:
         calls["router_url"] = router_url
@@ -48,6 +49,6 @@ def test_tui_introspection_uses_resolved_profile_target(monkeypatch: pytest.Monk
     assert registrations == [{"project_id": "demo"}]
     assert calls == {
         "router_url": "localhost:50050",
-        "token": target.token,
+        "token": "stored.local.bearer",
         "timeout_s": 3,
     }

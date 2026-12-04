@@ -149,6 +149,17 @@ def test_contracts_export_declares_exact_engram_permissions_and_sdk_paths() -> N
         contract for contract in contracts if contract.get("command") == "contextunity local blackboard-smoke"
     )
     assert blackboard["capability"] == "memory:write"
+    assert "local-no-shield posture with CU_TOKEN unset" in str(blackboard["failure_behavior"])
+
+    agent_run = next(contract for contract in contracts if contract.get("command") == "contextunity agent run")
+    assert agent_run["capability"] == "router:execute"
+    assert "single-tenant token bound to the graph's project" in str(agent_run["tenant_behavior"])
+    assert "platform-bound credential" in str(agent_run["failure_behavior"])
+    assert "exits 1 before any Router call" in str(agent_run["failure_behavior"])
+
+    status = next(contract for contract in contracts if contract.get("command") == "contextunity status")
+    assert status["output_modes"] == ["rich", "json"]
+    assert "Exits 1" in str(status["failure_behavior"])
 
 
 def test_contracts_markdown_output_file_uses_registry_renderer(tmp_path: Path) -> None:

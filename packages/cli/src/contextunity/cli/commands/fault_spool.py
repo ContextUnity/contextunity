@@ -18,13 +18,13 @@ fault_spool_app = typer.Typer(
 console = Console()
 
 
-def _client(profile: str, router_url: str | None, token: str | None) -> CLIClient:
+def _client(profile: str | None, router_url: str | None, token: str | None) -> CLIClient:
     return CLIClient(profile=profile, router_url=router_url, token=token)
 
 
 @fault_spool_app.command("status")
 def status(
-    profile: Annotated[str, typer.Option("--profile")] = "local",
+    profile: Annotated[str | None, typer.Option("--profile")] = None,
     router_url: Annotated[str | None, typer.Option("--router-url")] = None,
     token: Annotated[str | None, typer.Option("--token")] = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
@@ -33,7 +33,7 @@ def status(
     asyncio.run(_status(profile, router_url, token, as_json))
 
 
-async def _status(profile: str, router_url: str | None, token: str | None, as_json: bool) -> None:
+async def _status(profile: str | None, router_url: str | None, token: str | None, as_json: bool) -> None:
     router = _client(profile, router_url, token).router()
     try:
         result = await router.get_fault_spool_status()
@@ -44,7 +44,7 @@ async def _status(profile: str, router_url: str | None, token: str | None, as_js
 
 @fault_spool_app.command("list")
 def list_records(
-    profile: Annotated[str, typer.Option("--profile")] = "local",
+    profile: Annotated[str | None, typer.Option("--profile")] = None,
     router_url: Annotated[str | None, typer.Option("--router-url")] = None,
     token: Annotated[str | None, typer.Option("--token")] = None,
     limit: Annotated[int, typer.Option("--limit")] = 20,
@@ -55,7 +55,7 @@ def list_records(
 
 
 async def _list_records(
-    profile: str,
+    profile: str | None,
     router_url: str | None,
     token: str | None,
     limit: int,

@@ -123,3 +123,46 @@ def test_fetch_introspection_registrations_uses_core_channel_builder(
     assert calls == ["localhost:50051"]
     assert closed is True
     assert [row.get("project_id") for row in rows] == ["demo"]
+
+
+def test_fetch_introspection_forwards_the_stored_bearer_and_never_signs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The client holds no signing path: the bearer is sent verbatim and no backend is installed."""
+    import contextunity.core.grpc_utils as grpc_utils
+    from contextunity.cli.introspection_client import fetch_introspection_registrations
+    from contextunity.core import router_pb2_grpc
+    from contextunity.core.contextunit_pb2 import ContextUnit
+    from contextunity.core.exceptions import ConfigurationError
+    from contextunity.core.signing import get_signing_backend, reset_signing_backend
+
+    sent: list[object] = []
+
+    class _Channel:
+        def close(self) -> None:
+            return None
+
+    class _Stub:
+        def __init__(self, channel: object) -> None:
+            del channel
+
+        def IntrospectRegistrations(self, _unit: ContextUnit, *, metadata: object, timeout: float) -> ContextUnit:
+            del timeout
+            sent.append(metadata)
+            return ContextUnit()
+
+    def open_channel(target: str) -> _Channel:
+        del target
+        return _Channel()
+
+    monkeypatch.setenv("CU_PLATFORM_SECRET", "introspection-secret")
+    monkeypatch.setattr(grpc_utils, "create_channel_sync", open_channel)
+    monkeypatch.setattr(router_pb2_grpc, "RouterServiceStub", _Stub)
+    reset_signing_backend()
+
+    rows = fetch_introspection_registrations(router_url="localhost:50050", token="platform.bearer.sig")
+
+    assert rows == []
+    assert sent == [(("authorization", "Bearer platform.bearer.sig"),)]
+    with pytest.raises(ConfigurationError, match="No signing backend configured"):
+        _ = get_signing_backend()

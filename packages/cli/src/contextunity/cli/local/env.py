@@ -152,12 +152,12 @@ def redact_endpoint_for_display(endpoint: str) -> str:
         except Exception:
             return "***"
 
-    # host-style with embedded credentials: user:pass@host:port
-    if "@" in value:
-        _userinfo, hostport = value.rsplit("@", 1)
-        return f"***@{hostport}"
-
-    return value
+    # host-style: user:pass@host:port?query#fragment — keep only host:port.
+    hostport = value.rsplit("@", 1)[-1]
+    for marker in ("?", "#"):
+        if marker in hostport:
+            hostport = f"{hostport.split(marker, 1)[0]}{marker}***"
+    return f"***@{hostport}" if "@" in value else hostport
 
 
 # ── Logging setup ─────────────────────────────────────────────────

@@ -70,6 +70,8 @@ def test_grpc_servicer_context_protocol_matches_aio_shape() -> None:
         ("BRAIN_OPERATION_CONFLICT", grpc.StatusCode.ABORTED),
         ("BRAIN_STALE_SOURCE_REVISION", grpc.StatusCode.ABORTED),
         ("BRAIN_SOURCE_LIFECYCLE_STATE_ERROR", grpc.StatusCode.FAILED_PRECONDITION),
+        ("BRAIN_SYNAPSES_DISABLED", grpc.StatusCode.FAILED_PRECONDITION),
+        ("BRAIN_UDB_DISABLED", grpc.StatusCode.FAILED_PRECONDITION),
         ("WORKER_VALIDATION_ERROR", grpc.StatusCode.INVALID_ARGUMENT),
         ("WORKER_SCHEDULE_BUSY", grpc.StatusCode.ABORTED),
     ],

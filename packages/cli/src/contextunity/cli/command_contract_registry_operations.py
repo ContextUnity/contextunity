@@ -31,14 +31,14 @@ OPERATIONS_CONTRACTS: tuple[CommandContract, ...] = (
     ),
     CommandContract(
         command="contextunity agent run",
-        capability="agent:execute",
+        capability="router:execute",
         service_owner="router",
         api_path="grpc:RouterService/ExecuteAgent",
-        tenant_behavior="Tenant derived from the resolved token — never passed in-band; a mismatch is rejected server-side.",
+        tenant_behavior="Tenant derived from a single-tenant token bound to the graph's project — never passed in-band; a mismatch is rejected server-side.",
         output_modes=("rich", "json"),
         event_behavior="Executes the named graph; Router emits its own trace/provenance events.",
         local_parity=True,
-        failure_behavior="Unknown graph, Shield block, or RPC error exits non-zero.",
+        failure_behavior="A platform-bound credential (any CLI-minted local profile) exits 1 before any Router call; unknown graph, Shield block, or RPC error exits non-zero.",
         phase="P2",
     ),
     CommandContract(
