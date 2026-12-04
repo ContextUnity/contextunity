@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import NoReturn, Protocol
 
 from contextunity.cli.config import get_cli_config
-from contextunity.cli.operator_policy import validate_profile_for_use
+from contextunity.cli.operator_policy import OperatorDestination, endpoint_from_dotenv, validate_profile_for_use
 from contextunity.core.config import get_env, resolve_operator_profile
 from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.operator_credentials import (
@@ -25,9 +25,6 @@ from contextunity.core.tokens import ContextToken, PlatformBound
 
 
 class _CliTargetConfig(Protocol):
-    @property
-    def brain_url(self) -> str | None: ...
-
     @property
     def router_url(self) -> str | None: ...
 
@@ -83,21 +80,18 @@ class LocalTuiTargetResolver:
 
         profile_name = validate_local_profile_name(profile_name)
 
-        config: _CliTargetConfig | None = None
+        from_dotenv = False
         if router_url is None:
-            config = self._config_loader()
-            router_url = self._resolve_loopback_endpoint(config.router_url or "localhost:50050")
-        assert router_url is not None
+            configured = self._config_loader().router_url or "localhost:50050"
+            from_dotenv = endpoint_from_dotenv(OperatorDestination.ROUTER, configured, explicit_endpoint=False)
+            router_url = self._resolve_loopback_endpoint(configured)
 
         stored = self._profile_loader(profile_name)
         if stored is None:
             self._renewal_required(profile_name, "no stored credential exists")
         assert stored is not None
 
-        if config is None:
-            config = self._config_loader()
-        brain_url = config.brain_url or "localhost:50051"
-        self._validate_profile(profile_name, stored, brain_url=brain_url)
+        self._validate_profile(profile_name, stored, router_url=router_url, from_dotenv=from_dotenv)
 
         try:
             token = self._token_verifier(stored["token"])
@@ -114,7 +108,9 @@ class LocalTuiTargetResolver:
 
         return LocalTuiTarget(profile=profile_name, router_url=router_url, token=token)
 
-    def _validate_profile(self, profile_name: str, profile: CredentialProfile, *, brain_url: str) -> None:
+    def _validate_profile(
+        self, profile_name: str, profile: CredentialProfile, *, router_url: str, from_dotenv: bool
+    ) -> None:
         if profile["kind"] != KIND_LOCAL_PLATFORM_ADMIN:
             self._renewal_required(profile_name, "profile is not a local platform-admin credential")
         if credential_target(profile) != TARGET_LOCAL:
@@ -123,7 +119,9 @@ class LocalTuiTargetResolver:
             self._renewal_required(profile_name, "profile is not recorded as platform-bound")
         if profile.get("allowed_tenants"):
             self._renewal_required(profile_name, "profile is tenant-scoped")
-        validate_profile_for_use(profile, brain_url=brain_url)
+        validate_profile_for_use(
+            profile, destination=OperatorDestination.ROUTER, endpoint=router_url, from_dotenv=from_dotenv
+        )
 
     def _resolve_loopback_endpoint(self, endpoint: str) -> str:
         raw = endpoint.strip()

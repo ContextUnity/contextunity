@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from contextunity.cli.operator_policy import (
+    OperatorDestination,
+    endpoint_from_dotenv,
+    validate_profile_for_use,
+    validate_unbound_bearer_target,
+)
 from contextunity.core.config import get_core_config, get_env, resolve_operator_profile
+from contextunity.core.config.factory import get_core_config_dotenv_value
 from contextunity.core.exceptions import ConfigurationError
 
 if TYPE_CHECKING:
@@ -30,23 +37,37 @@ class CLIClient:
         self.router_url = router_url
         self._token_override = token
 
-    def _resolve_token_string(self) -> str:
-        if self._token_override:
-            return self._token_override.strip()
+    def _bound_endpoint(self, destination: OperatorDestination) -> tuple[str, bool]:
+        """Resolve ``destination``'s endpoint once, with whether it came from a working-directory ``.env``."""
+        if destination is OperatorDestination.BRAIN:
+            explicit = bool(self.url)
+            endpoint = self.resolve_brain_url()
+            env_key = "CU_BRAIN_GRPC_URL"
+        else:
+            explicit = bool(self.router_url)
+            endpoint = self.resolve_router_url()
+            env_key = "CU_ROUTER_GRPC_URL"
+        dotenv_value = None if explicit else get_core_config_dotenv_value(env_key)
+        return endpoint, endpoint_from_dotenv(
+            destination,
+            endpoint,
+            explicit_endpoint=explicit,
+            dotenv_value=dotenv_value,
+        )
 
-        env_token = (get_env("CU_TOKEN") or "").strip()
-        if env_token:
-            return env_token
+    def _bearer_for(self, destination: OperatorDestination, endpoint: str, from_dotenv: bool) -> str:
+        """Return the operator bearer (override, ``CU_TOKEN`` or stored profile) once bound to ``endpoint``."""
+        unbound = (self._token_override or "").strip() or (get_env("CU_TOKEN") or "").strip()
+        if unbound:
+            validate_unbound_bearer_target(destination, endpoint=endpoint, from_dotenv=from_dotenv)
+            return unbound
 
-        from contextunity.cli.auth import load_profile_token
-        from contextunity.cli.operator_policy import validate_profile_for_use
         from contextunity.core.operator_credentials import load_profile
 
-        stored_profile = load_profile(self.profile)
-        stored = load_profile_token(self.profile)
-        if stored and stored_profile is not None:
-            validate_profile_for_use(stored_profile, brain_url=self.resolve_brain_url())
-            return stored
+        stored = load_profile(self.profile)
+        if stored is not None and stored["token"]:
+            validate_profile_for_use(stored, destination=destination, endpoint=endpoint, from_dotenv=from_dotenv)
+            return stored["token"]
 
         raise ConfigurationError(
             "No operator token found. Run `contextunity local auth login` or "
@@ -54,19 +75,15 @@ class CLIClient:
             code="CONFIGURATION_ERROR",
         )
 
-    def _resolve_token(self) -> ContextToken:
+    def resolve_token(self, destination: OperatorDestination) -> tuple[str, ContextToken]:
+        """Return ``(endpoint, token)``: the verified operator token bound to the resolved ``destination`` endpoint.
+
+        Callers that attenuate the token must send it only to the returned endpoint.
+        """
         from contextunity.cli.auth import verify_stored_token
 
-        return verify_stored_token(self._resolve_token_string())
-
-    def resolve_token(self) -> ContextToken:
-        """Return the verified, decoded operator ``ContextToken``.
-
-        Public counterpart to ``brain()`` for callers that need the token
-        itself — e.g. to ``TokenBuilder().attenuate()`` it down to a
-        narrower scope before making a Brain call.
-        """
-        return self._resolve_token()
+        endpoint, from_dotenv = self._bound_endpoint(destination)
+        return endpoint, verify_stored_token(self._bearer_for(destination, endpoint, from_dotenv))
 
     def resolve_brain_url(self) -> str:
         if self.url:
@@ -81,9 +98,9 @@ class CLIClient:
         """Return a BrainClient forwarding the resolved operator bearer."""
         from contextunity.core.sdk import BrainClient
 
+        endpoint, from_dotenv = self._bound_endpoint(OperatorDestination.BRAIN)
         return BrainClient(
-            host=self.resolve_brain_url(),
-            token=lambda: self._resolve_token_string(),
+            host=endpoint, token=lambda: self._bearer_for(OperatorDestination.BRAIN, endpoint, from_dotenv)
         )
 
     def resolve_router_url(self) -> str:
@@ -99,9 +116,9 @@ class CLIClient:
         """Return a RouterClient forwarding the resolved operator bearer."""
         from contextunity.core.sdk import RouterClient
 
+        endpoint, from_dotenv = self._bound_endpoint(OperatorDestination.ROUTER)
         return RouterClient(
-            host=self.resolve_router_url(),
-            token=lambda: self._resolve_token_string(),
+            host=endpoint, token=lambda: self._bearer_for(OperatorDestination.ROUTER, endpoint, from_dotenv)
         )
 
     def worker(self) -> None:

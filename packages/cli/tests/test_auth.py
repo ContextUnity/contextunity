@@ -16,7 +16,7 @@ from contextunity.cli.auth import (
 )
 from contextunity.cli.client import CLIClient
 from contextunity.cli.commands.local_auth import DEFAULT_LOCAL_PROFILE
-from contextunity.cli.operator_policy import validate_profile_for_use
+from contextunity.cli.operator_policy import OperatorDestination
 from contextunity.core.config import reset_core_config
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.operator_auth import (
@@ -196,7 +196,7 @@ def test_cli_client_resolves_verified_token_source_matrix(
     else:
         client = CLIClient()
 
-    assert client.resolve_token().allowed_tenants == (expected_tenant,)
+    assert client.resolve_token(OperatorDestination.BRAIN)[1].allowed_tenants == (expected_tenant,)
 
 
 def test_cli_client_public_token_resolution_fails_closed_without_token(
@@ -206,7 +206,7 @@ def test_cli_client_public_token_resolution_fails_closed_without_token(
     monkeypatch.delenv("CU_TOKEN", raising=False)
     client = CLIClient()
     with pytest.raises(ConfigurationError, match="No operator token"):
-        client.resolve_token()
+        client.resolve_token(OperatorDestination.BRAIN)
 
 
 @pytest.mark.asyncio
@@ -253,17 +253,7 @@ def test_cli_client_public_token_resolution_rejects_local_profile_for_remote_bra
     )
     client = CLIClient(url="remote:brain.prod.example:50051", profile="local")
     with pytest.raises(ConfigurationError, match="Local mint credentials"):
-        client.resolve_token()
-
-
-def test_validate_profile_rejects_local_on_remote_brain() -> None:
-    entry = _local_profile_entry(
-        bearer="token",
-        kind=KIND_LOCAL_PLATFORM_ADMIN,
-        exp=9999999999.0,
-    )
-    with pytest.raises(ConfigurationError, match="Local mint credentials"):
-        validate_profile_for_use(entry, brain_url="brain.prod.example:50051")
+        client.resolve_token(OperatorDestination.BRAIN)
 
 
 def test_cli_client_public_token_resolution_uses_profile_from_env(
@@ -298,7 +288,7 @@ def test_cli_client_public_token_resolution_uses_profile_from_env(
     monkeypatch.setenv("CU_OPERATOR_PROFILE", "tenant-demo")
     client = CLIClient()
     assert client.profile == "tenant-demo"
-    assert client.resolve_token().allowed_tenants == ("demo",)
+    assert client.resolve_token(OperatorDestination.BRAIN)[1].allowed_tenants == ("demo",)
 
 
 def test_local_auth_status_shows_non_production_disclaimer(credentials_path: Path) -> None:

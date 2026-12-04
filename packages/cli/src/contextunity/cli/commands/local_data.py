@@ -27,12 +27,13 @@ def local_blackboard_smoke(
     import asyncio
 
     from contextunity.cli.client import CLIClient
+    from contextunity.cli.operator_policy import OperatorDestination
     from contextunity.core.permissions import Permissions
     from contextunity.core.tokens import TokenBuilder
 
     async def _run() -> None:
         client = CLIClient(url=url)
-        operator_token = client.resolve_token()
+        brain_url, operator_token = client.resolve_token(OperatorDestination.BRAIN)
         scoped_token = TokenBuilder().attenuate(
             operator_token,
             permissions=(Permissions.MEMORY_READ, Permissions.MEMORY_WRITE),
@@ -41,7 +42,7 @@ def local_blackboard_smoke(
 
         from contextunity.core.sdk import BrainClient
 
-        brain = BrainClient(host=client.resolve_brain_url(), token=scoped_token, tenant_id=tenant)
+        brain = BrainClient(host=brain_url, token=scoped_token, tenant_id=tenant)
         try:
             written = await brain.write_blackboard(
                 tenant_id=tenant,
@@ -53,7 +54,7 @@ def local_blackboard_smoke(
                 console.print(f"[red]✗ Blackboard read did not return the written record: {read!r}[/red]")
                 raise typer.Exit(1)
             console.print("[green]✓ Blackboard write/read round trip succeeded[/green]")
-            console.print(f"  Brain: {client.resolve_brain_url()}")
+            console.print(f"  Brain: {brain_url}")
             console.print(f"  Tenant: {tenant}")
             console.print(f"  Record id: {written['id']}")
         finally:
