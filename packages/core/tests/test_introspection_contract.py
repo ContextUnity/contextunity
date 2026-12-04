@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import pytest
-
-from contextunity.router.service.introspection_contract import (
+from contextunity.core.introspection import (
     sanitize_introspection_policy,
 )
 

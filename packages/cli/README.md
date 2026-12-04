@@ -62,12 +62,12 @@ credential workflow. `--token` remains a process argument.
 ```bash
 : "${CU_TOKEN:?Load an operator bearer through your credential workflow}"
 
-contextunity memory engrams propose --input FILE --profile default --url HOST --token "$CU_TOKEN" --json
-contextunity memory engrams curate --input FILE --profile default --url HOST --token "$CU_TOKEN" --json
-contextunity memory engrams show --engram-id UUID --scope-mode exact --scope-path PATH --profile default --url HOST --token "$CU_TOKEN" --json
-contextunity memory engrams list --limit N --profile default --url HOST --token "$CU_TOKEN" --json
-contextunity memory engrams view --engram-id UUID --scope-mode exact --scope-path PATH --profile default --url HOST --token "$CU_TOKEN" --json
-contextunity memory engrams focus --engram-id UUID --scope-mode exact --scope-path PATH --line-id LINE_ID --profile default --url HOST --token "$CU_TOKEN" --json
+contextunity memory engrams propose --input FILE --profile remote --url HOST --token "$CU_TOKEN" --json
+contextunity memory engrams curate --input FILE --profile remote --url HOST --token "$CU_TOKEN" --json
+contextunity memory engrams show --engram-id UUID --scope-mode exact --scope-path PATH --profile remote --url HOST --token "$CU_TOKEN" --json
+contextunity memory engrams list --limit N --profile remote --url HOST --token "$CU_TOKEN" --json
+contextunity memory engrams view --engram-id UUID --scope-mode exact --scope-path PATH --profile remote --url HOST --token "$CU_TOKEN" --json
+contextunity memory engrams focus --engram-id UUID --scope-mode exact --scope-path PATH --line-id LINE_ID --profile remote --url HOST --token "$CU_TOKEN" --json
 ```
 
 `propose --input` accepts a validated JSON

@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
-from typing import Never
+from typing import IO
 from uuid import uuid4
 
 import pytest
@@ -226,7 +226,7 @@ class FakeCLIClient:
 def _invoke(arguments: list[str]):
     from contextunity.cli.main import app
 
-    return CliRunner().invoke(app, arguments, terminal_width=1000)
+    return CliRunner().invoke(app, arguments, input="operator-bearer", terminal_width=1000)
 
 
 def _install_client(
@@ -261,8 +261,8 @@ def test_curate_validates_local_file_then_forwards_operator_token(
             "curate",
             "--input",
             str(input_path),
-            "--token",
-            "operator-bearer",
+            "--token-file",
+            "-",
             "--json",
         ]
     )
@@ -270,7 +270,7 @@ def test_curate_validates_local_file_then_forwards_operator_token(
     assert result.exit_code == 0, result.output
     assert brain.curate_commands == [command]
     assert brain.closed == 1
-    assert client_calls == [("default", None, "operator-bearer")]
+    assert client_calls == [("local", None, "operator-bearer")]
 
 
 def test_propose_forwards_authenticated_input_without_curating_or_rendering_markdown(
@@ -290,11 +290,11 @@ def test_propose_forwards_authenticated_input_without_curating_or_rendering_mark
             "--input",
             str(input_path),
             "--profile",
-            "operator",
+            "remote",
             "--url",
             "brain.example:50051",
-            "--token",
-            "operator-bearer",
+            "--token-file",
+            "-",
             "--json",
         ]
     )
@@ -303,7 +303,7 @@ def test_propose_forwards_authenticated_input_without_curating_or_rendering_mark
     assert brain.proposals == [proposal]
     assert brain.curate_commands == []
     assert brain.closed == 1
-    assert client_calls == [("operator", "brain.example:50051", "operator-bearer")]
+    assert client_calls == [("remote", "brain.example:50051", "operator-bearer")]
     assert json.loads(result.output) == {
         "engram_id": str(brain.record.engram_id),
         "revision": 1,
@@ -399,8 +399,12 @@ def test_curate_rejects_unreadable_file_without_leaking_error_or_constructing_cl
     brain = FakeBrain(_record())
     client_calls = _install_client(monkeypatch, brain)
 
-    def unreadable_open(path: Path, *args: object, **kwargs: object) -> Never:
-        del path, args, kwargs
+    real_open = Path.open
+
+    def unreadable_open(path: Path, *args: object, **kwargs: object) -> IO[str]:
+        del args, kwargs
+        if path != input_path:  # the stored credentials file stays readable as text
+            return real_open(path, "r", encoding="utf-8")
         raise OSError("secret local read failure")
 
     monkeypatch.setattr(Path, "open", unreadable_open)
@@ -418,13 +422,13 @@ def test_list_uses_bounded_query_and_closes_client(monkeypatch: pytest.MonkeyPat
     brain = FakeBrain(_record())
     client_calls = _install_client(monkeypatch, brain)
 
-    result = _invoke(["memory", "engrams", "list", "--limit", "1", "--token", "operator-bearer", "--json"])
+    result = _invoke(["memory", "engrams", "list", "--limit", "1", "--token-file", "-", "--json"])
 
     assert result.exit_code == 0, result.output
     assert brain.queries == [EngramQuery(limit=1)]
     assert brain.closed == 1
     assert str(brain.record.engram_id) in result.output
-    assert client_calls == [("default", None, "operator-bearer")]
+    assert client_calls == [("local", None, "operator-bearer")]
 
 
 def test_show_missing_engram_is_nonzero_and_closes_client(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -440,8 +444,8 @@ def test_show_missing_engram_is_nonzero_and_closes_client(monkeypatch: pytest.Mo
             str(uuid4()),
             "--scope-mode",
             "tenant",
-            "--token",
-            "operator-bearer",
+            "--token-file",
+            "-",
         ]
     )
 
@@ -449,7 +453,7 @@ def test_show_missing_engram_is_nonzero_and_closes_client(monkeypatch: pytest.Mo
     assert "Engram unavailable or not found." in result.output
     assert len(brain.get_ids) == 1
     assert brain.closed == 1
-    assert client_calls == [("default", None, "operator-bearer")]
+    assert client_calls == [("local", None, "operator-bearer")]
 
 
 def test_show_renders_authorized_record(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -493,8 +497,8 @@ def test_view_renders_the_authorized_typed_projection(monkeypatch: pytest.Monkey
             "exact",
             "--scope-path",
             "system",
-            "--token",
-            "operator-bearer",
+            "--token-file",
+            "-",
             "--json",
         ]
     )
@@ -512,7 +516,7 @@ def test_view_renders_the_authorized_typed_projection(monkeypatch: pytest.Monkey
     ]
     assert brain.focus_requests == []
     assert brain.closed == 1
-    assert client_calls == [("default", None, "operator-bearer")]
+    assert client_calls == [("local", None, "operator-bearer")]
 
 
 def test_focus_uses_the_typed_view_request_and_renders_one_line(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -714,15 +718,15 @@ def test_engram_rpc_failures_close_client(monkeypatch: pytest.MonkeyPatch, tmp_p
         input_path = tmp_path / "engram.json"
         input_path.write_text(_command().model_dump_json(), encoding="utf-8")
         brain.curate_error = failure
-        arguments = ["memory", "engrams", "curate", "--input", str(input_path), "--token", "operator-bearer"]
+        arguments = ["memory", "engrams", "curate", "--input", str(input_path), "--token-file", "-"]
     elif operation == "propose":
         input_path = tmp_path / "proposal.json"
         input_path.write_text(_proposal().model_dump_json(), encoding="utf-8")
         brain.propose_error = failure
-        arguments = ["memory", "engrams", "propose", "--input", str(input_path), "--token", "operator-bearer"]
+        arguments = ["memory", "engrams", "propose", "--input", str(input_path), "--token-file", "-"]
     elif operation == "list":
         brain.query_error = failure
-        arguments = ["memory", "engrams", "list", "--token", "operator-bearer"]
+        arguments = ["memory", "engrams", "list", "--token-file", "-"]
     else:
         brain.get_error = failure
         arguments = [
@@ -733,8 +737,8 @@ def test_engram_rpc_failures_close_client(monkeypatch: pytest.MonkeyPatch, tmp_p
             str(uuid4()),
             "--scope-mode",
             "tenant",
-            "--token",
-            "operator-bearer",
+            "--token-file",
+            "-",
         ]
 
     result = _invoke(arguments)
@@ -742,4 +746,4 @@ def test_engram_rpc_failures_close_client(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert result.exit_code != 0
     assert "secret Brain failure" not in result.output
     assert brain.closed == 1
-    assert client_calls == [("default", None, "operator-bearer")]
+    assert client_calls == [("local", None, "operator-bearer")]

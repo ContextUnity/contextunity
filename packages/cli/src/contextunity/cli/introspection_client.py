@@ -1,7 +1,7 @@
 """CLI gRPC client for router ``IntrospectRegistrations``.
 
-Shared types live in ``contextunity.router.service.introspection_contract``:
-router owns the RPC contract; this module is the CLI **client** side (fetch + L2→L4 parse).
+Shared types live in ``contextunity.core.introspection``:
+router emits the RPC; this module is the CLI **client** side (fetch + L2→L4 parse).
 Other clients should import the same TypedDicts and may reuse or mirror ``parse_*``.
 
 * **L2 in** — JSON wire from router (edge key ``from``).
@@ -12,9 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from contextunity.core.tokens import ContextToken
-from contextunity.core.types import is_json_dict, is_object_dict, is_object_list
-from contextunity.router.service.introspection_contract import (
+from contextunity.core.introspection import (
     IntrospectionGraphEdgeJsonWire,
     IntrospectionGraphEdgeWire,
     IntrospectionGraphJsonWire,
@@ -25,7 +23,11 @@ from contextunity.router.service.introspection_contract import (
     IntrospectionProjectWire,
     IntrospectionServiceWire,
     IntrospectionToolWire,
+    narrow_string_dict,
+    narrow_string_list,
 )
+from contextunity.core.tokens import ContextToken
+from contextunity.core.types import is_json_dict, is_object_dict, is_object_list
 
 # CLI/TUI aliases (historical names)
 ServiceRegistration = IntrospectionServiceWire
@@ -35,22 +37,6 @@ GraphEdgeRegistration = IntrospectionGraphEdgeWire
 GraphRegistration = IntrospectionGraphWire
 PolicyRegistration = IntrospectionPolicyWire
 ProjectRegistration = IntrospectionProjectWire
-
-
-def _string_dict(value: object) -> dict[str, str]:
-    if not is_object_dict(value):
-        return {}
-    out: dict[str, str] = {}
-    for key, raw in value.items():
-        if isinstance(raw, str):
-            out[key] = raw
-    return out
-
-
-def _string_list(value: object) -> list[str]:
-    if not is_object_list(value):
-        return []
-    return [item for item in value if isinstance(item, str)]
 
 
 def _parse_graph_edge(raw: Mapping[str, object]) -> IntrospectionGraphEdgeWire:
@@ -64,7 +50,7 @@ def _parse_graph_edge(raw: Mapping[str, object]) -> IntrospectionGraphEdgeWire:
     condition_key = raw.get("condition_key")
     if isinstance(condition_key, str):
         edge["condition_key"] = condition_key
-    condition_map = _string_dict(raw.get("condition_map"))
+    condition_map = narrow_string_dict(raw.get("condition_map"))
     if condition_map:
         edge["condition_map"] = condition_map
     return edge
@@ -83,10 +69,10 @@ def _parse_graph_node(raw: Mapping[str, object]) -> IntrospectionGraphNodeWire:
     if isinstance(binding, str):
         node["tool_binding"] = binding
     elif is_object_list(binding):
-        node["tool_binding"] = _string_list(binding)
+        node["tool_binding"] = narrow_string_list(binding)
     tools = raw.get("tools")
     if is_object_list(tools):
-        parsed_tools = _string_list(tools)
+        parsed_tools = narrow_string_list(tools)
         if parsed_tools:
             node["tools"] = parsed_tools
     return node
@@ -174,7 +160,7 @@ def parse_introspection_project(raw: Mapping[str, object]) -> IntrospectionProje
         default_llm = policy_raw.get("default_llm")
         if isinstance(default_llm, str):
             policy["default_llm"] = default_llm
-        fallback_llms = _string_list(policy_raw.get("fallback_llms"))
+        fallback_llms = narrow_string_list(policy_raw.get("fallback_llms"))
         if fallback_llms:
             policy["fallback_llms"] = fallback_llms
         default_embeddings = policy_raw.get("default_embeddings")

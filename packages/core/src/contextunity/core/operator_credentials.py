@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import os
 import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
+from contextunity.core.atomic_io import write_atomic_text
 from contextunity.core.config.paths import resolve_credentials_path, resolve_operator_profile
 from contextunity.core.parsing import json_dumps, json_loads
 from contextunity.core.types import is_json_dict
@@ -188,9 +188,7 @@ def save_profile(
     else:
         data = existing
     data["profiles"][profile_name] = profile
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    path.write_text(json_dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.chmod(path, 0o600)
+    write_atomic_text(path, json_dumps(data, indent=2) + "\n")
 
 
 def load_profile_token(
@@ -256,8 +254,7 @@ def clear_profile(
     if not creds["profiles"]:
         path.unlink(missing_ok=True)
         return True
-    path.write_text(json_dumps(creds, indent=2) + "\n", encoding="utf-8")
-    os.chmod(path, 0o600)
+    write_atomic_text(path, json_dumps(creds, indent=2) + "\n")
     return True
 
 

@@ -8,6 +8,7 @@ from typing import Annotated
 
 import typer
 from contextunity.cli.client import CLIClient
+from contextunity.cli.commands._options import ProfileOption, TokenOption
 from contextunity.core.cell_edges import TraverseCellGraphInput
 from contextunity.core.types import JsonDict
 from pydantic import BaseModel
@@ -32,7 +33,7 @@ def _print(value: object, *, as_json: bool) -> None:
 async def _list(
     *,
     request: TraverseCellGraphInput,
-    profile: str,
+    profile: str | None,
     url: str | None,
     token: str | None,
 ) -> object:
@@ -54,9 +55,9 @@ def list_cell_edges_command(
     relation: Annotated[list[str], typer.Option("--relation")] = [],
     max_hops: Annotated[int, typer.Option("--max-hops")] = 1,
     limit: Annotated[int, typer.Option("--limit")] = 100,
-    profile: Annotated[str, typer.Option("--profile")] = "local",
+    profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Traverse authorized topology only; Cell content is never projected."""

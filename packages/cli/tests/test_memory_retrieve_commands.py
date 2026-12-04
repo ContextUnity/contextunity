@@ -154,10 +154,11 @@ def test_retrieve_forwards_typed_request_and_renders_only_redacted_json(
             "remote",
             "--url",
             "remote:brain.example:50051",
-            "--token",
-            "operator-token",
+            "--token-file",
+            "-",
             "--json",
         ],
+        input="operator-token",
     )
 
     assert result.exit_code == 0, result.output

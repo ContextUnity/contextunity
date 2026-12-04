@@ -8,6 +8,7 @@ from typing import Annotated
 
 import typer
 from contextunity.cli.client import CLIClient
+from contextunity.cli.commands._options import ProfileOption, TokenOption
 from rich.console import Console
 from rich.table import Table
 
@@ -19,22 +20,22 @@ tenant_app = typer.Typer(
 console = Console()
 
 
-def _client(profile: str, tenant: str | None, url: str | None, token: str | None) -> CLIClient:
+def _client(profile: str | None, tenant: str | None, url: str | None, token: str | None) -> CLIClient:
     return CLIClient(profile=profile, tenant=tenant, url=url, token=token)
 
 
 @tenant_app.command("list")
 def tenant_list(
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """List tenants the caller may administer."""
     asyncio.run(_tenant_list_impl(profile, url, token, as_json))
 
 
-async def _tenant_list_impl(profile: str, url: str | None, token: str | None, as_json: bool) -> None:
+async def _tenant_list_impl(profile: str | None, url: str | None, token: str | None, as_json: bool) -> None:
     client = _client(profile=profile, tenant=None, url=url, token=token)
     brain = client.brain()
     try:
@@ -56,9 +57,9 @@ async def _tenant_list_impl(profile: str, url: str | None, token: str | None, as
 @tenant_app.command("stats")
 def tenant_stats(
     tenant: Annotated[str, typer.Option(..., "--tenant", "-t", help="Tenant to report stats for.")],
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     hours: Annotated[int, typer.Option("--hours")] = 24,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
@@ -68,7 +69,7 @@ def tenant_stats(
 
 async def _tenant_stats_impl(
     tenant: str,
-    profile: str,
+    profile: str | None,
     url: str | None,
     token: str | None,
     hours: int,

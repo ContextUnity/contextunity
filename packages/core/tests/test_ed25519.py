@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from contextunity.core import ContextToken, ProjectBound
+from contextunity.core import ContextToken, ProjectBound, atomic_io
 from contextunity.core.ed25519 import Ed25519Backend
 from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.token_utils import serialize_token, verify_token_string
@@ -138,6 +139,33 @@ class TestEd25519Signing:
         public_key = Path(pub_path)
         assert private_key.exists()
         assert public_key.exists()
-        assert private_key.stat().st_mode & 0o777 == 0o600
-        assert Ed25519Backend(private_key_path=priv_path).can_sign
-        assert not Ed25519Backend(public_key_path=pub_path).can_sign
+        assert stat.S_IMODE(private_key.stat().st_mode) == 0o600
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["new.key", "new.pub"]
+
+    def test_keypair_generation_preserves_old_key_on_replace_failure_and_refuses_symlink(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        priv_path = tmp_path / "signing.key"
+        pub_path = tmp_path / "signing.pub"
+        Ed25519Backend.generate_keypair(str(priv_path), str(pub_path))
+        original_private = priv_path.read_bytes()
+
+        def failing_replace(_src: Path, _dst: Path) -> None:
+            raise OSError("simulated replace failure")
+
+        monkeypatch.setattr(atomic_io.os, "replace", failing_replace)
+        with pytest.raises(OSError, match="simulated replace failure"):
+            Ed25519Backend.generate_keypair(str(priv_path), str(pub_path))
+
+        assert priv_path.read_bytes() == original_private
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["signing.key", "signing.pub"]
+
+        symlink_priv = tmp_path / "symlink.key"
+        symlink_priv.symlink_to(priv_path)
+        with pytest.raises(ConfigurationError, match="symlink"):
+            Ed25519Backend.generate_keypair(str(symlink_priv), str(pub_path))
+        assert priv_path.stat().st_mode & 0o777 == 0o600
+        assert Ed25519Backend(private_key_path=str(priv_path)).can_sign
+        assert not Ed25519Backend(public_key_path=str(pub_path)).can_sign
