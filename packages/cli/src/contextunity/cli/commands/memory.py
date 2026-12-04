@@ -9,11 +9,11 @@ from typing import Annotated, Literal
 
 import typer
 from contextunity.cli.client import CLIClient
+from contextunity.cli.commands._options import ProfileOption, TokenOption
 from contextunity.cli.commands.cell_edges import cell_edges_app
 from contextunity.cli.commands.cells import cells_app
 from contextunity.cli.commands.engrams import engrams_app
 from contextunity.cli.commands.retrieve import retrieve_app
-from contextunity.cli.feature_gates import FeatureGateGroup
 from contextunity.core.narrowing import as_str_list
 from contextunity.core.types import JsonDict
 from rich.console import Console
@@ -21,7 +21,6 @@ from rich.table import Table
 
 memory_app = typer.Typer(
     name="memory",
-    cls=FeatureGateGroup,
     help="Memory layer commands (ContextBrain via SDK).",
     no_args_is_help=True,
 )
@@ -50,7 +49,7 @@ def _client(profile: str | None, tenant: str | None, url: str | None, token: str
 
 @synapses_app.command("query")
 def synapses_query(
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     action_type: Annotated[str | None, typer.Option("--action-type")] = None,
     agent_id: Annotated[str | None, typer.Option("--agent-id")] = None,
@@ -60,7 +59,7 @@ def synapses_query(
     min_q: Annotated[float, typer.Option("--min-q")] = 0.6,
     limit: Annotated[int, typer.Option("--limit")] = 5,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Query BrainSynapses ranked by q_composite."""
@@ -128,13 +127,13 @@ async def _synapses_query_impl(
 def synapses_record(
     agent_id: Annotated[str, typer.Option(..., "--agent-id", help="Agent/actor/node owner.")],
     action_type: Annotated[str, typer.Option(..., "--action-type", help="e.g. 'plan', 'tool_call', 'route'.")],
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     action_data: Annotated[str | None, typer.Option("--action-data", help="JSON object string.")] = None,
     node_role: Annotated[str, typer.Option("--node-role")] = "worker",
     status: Annotated[str, typer.Option("--status")] = "active",
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Record one BrainSynapse learning trace."""
@@ -182,7 +181,7 @@ async def _synapses_record_impl(
 @synapses_app.command("update-q")
 def synapses_update_q(
     synapse_id: Annotated[str, typer.Option(..., "--synapse-id", help="Target Synapse ID.")],
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     q_action: Annotated[float | None, typer.Option("--q-action")] = None,
     q_hypothesis: Annotated[float | None, typer.Option("--q-hypothesis")] = None,
     q_relevance: Annotated[float | None, typer.Option("--q-relevance")] = None,
@@ -190,7 +189,7 @@ def synapses_update_q(
     review_id: Annotated[str | None, typer.Option("--review-id")] = None,
     event_id: Annotated[str | None, typer.Option("--event-id")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Update Q-values/fault/status on one tenant-owned BrainSynapse.
@@ -258,10 +257,10 @@ def outcomes_report(
     observation_kind: Annotated[str, typer.Option(..., "--kind")],
     review_id: Annotated[str, typer.Option(..., "--review-id")],
     idempotency_key: Annotated[str, typer.Option(..., "--idempotency-key")],
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     occurred_at: Annotated[str | None, typer.Option("--occurred-at")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Report one admin-authorized fact; Brain alone chooses learning updates."""

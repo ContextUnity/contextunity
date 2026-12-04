@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
-
-from contextunity.router.service.introspection_contract import (
+from contextunity.core.introspection import (
     sanitize_introspection_policy,
 )
 
@@ -21,6 +19,3 @@ def test_sanitize_policy_uses_router_wire_keys() -> None:
     assert policy.get("fallback_llms") == ["gpt-backup"]
     assert policy.get("default_embeddings") == "embed-model"
     assert set(policy) == {"default_llm", "fallback_llms", "default_embeddings"}
-
-
-pytestmark = pytest.mark.contract

@@ -8,6 +8,7 @@ from typing import Annotated
 
 import typer
 from contextunity.cli.client import CLIClient
+from contextunity.cli.commands._options import ProfileOption, TokenOption
 from rich.console import Console
 
 fault_spool_app = typer.Typer(
@@ -24,9 +25,9 @@ def _client(profile: str | None, router_url: str | None, token: str | None) -> C
 
 @fault_spool_app.command("status")
 def status(
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     router_url: Annotated[str | None, typer.Option("--router-url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Read bounded tenant-free state; this command cannot trigger replay."""
@@ -44,9 +45,9 @@ async def _status(profile: str | None, router_url: str | None, token: str | None
 
 @fault_spool_app.command("list")
 def list_records(
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     router_url: Annotated[str | None, typer.Option("--router-url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     limit: Annotated[int, typer.Option("--limit")] = 20,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:

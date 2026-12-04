@@ -23,7 +23,7 @@ def test_tenant_list_fails_closed_without_token(monkeypatch: pytest.MonkeyPatch,
     result = runner.invoke(app, ["tenant", "list", "--url", _UNREACHABLE_BRAIN_URL])
     assert result.exit_code != 0
     assert result.exception is not None
-    assert "No operator token found" in str(result.exception)
+    assert "Unknown operator profile 'local'" in str(result.exception)
 
 
 def _profile_option_defaults() -> dict[str, object]:
@@ -132,13 +132,13 @@ def test_operator_commands_resolve_the_active_profile(
         assert "UNAVAILABLE" in str(result.exception)
     else:
         assert isinstance(result.exception, ConfigurationError), result.output
-        assert "No operator token found" in str(result.exception)
+        assert "Unknown operator profile 'missing'" in str(result.exception)
 
 
 @pytest.mark.parametrize(
     ("selector", "expected"),
     [
-        pytest.param({"flag": "missing"}, "No operator token found", id="missing-profile"),
+        pytest.param({"flag": "missing"}, "Unknown operator profile 'missing'", id="missing-profile"),
         pytest.param({"token": "not-a-signed-bearer"}, "", id="invalid-bearer"),
     ],
 )
@@ -148,19 +148,26 @@ def test_agent_run_reports_an_unresolvable_credential_as_one_clean_diagnostic(
     stored_local_profile: None,
 ) -> None:
     from contextunity.cli.main import app
+    from contextunity.core.exceptions import ConfigurationError
 
     argv = ["agent", "run", "project:graph"]
     if "flag" in selector:
         argv += ["--profile", selector["flag"]]
+    stdin_text: str | None = None
     if "token" in selector:
-        argv += ["--token", selector["token"]]
+        argv += ["--token-file", "-"]
+        stdin_text = selector["token"]
 
-    result = runner.invoke(app, argv)
+    result = runner.invoke(app, argv, input=stdin_text)
 
     assert result.exit_code == 1, result.output
-    assert isinstance(result.exception, SystemExit), repr(result.exception)
-    assert "Cannot resolve an operator token for agent run" in result.output
-    assert expected in result.output
+    if "flag" in selector:
+        assert isinstance(result.exception, ConfigurationError), repr(result.exception)
+        assert expected in str(result.exception)
+    else:
+        assert isinstance(result.exception, SystemExit), repr(result.exception)
+        assert "Cannot resolve an operator token for agent run" in result.output
+        assert expected in result.output
     assert "Traceback" not in result.output
     assert "not-a-signed-bearer" not in result.output
 

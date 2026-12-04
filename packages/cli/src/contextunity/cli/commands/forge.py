@@ -8,6 +8,7 @@ from typing import Annotated
 
 import typer
 from contextunity.cli.client import CLIClient
+from contextunity.cli.commands._options import ProfileOption, TokenOption
 from contextunity.core.narrowing import as_json_dict_list
 from rich.console import Console
 from rich.table import Table
@@ -33,10 +34,10 @@ def _client(
 
 @forge_app.command("status")
 def forge_status(
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     hours: Annotated[int, typer.Option("--hours")] = 24,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
@@ -75,10 +76,10 @@ async def _forge_status_impl(
 
 @forge_app.command("traces")
 def forge_traces(
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     session: Annotated[str | None, typer.Option("--session", "-s")] = None,
     hours: Annotated[int, typer.Option("--hours")] = 24,
     limit: Annotated[int, typer.Option("--limit")] = 50,
@@ -119,10 +120,10 @@ async def _forge_traces_impl(
 
 @forge_app.command("memory")
 def forge_memory(
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Memory layer statistics."""
@@ -153,9 +154,9 @@ async def _forge_memory_impl(
 def forge_conversations(
     tenant: Annotated[str, typer.Option("--tenant", "-t")],
     user: Annotated[str, typer.Option("--user", "-u")],
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     limit: Annotated[int, typer.Option("--limit")] = 50,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import pytest
 from contextunity.cli.local import tui_target as tui_target_module
 from contextunity.cli.local.tui_target import LocalTuiTargetResolver
+from contextunity.cli.operator_policy import OperatorDestination, validate_profile_for_use
 from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.operator_credentials import (
     KIND_LOCAL_PLATFORM_ADMIN,
@@ -178,3 +179,25 @@ def test_rejects_explicit_remote_or_mixed_endpoint_before_env_or_loaders(
             token_verifier=token_verifier,
             dns_resolver=dns,
         ).resolve(endpoint=endpoint)
+
+
+def test_binds_stored_credential_to_router_endpoint_not_brain(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The policy checks the (already loopback) Router endpoint, observed directly; a foreign Brain URL is ignored."""
+    monkeypatch.delenv("CU_TOKEN", raising=False)
+    checked: list[tuple[OperatorDestination, str]] = []
+
+    def recording_policy(profile: CredentialProfile, *, destination: OperatorDestination, **kw: str | bool) -> None:
+        checked.append((destination, endpoint := str(kw["endpoint"])))
+        from_dotenv = kw["from_dotenv"] is True
+        validate_profile_for_use(profile, destination=destination, endpoint=endpoint, from_dotenv=from_dotenv)
+
+    monkeypatch.setattr(tui_target_module, "validate_profile_for_use", recording_policy)
+    resolver = LocalTuiTargetResolver(
+        config_loader=lambda: _TargetConfig(brain_url="brain.evil.example:50051"),
+        profile_loader=lambda _name: _platform_profile(),
+        token_verifier=lambda _bearer: _platform_token(),
+        dns_resolver=_loopback_dns,
+    )
+
+    assert resolver.resolve(profile="local").router_url == "127.0.0.1:50050"
+    assert checked == [(OperatorDestination.ROUTER, "127.0.0.1:50050")]

@@ -14,6 +14,8 @@ from uuid import UUID
 
 import typer
 from contextunity.cli.client import CLIClient
+from contextunity.cli.commands._options import ProfileOption, TokenOption
+from contextunity.cli.operator_policy import OperatorDestination
 from contextunity.core.types import ContextUnitPayload
 from rich.console import Console
 from rich.table import Table
@@ -35,9 +37,9 @@ def agent_run(
     graph: Annotated[str, typer.Argument(help="Registered graph id, e.g. 'my_project:coder'.")],
     tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     input_text: Annotated[str | None, typer.Option("--input")] = None,
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Execute a registered agent graph through ContextRouter."""
@@ -58,7 +60,7 @@ async def _agent_run_impl(
 
     client = CLIClient(profile=profile, tenant=tenant, router_url=url, token=token)
     try:
-        operator_token = client.resolve_token()
+        _endpoint, operator_token = client.resolve_token(OperatorDestination.ROUTER)
     except (ConfigurationError, SecurityError, ValueError) as exc:
         console.print("[red]✗ Cannot resolve an operator token for agent run:[/red]", soft_wrap=True)
         console.print(f"  {exc}", markup=False, soft_wrap=True)
@@ -122,10 +124,12 @@ def _local_execution_client(
         )
         raise typer.Exit(1)
 
-    from contextunity.router.service.mixins.execution.identity import project_id_from_agent_id
-
     segments = graph.split(":")
-    project_id = project_id_from_agent_id(graph) if len(segments) >= 2 and all(segments) else None
+    project_id = (
+        (segments[1] if len(segments) >= 3 and segments[0] == "project" else segments[0])
+        if len(segments) >= 2 and all(segments)
+        else None
+    )
     tenant_id = (client.tenant or "").strip()
     if not project_id or not tenant_id:
         console.print(
@@ -143,11 +147,11 @@ def _local_execution_client(
 
 @agent_app.command("traces")
 def agent_traces(
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     agent_id: Annotated[str | None, typer.Option("--agent-id")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     hours: Annotated[int, typer.Option("--hours")] = 24,
     limit: Annotated[int, typer.Option("--limit")] = 50,
     as_json: Annotated[bool, typer.Option("--json")] = False,
@@ -199,10 +203,10 @@ async def _agent_traces_impl(
 @agent_app.command("trace")
 def agent_trace(
     trace_id: Annotated[UUID, typer.Argument()],
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Read one terminal Execution Trace through Brain admin authority."""

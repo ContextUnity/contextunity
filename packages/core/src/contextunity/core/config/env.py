@@ -80,8 +80,19 @@ def override_env(name: str, value: str | None) -> Callable[[], None]:
     return restore
 
 
+_DOTENV_INJECTED: dict[str, str] = {}
+
+
+def _prune_stale_dotenv_injected() -> None:
+    """Drop recorded dotenv keys that were removed or overwritten in ``os.environ``."""
+    for key in list(_DOTENV_INJECTED):
+        if os.environ.get(key) != _DOTENV_INJECTED[key]:
+            _DOTENV_INJECTED.pop(key, None)
+
+
 def load_dotenv_chain(*, max_parents: int = 8) -> None:
-    """Load the nearest ``.env`` from cwd or its parents without overriding env."""
+    """Load the nearest ``.env`` from cwd or its parents without overriding env; record injected keys."""
+    _prune_stale_dotenv_injected()
     try:
         from dotenv import load_dotenv
     except ImportError:
@@ -91,8 +102,22 @@ def load_dotenv_chain(*, max_parents: int = 8) -> None:
     for directory in (cwd, *list(cwd.parents)[:max_parents]):
         env_file = directory / ".env"
         if env_file.is_file():
+            before = set(os.environ)
             _ = load_dotenv(env_file, override=False)
+            for key in set(os.environ) - before:
+                _DOTENV_INJECTED[key] = os.environ[key]
             return
+
+
+def dotenv_injected_value(name: str) -> str | None:
+    """Return the value ``load_dotenv_chain`` injected for ``name`` (None when process env already set it)."""
+    injected = _DOTENV_INJECTED.get(name)
+    if injected is None:
+        return None
+    if os.environ.get(name) != injected:
+        _DOTENV_INJECTED.pop(name, None)
+        return None
+    return injected
 
 
 # ── Secret reading (Tier 1 — systemd-creds) ─────────────────────────

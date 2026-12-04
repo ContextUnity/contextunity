@@ -16,6 +16,7 @@ import base64
 from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.atomic_io import write_atomic_bytes
 from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.signing import SignedPayload
 from cryptography.hazmat.primitives import serialization
@@ -214,12 +215,8 @@ class Ed25519Backend:
             format=serialization.PublicFormat.SubjectPublicKeyInfo,
         )
 
-        Path(private_key_path).parent.mkdir(parents=True, exist_ok=True)
-        _ = Path(private_key_path).write_bytes(private_pem)
-        _ = Path(private_key_path).chmod(0o600)  # Owner-only read/write
-
-        Path(public_key_path).parent.mkdir(parents=True, exist_ok=True)
-        _ = Path(public_key_path).write_bytes(public_pem)
+        write_atomic_bytes(Path(private_key_path), private_pem, mode=0o600)
+        write_atomic_bytes(Path(public_key_path), public_pem, mode=0o644)
 
         logger.info(
             "Ed25519 keypair generated: private=%s, public=%s",

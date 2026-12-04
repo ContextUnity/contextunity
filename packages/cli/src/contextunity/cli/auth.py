@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from contextunity.cli.config import get_cli_config
-from contextunity.cli.operator_policy import validate_profile_for_use
+from contextunity.cli.operator_policy import OperatorDestination, validate_profile_for_use
 from contextunity.core.auth_posture import AuthRuntimePosture, resolve_auth_runtime_posture
 from contextunity.core.config import get_core_config, get_env, resolve_credentials_path, resolve_operator_profile
 from contextunity.core.exceptions import ConfigurationError, SecurityError
@@ -195,7 +195,12 @@ def _admitted_local_platform_token(
             "run `contextunity local auth login` without --tenant.",
             code="CONFIGURATION_ERROR",
         )
-    validate_profile_for_use(entry, brain_url=brain_url)
+    validate_profile_for_use(
+        entry,
+        destination=OperatorDestination.BRAIN,
+        endpoint=brain_url,
+        from_dotenv=False,
+    )
     if router_url is not None and not brain_url_is_local(router_url):
         raise ConfigurationError(
             "Local platform signing requires a loopback Router target.",

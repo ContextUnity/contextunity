@@ -7,7 +7,7 @@ from typing import ClassVar
 from contextunity.cli.introspection_client import fetch_introspection_registrations
 from contextunity.cli.local.tui_target import LocalTuiTarget
 from contextunity.core import get_contextunit_logger
-from contextunity.router.service.introspection_contract import (
+from contextunity.core.introspection import (
     IntrospectionGraphWire,
     IntrospectionProjectWire,
 )

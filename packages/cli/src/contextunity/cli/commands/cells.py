@@ -8,6 +8,7 @@ from typing import Annotated
 
 import typer
 from contextunity.cli.client import CLIClient
+from contextunity.cli.commands._options import ProfileOption, TokenOption
 from contextunity.core.search_cells import SearchCellsRequest, SearchCellsResult
 from pydantic import ValidationError
 from rich.console import Console
@@ -106,9 +107,9 @@ def search_cells_command(
     scope_max_depth: Annotated[int | None, typer.Option("--scope-max-depth")] = None,
     source_types: Annotated[list[str], typer.Option("--source-type")] = [],
     limit: Annotated[int, typer.Option("--limit")] = 10,
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Search authorized Cells through the sole canonical SearchCells RPC."""

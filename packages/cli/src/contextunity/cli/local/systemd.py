@@ -6,13 +6,13 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn
 
 from contextunity.cli.config import cli_fallback_dirs, get_project_root
+from contextunity.core.atomic_io import write_atomic_text
 from contextunity.core.config import get_env
 from contextunity.core.config.paths import resolve_config_dir
 from contextunity.core.exceptions import ConfigurationError
@@ -196,24 +196,7 @@ class UserSystemdManager:
 
     @staticmethod
     def _atomic_write(path: Path, content: str) -> None:
-        if path.exists() and path.is_symlink():
-            raise ConfigurationError("Local user-systemd fragment must not be a symlink.", code="CONFIGURATION_ERROR")
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=path.parent,
-            prefix=f".{path.name}.",
-            delete=False,
-        ) as handle:
-            temporary = Path(handle.name)
-            try:
-                os.chmod(temporary, 0o600)
-                handle.write(content)
-                handle.flush()
-                os.fsync(handle.fileno())
-                os.replace(temporary, path)
-            finally:
-                temporary.unlink(missing_ok=True)
+        write_atomic_text(path, content)
 
     def _verify_fragment(self, unit: str, expected: Path) -> None:
         result = self._run(("systemctl", "--user", "show", "--property=FragmentPath", "--value", unit))

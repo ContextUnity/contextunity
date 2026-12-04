@@ -8,6 +8,7 @@ from typing import Annotated
 
 import typer
 from contextunity.cli.client import CLIClient
+from contextunity.cli.commands._options import ProfileOption, TokenOption
 from contextunity.core.context_retrieval import (
     RetrieveContextBudget,
     RetrieveContextRequest,
@@ -81,9 +82,9 @@ def retrieve_context_command(
     scope_mode: Annotated[str, typer.Option("--scope-mode")] = "tenant",
     scope_path: Annotated[str | None, typer.Option("--scope-path")] = None,
     scope_max_depth: Annotated[int | None, typer.Option("--scope-max-depth")] = None,
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Explain bounded graph-first retrieval without exposing retrieved content."""

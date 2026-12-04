@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Annotated
 
 import typer
 from contextunity.cli import client as cli_client
+from contextunity.cli.commands._options import ProfileOption, TokenOption
 from contextunity.core.search_cells import SearchScope
 from rich.console import Console
 
@@ -172,9 +173,9 @@ async def _authorized_view_or_markdown(
 @engrams_app.command("propose")
 def engrams_propose(
     input_path: Annotated[Path, typer.Option("--input", help="Validated Engram proposal JSON file.")],
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Propose one authenticated review-required Engram draft."""
@@ -200,9 +201,9 @@ async def _engrams_propose_impl(
 @engrams_app.command("curate")
 def engrams_curate(
     input_path: Annotated[Path, typer.Option("--input", help="Validated Engram command JSON file.")],
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Curate one authenticated Engram from a local command envelope."""
@@ -227,10 +228,10 @@ async def _engrams_curate_impl(
 
 @engrams_app.command("list")
 def engrams_list(
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     limit: Annotated[int, typer.Option("--limit", min=1, max=100)] = 100,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """List one bounded page of authorized Engrams."""
@@ -264,9 +265,9 @@ def engrams_show(
     engram_id: Annotated[str, typer.Option("--engram-id")],
     scope_mode: Annotated[str, typer.Option("--scope-mode")],
     scope_path: Annotated[str | None, typer.Option("--scope-path")] = None,
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Show one authorized Engram by identity."""
@@ -298,9 +299,9 @@ def engrams_view(
     engram_id: Annotated[str, typer.Option("--engram-id")],
     scope_mode: Annotated[str, typer.Option("--scope-mode")],
     scope_path: Annotated[str | None, typer.Option("--scope-path")] = None,
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Read a pinned Engram View or Brain's freshly authorized Markdown fallback."""
@@ -332,9 +333,9 @@ def engrams_focus(
     scope_mode: Annotated[str, typer.Option("--scope-mode")],
     line_id: Annotated[str, typer.Option("--line-id")],
     scope_path: Annotated[str | None, typer.Option("--scope-path")] = None,
-    profile: Annotated[str | None, typer.Option("--profile")] = None,
+    profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
-    token: Annotated[str | None, typer.Option("--token")] = None,
+    token: TokenOption = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Focus one pinned View line or return Brain's authorized Markdown fallback."""

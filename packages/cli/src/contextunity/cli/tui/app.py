@@ -8,7 +8,7 @@ from contextunity.cli.local.tui_target import LocalTuiTarget
 from contextunity.cli.tui.config import render_config_tab
 from contextunity.cli.tui.projects import ProjectCard, introspect_registrations, render_project_content
 from contextunity.cli.tui.widgets import BufferedRichLog
-from contextunity.router.service.introspection_contract import IntrospectionProjectWire
+from contextunity.core.introspection import IntrospectionProjectWire
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType

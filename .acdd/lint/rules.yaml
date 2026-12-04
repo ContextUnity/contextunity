@@ -65,6 +65,26 @@ rules:
       zones: [brain, router, shield, worker, cli, django]
     message: "services/forge must communicate with peer services only via contextunity.core SDK/gRPC contracts"
 
+  # INV-CLI-ISOLATION (P-102 X2). Exclusions are exact paths only (operator decision, blackboard #88):
+  #   cli/local/{supervisor,activation,service_process,forge_process}.py — in-process local composition root;
+  #     owner: local mode redesign milestone (pending).
+  #   cli/commands/router.py — Router model-catalog import (load_model_catalog); dated deferral 2026-12-03;
+  #     owner: R-104 / ADR-0023.
+  - id: ARCH-CLI-ISOLATION
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [cli]
+      exclude_paths:
+        - "packages/cli/src/contextunity/cli/local/supervisor.py"
+        - "packages/cli/src/contextunity/cli/local/activation.py"
+        - "packages/cli/src/contextunity/cli/local/service_process.py"
+        - "packages/cli/src/contextunity/cli/local/forge_process.py"
+        - "packages/cli/src/contextunity/cli/commands/router.py"
+    to:
+      zones: [brain, router, shield, worker, forge]
+    message: "packages/cli imports only Core/SDK public surfaces; excluded: cli/local composition root (owner: local mode redesign milestone, pending) and commands/router.py (deferral 2026-12-03, owner R-104 / ADR-0023)"
+
   - id: ARCH-NO-CROSS-COMPONENT-CYCLES
     severity: error
     kind: forbid_cycles

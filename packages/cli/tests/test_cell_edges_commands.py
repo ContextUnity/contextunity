@@ -65,10 +65,11 @@ def test_list_command_constructs_client_and_traverses_topology_scope(
             "remote",
             "--url",
             "remote:brain.example:50051",
-            "--token",
-            "operator-token",
+            "--token-file",
+            "-",
             "--json",
         ],
+        input="operator-token",
     )
 
     assert result.exit_code == 0, result.output
@@ -116,7 +117,7 @@ def test_list_command_refuses_missing_operator_credentials_before_topology_trave
 
     assert result.exit_code == 1
     assert isinstance(result.exception, ConfigurationError)
-    assert "No operator token" in str(result.exception)
+    assert "Unknown operator profile 'missing-profile'" in str(result.exception)
     assert entrypoint_id not in result.output
     assert '"nodes"' not in result.output
     assert '"edges"' not in result.output

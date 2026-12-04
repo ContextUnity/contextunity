@@ -21,7 +21,7 @@ from typing import Generic, NewType, TypeVar
 from contextunity.core.types import ConfigFactory, ConfigMapping, JsonDict, is_json_dict, is_json_value
 from pydantic import BaseModel
 
-from .env import get_bool_env, get_env, load_dotenv_chain, read_credential
+from .env import dotenv_injected_value, get_bool_env, get_env, load_dotenv_chain, read_credential
 from .loader import load_config_file, read_service_file
 from .models import SharedConfig
 
@@ -207,6 +207,7 @@ CoreConfigIdentity = NewType("CoreConfigIdentity", int)
 
 
 _core_config: SharedConfig | None = None
+_core_config_dotenv_sources: dict[str, str] = {}
 _core_config_identity = CoreConfigIdentity(0)
 
 
@@ -217,10 +218,20 @@ def _advance_core_config_identity() -> None:
 
 def get_core_config() -> SharedConfig:
     """Get or instantiate the global cached SharedConfig singleton."""
-    global _core_config
+    global _core_config, _core_config_dotenv_sources
     if _core_config is None:
         _core_config = load_service_config(SharedConfig, service_name="core")
+        _core_config_dotenv_sources = {
+            key: value
+            for key in ("CU_BRAIN_GRPC_URL", "CU_ROUTER_GRPC_URL")
+            if (value := dotenv_injected_value(key)) is not None
+        }
     return _core_config
+
+
+def get_core_config_dotenv_value(env_key: str) -> str | None:
+    """Return the dotenv-injected value captured when the cached ``SharedConfig`` was loaded."""
+    return _core_config_dotenv_sources.get(env_key)
 
 
 def get_core_config_identity() -> CoreConfigIdentity:
@@ -230,8 +241,9 @@ def get_core_config_identity() -> CoreConfigIdentity:
 
 def reset_core_config() -> None:
     """Reset the cached singleton so the next ``get_core_config()`` re-reads env."""
-    global _core_config
+    global _core_config, _core_config_dotenv_sources
     _core_config = None
+    _core_config_dotenv_sources = {}
     _advance_core_config_identity()
 
 
