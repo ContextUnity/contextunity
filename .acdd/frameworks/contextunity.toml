@@ -1,0 +1,31 @@
+# Project-local ACDD framework manifest for contextunity entrypoints & callbacks.
+
+[[syntax_rules]]
+id = "typer-callback"
+language = "python"
+activation = [{ kind = "package", name = "typer" }]
+operation = { kind = "decorated_registration", modules = ["typer"], constructor = "Typer", member = "callback", name_keyword = "name", provider = "typer", category = "cli_command" }
+
+[[syntax_rules]]
+id = "pydantic-model-validator"
+language = "python"
+activation = [{ kind = "package", name = "pydantic" }]
+operation = { kind = "decorated_registration", modules = ["pydantic"], constructor = "model_validator", member = "model_validator", name_keyword = "mode", provider = "pydantic", imported_decorator = true, category = "event_handler" }
+
+[[syntax_rules]]
+id = "pydantic-field-validator"
+language = "python"
+activation = [{ kind = "package", name = "pydantic" }]
+operation = { kind = "decorated_registration", modules = ["pydantic"], constructor = "field_validator", member = "field_validator", name_keyword = "mode", provider = "pydantic", imported_decorator = true, category = "event_handler" }
+
+[[syntax_rules]]
+id = "pydantic-computed-field"
+language = "python"
+activation = [{ kind = "package", name = "pydantic" }]
+operation = { kind = "decorated_registration", modules = ["pydantic"], constructor = "computed_field", member = "computed_field", name_keyword = "alias", provider = "pydantic", imported_decorator = true, category = "event_handler" }
+
+[[syntax_rules]]
+id = "textual-on"
+language = "python"
+activation = [{ kind = "package", name = "textual" }]
+operation = { kind = "decorated_registration", modules = ["textual"], constructor = "on", member = "on", name_keyword = "selector", provider = "textual", imported_decorator = true, category = "event_handler" }
