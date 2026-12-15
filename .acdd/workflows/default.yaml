@@ -34,30 +34,30 @@ commands:
     timeout_seconds: 1800
     description: "Run ContextUnity ordinary pre-push gate suite per TESTS.md."
 
-roles:
+agents:
   architect:
     mode: subagent
-    reuse_on_reject: true
+    reuse: on_reject
     models:
       - gemini-4-neon-xhigh
       - gemini-4-hydrogen-xhigh
     guidance: "Synthesize minimal grounded architecture using ACDD MCP navigation, ADR indexes, and canonical owners before proposing changes."
   builder:
     mode: subagent
-    reuse_on_reject: true
+    reuse: on_reject
     models:
       - gemini-4-hydrogen-high
     guidance: "Implement the accepted slice minimally within `admitted_scope` along with focused seam tests; never self-approve `max_net_loc` overrides (`BUDGET_OVERRIDE` requires architect/coordinator/operator)."
   independent_reviewer:
     mode: subagent
-    reuse_on_reject: false
+    reuse: never
     models:
       - gemini-4-neon-xhigh
       - gemini-4-neon-high
     guidance: "Audit all contours independently with `code_map_impact` and `code_map_query` (`duplicates` & `dead_tails`; workspace-wide on `integration_review`). Reject new clones, `phantom_tested`, `dead_tails`, or `dangling_calls` with structured findings."
   coordinator:
     mode: inline
-    reuse_on_reject: true
+    reuse: on_reject
     guidance: "Execute inline as the main coordinator agent: orchestrate self-claiming workers with thin prompts, reconcile docs via `agent-instructions`, and synthesize milestone telemetry into gitignored `docs/memories/<spec.name>.md` before submitting `handoff`."
 
 guidance:
@@ -117,5 +117,5 @@ gates_patch:
       - "docs/**"
       - "AGENTS.md"
   - id: handoff
-    role: coordinator
+    agent: coordinator
     guidance: [milestone.handoff, repo.memory_synthesis, core.execution, hitl.pro]

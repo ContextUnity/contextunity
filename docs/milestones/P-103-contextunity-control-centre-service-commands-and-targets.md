@@ -54,7 +54,7 @@ After this milestone:
 
 This milestone replaces the rejected local-mode proposal that previously held
 this number. It closes the second `INV-CLI-ISOLATION` exclusion that
-[P-102](P-102-cli-operator-credential-hardening.md) (completed) admitted for audit item `X2`
+[P-102](archive/P-102-cli-operator-credential-hardening.md) (completed) admitted for audit item `X2`
 (the Router model-catalog import in the shared CLI).
 
 Authority: [ADR-0024](../adr/0024-single-platform-command-targets-and-run-modes.md),

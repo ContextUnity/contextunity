@@ -146,13 +146,12 @@ closure:
 
 Close the non-critical CLI findings from the 2026-12-03 audit (`K4`, `K10`,
 `K13`, `X2`) in `0.6`, before later milestones add `tenant`, `shield`,
-`worker`, `forge`, and `seed` command groups on top of the same credential and
-profile plumbing. [P-101](P-101-cli-diagnostics-manifest-and-stream-hygiene.md)
+`worker`, `forge`, and `seed` command groups on top of the same credential and profile plumbing. [P-101](../P-101-cli-diagnostics-manifest-and-stream-hygiene.md)
 owns secret-safe terminal output; this milestone owns where credentials go and
 how they are stored.
 
-Authority: [CLI architecture](../architecture/cli-architecture.md),
-[ADR-0017](../adr/0017-auth-runtime-postures-and-signed-project-binding.md).
+Authority: [CLI architecture](../../architecture/cli-architecture.md),
+[ADR-0017](../../adr/0017-auth-runtime-postures-and-signed-project-binding.md).
 
 ---
 

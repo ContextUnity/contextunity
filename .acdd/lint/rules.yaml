@@ -95,7 +95,7 @@ rules:
   # ---------------------------------------------------------------------------
   # 2. Internal layer isolation (Core leaf types, ServiceHealth, Brain storage, Router)
   # ---------------------------------------------------------------------------
-  - id: INV-CORE-LEAF-TYPES-PURE
+  - id: ARCH-CORE-LEAF-TYPES-PURE
     severity: error
     kind: forbid_dependency
     from:
@@ -108,7 +108,7 @@ rules:
       external_symbols: ["django", "sqlalchemy", "sqlite3", "psycopg"]
     message: "Core leaf type/narrowing/parsing modules must stay free of SDK, config, security, and storage layers"
 
-  - id: INV-CORE-PARSING-OWNS-YAML
+  - id: ARCH-CORE-PARSING-OWNS-YAML
     severity: error
     kind: single_owner
     from:
@@ -119,7 +119,7 @@ rules:
       - "packages/core/src/contextunity/core/parsing.py"
     message: "Only contextunity.core.parsing may load raw YAML in core leaf modules"
 
-  - id: INV-CORE-SERVICE-HEALTH-BOUNDARIES
+  - id: ARCH-CORE-SERVICE-HEALTH-BOUNDARIES
     severity: error
     kind: forbid_dependency
     from:
@@ -139,7 +139,7 @@ rules:
         - "typing.cast"
     message: "Core service_health must remain free of storage, telemetry, web frameworks, fault_spool, workspace, jobs, Any, and typing.cast"
 
-  - id: INV-CORE-SERVICE-HEALTH-NO-CAST-AST
+  - id: ARCH-CORE-SERVICE-HEALTH-NO-CAST-AST
     severity: error
     kind: ast_pattern
     from:
@@ -148,7 +148,7 @@ rules:
     ast_pattern: "cast($$$ARGS)"
     message: "Core service_health forbids runtime cast(...) escape hatches"
 
-  - id: INV-CORE-SERVICE-HEALTH-CLOSED-CONSUMERS
+  - id: ARCH-CORE-SERVICE-HEALTH-CLOSED-CONSUMERS
     severity: error
     kind: forbid_dependency
     from:
@@ -161,7 +161,7 @@ rules:
       zones: [core_service_health]
     message: "TUI and Forge workspace internals must not import contextunity.core.service_health outside tui/app.py"
 
-  - id: INV-BRAIN-STORAGE-LAYER-DIRECTION
+  - id: ARCH-BRAIN-STORAGE-LAYER-DIRECTION
     severity: error
     kind: forbid_dependency
     from:
@@ -228,7 +228,7 @@ rules:
   # ---------------------------------------------------------------------------
   # 3. Translated static architecture guards (Core, Env, Crypto, gRPC, Router)
   # ---------------------------------------------------------------------------
-  - id: INV-CONFIG-NO-RAW-GETENV
+  - id: ARCH-CONFIG-NO-RAW-GETENV
     severity: error
     kind: ast_pattern
     from:
@@ -252,7 +252,7 @@ rules:
     ast_pattern: "os.getenv($$$ARGS)"
     message: "Read managed settings through SharedConfig/ServiceConfig instead of raw os.getenv(...)"
 
-  - id: INV-CONFIG-NO-RAW-ENVIRON-GET
+  - id: ARCH-CONFIG-NO-RAW-ENVIRON-GET
     severity: error
     kind: ast_pattern
     from:
@@ -276,7 +276,7 @@ rules:
     ast_pattern: "os.environ.get($$$ARGS)"
     message: "Read managed settings through SharedConfig/ServiceConfig instead of raw os.environ.get(...)"
 
-  - id: INV-CONFIG-NO-RAW-ENVIRON-SUBSCRIPT
+  - id: ARCH-CONFIG-NO-RAW-ENVIRON-SUBSCRIPT
     severity: error
     kind: ast_pattern
     from:
@@ -300,7 +300,7 @@ rules:
     ast_pattern: "os.environ[$KEY]"
     message: "Read managed settings through SharedConfig/ServiceConfig instead of raw os.environ[...]"
 
-  - id: INV-CORE-JSON-LOADS-THROUGH-PARSING
+  - id: ARCH-CORE-JSON-LOADS-THROUGH-PARSING
     severity: error
     kind: ast_pattern
     from:
@@ -310,7 +310,7 @@ rules:
     ast_pattern: "json.loads($$$ARGS)"
     message: "Route Core JSON deserialization through contextunity.core.parsing.json_loads"
 
-  - id: INV-CORE-JSON-DUMPS-THROUGH-PARSING
+  - id: ARCH-CORE-JSON-DUMPS-THROUGH-PARSING
     severity: error
     kind: ast_pattern
     from:
@@ -320,7 +320,7 @@ rules:
     ast_pattern: "json.dumps($$$ARGS)"
     message: "Route Core JSON serialization through contextunity.core.parsing.json_dumps"
 
-  - id: INV-CORE-PAYLOAD-TYPED-GETTERS
+  - id: ARCH-CORE-PAYLOAD-TYPED-GETTERS
     severity: error
     kind: ast_pattern
     from:
@@ -330,7 +330,7 @@ rules:
     ast_pattern: "$UNIT.payload.get($$$ARGS)"
     message: "Core SDK/authz transport must read ContextUnit.payload through sdk.payload getters, not raw .payload.get(...)"
 
-  - id: INV-CORE-PAYLOAD-NO-RAW-RESULT-GET
+  - id: ARCH-CORE-PAYLOAD-NO-RAW-RESULT-GET
     severity: error
     kind: ast_pattern
     from:
@@ -340,7 +340,7 @@ rules:
     ast_pattern: "result.get($$$ARGS)"
     message: "Core SDK/authz transport must narrow raw result dicts through sdk.payload / core.narrowing, not raw result.get(...)"
 
-  - id: INV-CORE-PAYLOAD-NO-RAW-PAYLOAD-DICT-GET
+  - id: ARCH-CORE-PAYLOAD-NO-RAW-PAYLOAD-DICT-GET
     severity: error
     kind: ast_pattern
     from:
@@ -350,7 +350,7 @@ rules:
     ast_pattern: "payload_dict.get($$$ARGS)"
     message: "Core SDK/authz transport must narrow raw payload_dict mappings through sdk.payload, not raw payload_dict.get(...)"
 
-  - id: INV-CORE-PAYLOAD-NO-RAW-INPUT-PAYLOAD-GET
+  - id: ARCH-CORE-PAYLOAD-NO-RAW-INPUT-PAYLOAD-GET
     severity: error
     kind: ast_pattern
     from:
@@ -360,7 +360,7 @@ rules:
     ast_pattern: "input_payload.get($$$ARGS)"
     message: "Core SDK/authz transport must narrow raw input_payload mappings through sdk.payload, not raw input_payload.get(...)"
 
-  - id: INV-CORE-PAYLOAD-NO-RAW-EVENT-DATA-GET
+  - id: ARCH-CORE-PAYLOAD-NO-RAW-EVENT-DATA-GET
     severity: error
     kind: ast_pattern
     from:
@@ -370,7 +370,7 @@ rules:
     ast_pattern: "event_data.get($$$ARGS)"
     message: "Core SDK/authz transport must narrow raw event_data mappings through sdk.payload, not raw event_data.get(...)"
 
-  - id: INV-TOKEN-CENTRALIZED-HMAC-NEW
+  - id: ARCH-TOKEN-CENTRALIZED-HMAC-NEW
     severity: error
     kind: ast_pattern
     from:
@@ -382,7 +382,7 @@ rules:
     ast_pattern: "hmac.new($$$ARGS)"
     message: "Token HMAC operations must route through contextunity.core.signing / token_utils"
 
-  - id: INV-TOKEN-CENTRALIZED-HMAC-CLASS
+  - id: ARCH-TOKEN-CENTRALIZED-HMAC-CLASS
     severity: error
     kind: ast_pattern
     from:
@@ -394,7 +394,7 @@ rules:
     ast_pattern: "hmac.HMAC($$$ARGS)"
     message: "Token HMAC operations must route through contextunity.core.signing / token_utils"
 
-  - id: INV-GRPC-NO-RAW-INSECURE-CHANNEL
+  - id: ARCH-GRPC-NO-RAW-INSECURE-CHANNEL
     severity: error
     kind: ast_pattern
     from:
@@ -406,7 +406,7 @@ rules:
     ast_pattern: "grpc.insecure_channel($$$ARGS)"
     message: "Synchronous gRPC channel creation must go through Core create_channel_sync (grpc_utils.py) or Shield TLS channel builders"
 
-  - id: INV-GRPC-NO-RAW-AIO-INSECURE-CHANNEL
+  - id: ARCH-GRPC-NO-RAW-AIO-INSECURE-CHANNEL
     severity: error
     kind: ast_pattern
     from:
@@ -417,7 +417,7 @@ rules:
     ast_pattern: "grpc.aio.insecure_channel($$$ARGS)"
     message: "Asynchronous gRPC channel creation must go through Core create_channel (grpc_utils.py)"
 
-  - id: INV-SECURITY-NO-UNSAFE-YAML-LOAD
+  - id: ARCH-SECURITY-NO-UNSAFE-YAML-LOAD
     severity: error
     kind: ast_pattern
     from:
@@ -426,7 +426,7 @@ rules:
     ast_pattern: "yaml.load($$$ARGS)"
     message: "Unsafe yaml.load(...) is forbidden; use yaml.safe_load or contextunity.core.parsing.yaml_load"
 
-  - id: INV-SECURITY-NO-OS-SYSTEM
+  - id: ARCH-SECURITY-NO-OS-SYSTEM
     severity: error
     kind: ast_pattern
     from:
@@ -435,7 +435,7 @@ rules:
     ast_pattern: "os.system($$$ARGS)"
     message: "Raw os.system(...) shell execution is forbidden across all platform packages and services"
 
-  - id: INV-SECURITY-LOCAL-POSTURE-CLI-ONLY
+  - id: ARCH-SECURITY-LOCAL-POSTURE-CLI-ONLY
     severity: error
     kind: ast_pattern
     from:
@@ -447,7 +447,7 @@ rules:
     ast_pattern: "local_mode=True"
     message: "Local auth downgrade assignment (local_mode=True) is strictly confined to CLI local activation"
 
-  - id: INV-SECURITY-LOCAL-POSTURE-CLI-ONLY-ATTR
+  - id: ARCH-SECURITY-LOCAL-POSTURE-CLI-ONLY-ATTR
     severity: error
     kind: ast_pattern
     from:
@@ -459,7 +459,7 @@ rules:
     ast_pattern: "$OBJ.local_mode = True"
     message: "Local auth downgrade attribute mutation (.local_mode = True) is strictly confined to CLI local activation"
 
-  - id: INV-SECURITY-LOCAL-POSTURE-CLI-ONLY-DICT
+  - id: ARCH-SECURITY-LOCAL-POSTURE-CLI-ONLY-DICT
     severity: error
     kind: ast_pattern
     from:
@@ -471,7 +471,7 @@ rules:
     ast_pattern: '{"local_mode": True}'
     message: 'Local auth downgrade dict updates ({"local_mode": True}) are strictly confined to CLI local activation (multi-key/kwarg variants remain additionally guarded by tests/contracts/test_architecture_retired.py)'
 
-  - id: INV-SECURITY-LOCAL-POSTURE-CLI-ONLY-DICT-SINGLE
+  - id: ARCH-SECURITY-LOCAL-POSTURE-CLI-ONLY-DICT-SINGLE
     severity: error
     kind: ast_pattern
     from:
@@ -483,7 +483,7 @@ rules:
     ast_pattern: "{'local_mode': True}"
     message: "Local auth downgrade dict updates ({'local_mode': True}) are strictly confined to CLI local activation (multi-key/kwarg variants remain additionally guarded by tests/contracts/test_architecture_retired.py)"
 
-  - id: INV-SECURITY-LOCAL-POSTURE-CLI-ONLY-KWARG
+  - id: ARCH-SECURITY-LOCAL-POSTURE-CLI-ONLY-KWARG
     severity: error
     kind: ast_pattern
     from:
@@ -495,7 +495,7 @@ rules:
     ast_pattern: "$FN(local_mode=True)"
     message: "Local auth downgrade keyword calls ($FN(local_mode=True)) are strictly confined to CLI local activation (multi-arg/YAML variants remain additionally guarded by tests/contracts/test_architecture_retired.py)"
 
-  - id: INV-SECURITY-LOCAL-POSTURE-ACTIVATION-OWNER
+  - id: ARCH-SECURITY-LOCAL-POSTURE-ACTIVATION-OWNER
     severity: error
     kind: single_owner
     from:

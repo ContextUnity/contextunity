@@ -38,7 +38,7 @@ Close three concrete, independent platform hygiene debts verified in live `packa
 1. **CLI secret-safe output boundary** (distilled from `H-platform-universal-cli-diagnostics`, excluding the retired Python Forge MCP launcher): close remaining raw terminal output leaks in `watcher.py`, `local/supervisor_process.py`, `local/systemd.py`, and `tui/projects.py`.
 2. **Dead manifest schema cleanup**: remove `ObservabilitySection.health_probe`, `readiness_check_mode`, and `expected_tools` in `packages/core/src/contextunity/core/manifest/models.py` (zero runtime consumers) and tighten broad `except Exception` catches in touched Core/CLI paths.
 3. **Live BiDi stream contract & `DEF-001`**: fix the `track_stream()` auth-denial registration leak in `services/router/src/contextunity/router/service/mixins/stream.py` and add the real in-process live Router gRPC cancel/reconnect contract test for `StreamLoopControl`.
-4. **Exception hygiene and Core/CLI dead code**: typed boundary exceptions with lint enforcement, then a Core/CLI dead-tail sweep after [P-003](P-003-core-token-verification-and-transport-hardening.md) and [P-102](P-102-cli-operator-credential-hardening.md) settle the same files.
+4. **Exception hygiene and Core/CLI dead code**: typed boundary exceptions with lint enforcement, then a Core/CLI dead-tail sweep after [P-003](P-003-core-token-verification-and-transport-hardening.md) and [P-102](archive/P-102-cli-operator-credential-hardening.md) settle the same files.
 
 ---
 

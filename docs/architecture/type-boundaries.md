@@ -92,7 +92,7 @@ JsonValue = str | int | ...  # local redefinition
 ## 3. Parse Boundary (`contextunity.core.parsing`)
 
 **Only module** that may call `json.loads` / `json.dumps` inside `packages/core/src`
-(enforced by `INV-CORE-JSON-LOADS-THROUGH-PARSING` and `INV-CORE-JSON-DUMPS-THROUGH-PARSING`).
+(enforced by `ARCH-CORE-JSON-LOADS-THROUGH-PARSING` and `ARCH-CORE-JSON-DUMPS-THROUGH-PARSING`).
 
 ```python
 from contextunity.core.parsing import json_loads, json_dumps, yaml_load

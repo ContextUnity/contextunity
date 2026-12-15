@@ -59,7 +59,7 @@ After this milestone:
 - `local up` is refused on a host unless `contextunity local init` enabled it.
 
 This milestone closes the first `INV-CLI-ISOLATION` exclusion that
-[P-102](P-102-cli-operator-credential-hardening.md) admits for audit item `X2`
+[P-102](archive/P-102-cli-operator-credential-hardening.md) admits for audit item `X2`
 (the `cli/local/` code that runs services inside the CLI).
 
 Authority: [ADR-0024](../adr/0024-single-platform-command-targets-and-run-modes.md),

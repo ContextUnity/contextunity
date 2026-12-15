@@ -27,7 +27,7 @@ invariants:
 
 Deliver the operator-facing Shield surface in `0.11` (`P6-X` operational controls, excluding AOT compilation which stays in backlog):
 
-1. **Shield CLI over platform-admin authority**: typed `contextunity shield` operator/admin commands for project/key/policy inspection, rotation, revocation, and audited evidence queries (reusing `S-201` typed query APIs). The platform-admin principal itself is defined by [S-002](S-002-signer-cross-tenant-policy-and-recovery.md) in `0.7`; this milestone only adds the operator CLI over it, using the credential handling of [P-102](P-102-cli-operator-credential-hardening.md).
+1. **Shield CLI over platform-admin authority**: typed `contextunity shield` operator/admin commands for project/key/policy inspection, rotation, revocation, and audited evidence queries (reusing `S-201` typed query APIs). The platform-admin principal itself is defined by [S-002](S-002-signer-cross-tenant-policy-and-recovery.md) in `0.7`; this milestone only adds the operator CLI over it, using the credential handling of [P-102](archive/P-102-cli-operator-credential-hardening.md).
 2. **Direct SecurityAudit OTLP Logs export**: non-blocking outbox worker exporting committed `SecurityAuditRecord` entries directly to configured OTLP Logs endpoints with retry/dead-letter telemetry and zero secret leakage. The exporter lives in a new `audit_otlp.py`; the old unused `telemetry.py` is deleted by [S-003](S-003-shield-service-hardening.md).
 
 Sibling boundary: the ContextUnity ACDD repository exports its own OTLP data

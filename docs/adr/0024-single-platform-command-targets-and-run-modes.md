@@ -104,7 +104,7 @@ How it works:
   service. The TUI is the `[tui]` extra. The `[local]` extra installs all five
   services, the Brain embedding and vector extras, the TUI, and the reload
   watcher. The CLI's own source never imports a service package, so the
-  isolation rule of [P-102](../milestones/P-102-cli-operator-credential-hardening.md)
+  isolation rule of [P-102](../milestones/archive/P-102-cli-operator-credential-hardening.md)
   holds with no exclusions.
 - **Each package that ships commands declares its own command-line library.**
   Worker and Shield get theirs through Core today.
@@ -148,7 +148,7 @@ targets:
   then `local`.
 - **Existing credential and target-binding mechanisms apply unchanged.**
   `K4` and `K10` are already closed by
-  [P-102](../milestones/P-102-cli-operator-credential-hardening.md)
+  [P-102](../milestones/archive/P-102-cli-operator-credential-hardening.md)
   (`credentials.json` profiles, `auth login`, `resolve_profile`, and
   `operator_policy` endpoint / `.env` provenance checks). Targets only replace
   separate `--url` flags as the single source of service addresses; no new
