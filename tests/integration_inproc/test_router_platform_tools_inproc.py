@@ -6,15 +6,16 @@ import json
 from typing import ClassVar
 
 import pytest
-from contextunity.core import ContextToken, TokenBuilder
+from contextunity.core import ContextToken
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.narrowing import as_json_dict
 from contextunity.core.sdk.payload import get_str
-from contextunity.core.tokens import ProjectBound
 from contextunity.core.types import JsonDict
 from contextunity.router.cortex.compiler.node_executors.platform import make_platform_node
 from contextunity.router.cortex.types import GraphState, require_graph_state
 from langchain_core.messages import HumanMessage
+
+from tests.integration_inproc.router.harness import RouterHarness
 
 pytestmark = pytest.mark.inproc
 
@@ -64,15 +65,13 @@ class _RecordingHttpConnection:
         return None
 
 
-def _router_execute_token(token_builder: TokenBuilder) -> ContextToken:
-    """Mint the minimum platform-node capability for the registered tool."""
-    return token_builder.mint_root(
-        user_ctx={},
-        permissions=("router:execute",),
-        project_binding=ProjectBound(_PROJECT_ID),
-        allowed_tenants=(_TENANT_ID,),
+def _router_execute_token() -> ContextToken:
+    """Mint the platform-node execution capability through RouterHarness."""
+    return RouterHarness.mint_token(
+        "executor",
+        project_id=_PROJECT_ID,
+        tenants=(_TENANT_ID,),
         user_id="inproc-platform-tool",
-        ttl_s=3600.0,
     )
 
 
@@ -109,7 +108,6 @@ def _file_download_node(tool_config: JsonDict):
 
 @pytest.mark.asyncio
 async def test_registered_file_download_rejects_metadata_endpoint_before_http_effect(
-    token_builder: TokenBuilder,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The public gateway rejects link-local metadata URLs before HTTP construction."""
@@ -121,7 +119,7 @@ async def test_registered_file_download_rejects_metadata_endpoint_before_http_ef
     executor = _file_download_node({})
 
     with pytest.raises(PlatformServiceError, match="unsafe URL rejected"):
-        await executor(_download_state(_router_execute_token(token_builder), "http://169.254.169.254/latest"), {})
+        await executor(_download_state(_router_execute_token(), "http://169.254.169.254/latest"), {})
 
     assert _RecordingHttpConnection.constructions == []
     assert _RecordingHttpConnection.requests == []
@@ -129,7 +127,6 @@ async def test_registered_file_download_rejects_metadata_endpoint_before_http_ef
 
 @pytest.mark.asyncio
 async def test_registered_file_download_redacts_api_key_from_public_result_metadata(
-    token_builder: TokenBuilder,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The public gateway sends the key upstream but never returns it in metadata."""
@@ -142,7 +139,7 @@ async def test_registered_file_download_redacts_api_key_from_public_result_metad
 
     result = await executor(
         _download_state(
-            _router_execute_token(token_builder),
+            _router_execute_token(),
             "http://8.8.8.8/archive.txt?visible=yes",
             api_key=_API_KEY,
         ),
