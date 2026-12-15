@@ -1,4 +1,4 @@
-"""In-process Brain Synapse: real SDK -> interceptor -> SQLite storage.
+"""In-process Brain Synapse: real SDK -> interceptor -> in-memory SQLite via BrainHarness.
 
 Proves the Synapse contract-parity chain without mocks:
 brain.proto -> payload model -> handler -> storage -> BrainClient over grpc.aio.
@@ -7,34 +7,25 @@ Live Postgres RLS for Synapses lives in ``test_brain_synapses_rls_tenant_isolati
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+
 import pytest
-from contextunity.core import BrainClient, ContextToken
+from contextunity.brain.core.config.main import SynapsesConfig
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.passbyref import DEFAULT_PASSBYREF_THRESHOLD_BYTES, content_hash_of
 from contextunity.core.sdk.payload import get_dict_list, get_float, get_json_dict, get_json_value, get_str
 from contextunity.core.sdk.responses import SynapseRecord
-from contextunity.core.sdk.types import TokenProviderFactory
 from contextunity.core.types import ContextUnitPayload, JsonDict
+
+from tests.integration_inproc.brain.harness import BrainHarness
 
 pytestmark = pytest.mark.inproc
 
 
-class _TokenBearer:
-    """TokenProviderFactory that presents a minted ContextToken."""
-
-    def __init__(self, token: ContextToken) -> None:
-        self._token = token
-
-    def __call__(self) -> ContextToken:
-        return self._token
-
-
-def _token_provider(token: ContextToken) -> TokenProviderFactory:
-    return _TokenBearer(token)
-
-
-def _brain(host: str, token: ContextToken, tenant_id: str | None = None) -> BrainClient:
-    return BrainClient(host=host, token=_token_provider(token), tenant_id=tenant_id)
+@pytest.fixture
+async def brain_harness() -> AsyncIterator[BrainHarness]:
+    async with BrainHarness() as harness:
+        yield harness
 
 
 def _synapse_id(payload: ContextUnitPayload) -> str:
@@ -47,15 +38,9 @@ def _by_id(rows: list[SynapseRecord]) -> dict[str, SynapseRecord]:
     return {get_str(row, "id"): row for row in rows}
 
 
-def _assert_permission_denied(exc: PlatformServiceError, rpc: str) -> None:
-    assert "PERMISSION_DENIED" in str(exc)
-    assert get_str(exc.details, "upstream_service") == "Brain"
-    assert get_str(exc.details, "upstream_rpc") == rpc
-
-
 @pytest.mark.asyncio
-async def test_record_then_query_roundtrip(brain_grpc_addr: str, memory_token: ContextToken) -> None:
-    async with _brain(brain_grpc_addr, memory_token, "tenant-a") as client:
+async def test_record_then_query_roundtrip(brain_harness: BrainHarness) -> None:
+    async with brain_harness.client(tenant="tenant-a", role="memory") as client:
         recorded = await client.record_synapse(
             agent_id="agent-1",
             action_type="tool_call",
@@ -83,14 +68,11 @@ async def test_record_then_query_roundtrip(brain_grpc_addr: str, memory_token: C
 
 
 @pytest.mark.asyncio
-async def test_query_preserves_client_id_through_handler_and_sdk(
-    brain_grpc_addr: str,
-    memory_token: ContextToken,
-) -> None:
+async def test_query_preserves_client_id_through_handler_and_sdk(brain_harness: BrainHarness) -> None:
     """The public gRPC query projection preserves set and null client IDs."""
     from contextunity.brain.storage.synapse_row_contract import SYNAPSE_QUERY_FIELDS
 
-    async with _brain(brain_grpc_addr, memory_token, "tenant-a") as client:
+    async with brain_harness.client(tenant="tenant-a", role="memory") as client:
         populated = await client.record_synapse(
             agent_id="agent-with-client",
             action_type="tool_call",
@@ -111,8 +93,8 @@ async def test_query_preserves_client_id_through_handler_and_sdk(
 
 
 @pytest.mark.asyncio
-async def test_update_q_changes_values(brain_grpc_addr: str, memory_token: ContextToken) -> None:
-    async with _brain(brain_grpc_addr, memory_token, "tenant-a") as client:
+async def test_update_q_changes_values(brain_harness: BrainHarness) -> None:
+    async with brain_harness.client(tenant="tenant-a", role="memory") as client:
         recorded = await client.record_synapse(agent_id="agent-1", action_type="x")
         updated = await client.update_synapse_q(
             synapse_id=_synapse_id(recorded),
@@ -129,11 +111,9 @@ async def test_update_q_changes_values(brain_grpc_addr: str, memory_token: Conte
 
 
 @pytest.mark.asyncio
-async def test_update_q_reward_source_computes_delta_from_current_q(
-    brain_grpc_addr: str, memory_token: ContextToken
-) -> None:
+async def test_update_q_reward_source_computes_delta_from_current_q(brain_harness: BrainHarness) -> None:
     """reward_source='node_execution' has the server compute Q via reward_policy."""
-    async with _brain(brain_grpc_addr, memory_token, "tenant-a") as client:
+    async with brain_harness.client(tenant="tenant-a", role="memory") as client:
         recorded = await client.record_synapse(agent_id="agent-1", action_type="x", node_role="worker", q_action=0.5)
         updated = await client.update_synapse_q(
             synapse_id=_synapse_id(recorded),
@@ -149,32 +129,19 @@ async def test_update_q_reward_source_computes_delta_from_current_q(
 
 
 @pytest.mark.asyncio
-async def test_planner_failure_updates_only_planner_synapse(brain_grpc_addr: str, memory_token: ContextToken) -> None:
+async def test_planner_failure_updates_only_planner_synapse(brain_harness: BrainHarness) -> None:
     """Planner-role reward updates that planner Synapse only; sibling workers stay put."""
-    async with _brain(brain_grpc_addr, memory_token, "tenant-a") as client:
-        graph_run_id = "run-isolation-1"
+    async with brain_harness.client(tenant="tenant-a", role="memory") as client:
+        run_id = "run-isolation-1"
         planner = await client.record_synapse(
-            agent_id="agent-1",
-            action_type="plan",
-            node_role="planner",
-            graph_run_id=graph_run_id,
-            q_hypothesis=0.5,
+            agent_id="agent-1", action_type="plan", node_role="planner", graph_run_id=run_id, q_hypothesis=0.5
         )
         worker_a = await client.record_synapse(
-            agent_id="agent-2",
-            action_type="tool_call",
-            node_role="worker",
-            graph_run_id=graph_run_id,
-            q_action=0.5,
+            agent_id="agent-2", action_type="tool_call", node_role="worker", graph_run_id=run_id, q_action=0.5
         )
         worker_b = await client.record_synapse(
-            agent_id="agent-3",
-            action_type="tool_call",
-            node_role="worker",
-            graph_run_id=graph_run_id,
-            q_action=0.5,
+            agent_id="agent-3", action_type="tool_call", node_role="worker", graph_run_id=run_id, q_action=0.5
         )
-
         await client.update_synapse_q(
             synapse_id=_synapse_id(planner),
             reward_source="node_execution",
@@ -185,7 +152,6 @@ async def test_planner_failure_updates_only_planner_synapse(brain_grpc_addr: str
             current_q_relevance=0.5,
             event_id="planner-fail-1",
         )
-
         by_id = _by_id(await client.query_synapses(min_q=0.0))
         assert get_float(by_id[_synapse_id(planner)], "q_hypothesis") < 0.5
         assert get_float(by_id[_synapse_id(worker_a)], "q_action") == 0.5
@@ -193,27 +159,16 @@ async def test_planner_failure_updates_only_planner_synapse(brain_grpc_addr: str
 
 
 @pytest.mark.asyncio
-async def test_worker_failure_updates_only_that_worker_synapse(
-    brain_grpc_addr: str, memory_token: ContextToken
-) -> None:
+async def test_worker_failure_updates_only_that_worker_synapse(brain_harness: BrainHarness) -> None:
     """Worker tool failure updates only that worker's Synapse in the same run."""
-    async with _brain(brain_grpc_addr, memory_token, "tenant-a") as client:
-        graph_run_id = "run-isolation-2"
+    async with brain_harness.client(tenant="tenant-a", role="memory") as client:
+        run_id = "run-isolation-2"
         worker_a = await client.record_synapse(
-            agent_id="agent-a",
-            action_type="tool_call",
-            node_role="worker",
-            graph_run_id=graph_run_id,
-            q_action=0.5,
+            agent_id="agent-a", action_type="tool_call", node_role="worker", graph_run_id=run_id, q_action=0.5
         )
         worker_b = await client.record_synapse(
-            agent_id="agent-b",
-            action_type="tool_call",
-            node_role="worker",
-            graph_run_id=graph_run_id,
-            q_action=0.5,
+            agent_id="agent-b", action_type="tool_call", node_role="worker", graph_run_id=run_id, q_action=0.5
         )
-
         await client.update_synapse_q(
             synapse_id=_synapse_id(worker_a),
             reward_source="node_execution",
@@ -225,16 +180,15 @@ async def test_worker_failure_updates_only_that_worker_synapse(
             current_q_relevance=0.5,
             event_id="worker-a-fail-1",
         )
-
         by_id = _by_id(await client.query_synapses(min_q=0.0))
         assert get_float(by_id[_synapse_id(worker_a)], "q_action") < 0.5
         assert get_float(by_id[_synapse_id(worker_b)], "q_action") == 0.5
 
 
 @pytest.mark.asyncio
-async def test_infra_fault_update_records_event_q_unchanged(brain_grpc_addr: str, memory_token: ContextToken) -> None:
+async def test_infra_fault_update_records_event_q_unchanged(brain_harness: BrainHarness) -> None:
     """infra_fault records evidence and preserves the current Q-value."""
-    async with _brain(brain_grpc_addr, memory_token, "tenant-a") as client:
+    async with brain_harness.client(tenant="tenant-a", role="memory") as client:
         recorded = await client.record_synapse(agent_id="agent-1", action_type="x", node_role="worker", q_action=0.5)
         updated = await client.update_synapse_q(
             synapse_id=_synapse_id(recorded),
@@ -255,9 +209,9 @@ async def test_infra_fault_update_records_event_q_unchanged(brain_grpc_addr: str
 
 
 @pytest.mark.asyncio
-async def test_update_q_event_id_replay_applies_once(brain_grpc_addr: str, memory_token: ContextToken) -> None:
+async def test_update_q_event_id_replay_applies_once(brain_harness: BrainHarness) -> None:
     """The same event_id over grpc.aio/handler/storage must not double-apply Q."""
-    async with _brain(brain_grpc_addr, memory_token, "tenant-a") as client:
+    async with brain_harness.client(tenant="tenant-a", role="memory") as client:
         recorded = await client.record_synapse(agent_id="agent-1", action_type="x", q_action=0.5)
         synapse_id = _synapse_id(recorded)
         first = await client.update_synapse_q(synapse_id=synapse_id, q_action=0.9, event_id="evt-1")
@@ -268,38 +222,38 @@ async def test_update_q_event_id_replay_applies_once(brain_grpc_addr: str, memor
 
 
 @pytest.mark.asyncio
-async def test_query_excludes_other_tenant(
-    brain_grpc_addr: str,
-    memory_token: ContextToken,
-    memory_token_other_tenant: ContextToken,
-) -> None:
-    async with _brain(brain_grpc_addr, memory_token, "tenant-a") as writer:
+async def test_query_excludes_other_tenant(brain_harness: BrainHarness) -> None:
+    async with brain_harness.client(tenant="tenant-a", role="writer") as writer:
         await writer.record_synapse(agent_id="agent-1", action_type="secret")
 
-    async with _brain(brain_grpc_addr, memory_token_other_tenant, "tenant-b") as reader:
+    async with brain_harness.client(tenant="tenant-b", role="reader") as reader:
         results = await reader.query_synapses(min_q=0.0)
     assert results == []
 
 
 @pytest.mark.asyncio
-async def test_record_permission_denied(brain_grpc_addr: str, deny_token_no_service_perms: ContextToken) -> None:
-    async with _brain(brain_grpc_addr, deny_token_no_service_perms) as client:
+async def test_record_permission_denied(brain_harness: BrainHarness) -> None:
+    async with brain_harness.client(tenant=None, role="denied") as client:
         with pytest.raises(PlatformServiceError) as exc:
             await client.record_synapse(agent_id="agent-1", action_type="x")
-    _assert_permission_denied(exc.value, "RecordSynapse")
+    assert "PERMISSION_DENIED" in str(exc.value)
+    assert get_str(exc.value.details, "upstream_service") == "Brain"
+    assert get_str(exc.value.details, "upstream_rpc") == "RecordSynapse"
 
 
 @pytest.mark.asyncio
-async def test_query_permission_denied(brain_grpc_addr: str, deny_token_no_service_perms: ContextToken) -> None:
-    async with _brain(brain_grpc_addr, deny_token_no_service_perms) as client:
+async def test_query_permission_denied(brain_harness: BrainHarness) -> None:
+    async with brain_harness.client(tenant=None, role="denied") as client:
         with pytest.raises(PlatformServiceError) as exc:
             await client.query_synapses(min_q=0.0)
-    _assert_permission_denied(exc.value, "QuerySynapses")
+    assert "PERMISSION_DENIED" in str(exc.value)
+    assert get_str(exc.value.details, "upstream_service") == "Brain"
+    assert get_str(exc.value.details, "upstream_rpc") == "QuerySynapses"
 
 
 @pytest.mark.asyncio
-async def test_update_q_unknown_id_raises(brain_grpc_addr: str, memory_token: ContextToken) -> None:
-    async with _brain(brain_grpc_addr, memory_token, "tenant-a") as client:
+async def test_update_q_unknown_id_raises(brain_harness: BrainHarness) -> None:
+    async with brain_harness.client(tenant="tenant-a", role="memory") as client:
         with pytest.raises(PlatformServiceError) as exc:
             await client.update_synapse_q(
                 synapse_id="00000000-0000-0000-0000-000000000000",
@@ -311,11 +265,9 @@ async def test_update_q_unknown_id_raises(brain_grpc_addr: str, memory_token: Co
 
 
 @pytest.mark.asyncio
-async def test_large_action_data_converted_to_ref_not_rejected(
-    brain_grpc_addr: str, memory_token: ContextToken
-) -> None:
+async def test_large_action_data_converted_to_ref_not_rejected(brain_harness: BrainHarness) -> None:
     """Oversized inline action_data becomes a PassByRef pointer, not a reject."""
-    async with _brain(brain_grpc_addr, memory_token, "tenant-a") as client:
+    async with brain_harness.client(tenant="tenant-a", role="memory") as client:
         big_blob: JsonDict = {"data": "z" * (DEFAULT_PASSBYREF_THRESHOLD_BYTES + 500)}
         recorded = await client.record_synapse(agent_id="agent-1", action_type="tool_call", action_data=big_blob)
         synapse_id = _synapse_id(recorded)
@@ -332,19 +284,11 @@ async def test_large_action_data_converted_to_ref_not_rejected(
 
 
 @pytest.mark.asyncio
-async def test_synapse_rpc_disabled_returns_failed_precondition(
-    brain_grpc_addr: str,
-    memory_token: ContextToken,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.brain.core.config import get_core_config
-
-    brain_config = get_core_config()
-    monkeypatch.setattr(brain_config.synapses, "enabled", False)
-
-    async with _brain(brain_grpc_addr, memory_token, "tenant-a") as client:
-        with pytest.raises(PlatformServiceError) as exc:
-            await client.record_synapse(agent_id="agent-1", action_type="x")
+async def test_synapse_rpc_disabled_returns_failed_precondition() -> None:
+    async with BrainHarness(synapses=SynapsesConfig(enabled=False)) as harness:
+        async with harness.client(tenant="tenant-a", role="memory") as client:
+            with pytest.raises(PlatformServiceError) as exc:
+                await client.record_synapse(agent_id="agent-1", action_type="x")
     assert "BRAIN_SYNAPSES_DISABLED" in str(exc.value)
     assert "FAILED_PRECONDITION" in str(exc.value)
     assert get_str(exc.value.details, "upstream_service") == "Brain"
