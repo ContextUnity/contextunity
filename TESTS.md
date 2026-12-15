@@ -88,8 +88,51 @@ metadata-only test is not transport proof.
 
 Load `test-suite-rules` before authoring, modifying, or refactoring tests:
 - Assert observable behavior through real production callers and stores; isolate only external boundaries and clean up temporary resources (`BEFORE == AFTER`).
+- Enter in-process Router and Brain transport tests through [`RouterHarness`](tests/integration_inproc/router/harness.py) (with [`ManifestBundleBuilder`](tests/integration_inproc/router/harness.py)) and [`BrainHarness`](tests/integration_inproc/brain/harness.py) (with [`InMemorySqliteBrainStore`](tests/integration_inproc/brain/harness.py) and [`RecordingBoundaryInterceptor`](tests/integration_inproc/brain/harness.py)), documented in [`docs/architecture/testing-standards.md`](docs/architecture/testing-standards.md). Direct `grpc.aio.server` and `grpc.aio.insecure_channel` calls in new or migrated `tests/integration_inproc/` tests are rejected by [`test_inproc_tests_do_not_bypass_domain_harnesses`](tests/contracts/test_architecture_testing_boundaries.py).
 - Put static dependency, cycle, single-owner, and AST pattern boundaries in `.acdd/lint/rules.yaml` + `.acdd/lint/zones.yaml` (or inline `` ```acdd-rule `` blocks in `docs/architecture/*.md`), not Python regex/grep test scripts.
 - Reserve `tests/contracts/` and owner unit guards strictly for checks requiring Python AST dataflow/alias tracking, call cardinality, Pydantic/manifest introspection, lockfiles, deployment YAML, or runtime imports.
+
+### Follow-Up Suite Diet List (`tests/integration_inproc/` > 350 LOC)
+
+New and migrated test files under `tests/integration_inproc/` stay under 350
+lines (with individual test functions under 40 lines). The remaining unmigrated
+test files exceeding 350 lines are tracked below for follow-up migration and
+decomposition (when migrating a file off raw `grpc.aio`, remove its entry from
+`LEGACY_UNMIGRATED_ALLOWLIST` in
+[`tests/contracts/test_architecture_testing_boundaries.py`](tests/contracts/test_architecture_testing_boundaries.py)):
+
+| Lines | Test File |
+| ---: | --- |
+| 965 | `tests/integration_inproc/test_tenant_agent_memory_commands.py` |
+| 877 | `tests/integration_inproc/brain/test_knowledge_handlers_inproc.py` |
+| 803 | `tests/integration_inproc/core/test_django_sync_client_inproc.py` |
+| 793 | `tests/integration_inproc/brain/test_engram_operation_receipts_inproc.py` |
+| 700 | `tests/integration_inproc/brain/test_trace_artifact_handlers_inproc.py` |
+| 688 | `tests/integration_inproc/forge/test_forge_brain_admin_client.py` |
+| 625 | `tests/integration_inproc/shield/test_pki_handler_inproc.py` |
+| 585 | `tests/integration_inproc/test_shield_inproc_grpc.py` |
+| 572 | `tests/integration_inproc/test_router_toon_evaluation.py` |
+| 540 | `tests/integration_inproc/test_runtime_evidence_trace_roundtrip.py` |
+| 538 | `tests/integration_inproc/brain/test_retrieve_context_inproc.py` |
+| 532 | `tests/integration_inproc/core/test_django_sdk_client_inproc.py` |
+| 506 | `tests/integration_inproc/core/test_service_health_reader_inproc.py` |
+| 486 | `tests/integration_inproc/test_graph_first_composite_boundaries.py` |
+| 466 | `tests/integration_inproc/test_graph_first_independent_proof.py` |
+| 436 | `tests/integration_inproc/test_brain_synapse_platform_tool_inproc.py` |
+| 432 | `tests/integration_inproc/test_execute_dispatcher_authorization_inproc.py` |
+| 418 | `tests/integration_inproc/brain/test_embedding_queue_rpc_inproc.py` |
+| 411 | `tests/integration_inproc/worker/test_worker_service_inproc.py` |
+| 406 | `tests/integration_inproc/brain/test_interceptors.py` |
+| 405 | `tests/integration_inproc/test_brain_admin_rpc.py` |
+| 390 | `tests/integration_inproc/test_memory_injection_inproc.py` |
+| 356 | `tests/integration_inproc/test_graph_first_composite_performance.py` |
+| 354 | `tests/integration_inproc/brain/test_knowledge_handlers_source_lifecycle_inproc.py` |
+
+Shared fixture file `tests/integration_inproc/conftest.py` (518 lines) also
+remains over 350 lines to preserve legacy fixtures; cohesive harness modules
+(`tests/integration_inproc/router/harness.py`,
+`tests/integration_inproc/brain/harness.py`) are transport infrastructure rather
+than test files.
 
 Pre-commit uses `scripts/test_gate.py staged`: it runs lint, staged-owner
 lightweight tests, and type checking for every staged Python file.
