@@ -16,6 +16,8 @@ from contextunity.core.token_utils.serialization import verify_token_string
 from contextunity.core.tokens import ProjectBound
 from contextunity.core.types import ContextUnitPayload
 
+from tests.integration_inproc.loopback import serve_loopback
+
 
 class _MetadataRouter:
     """Loopback Router service that records client authorization metadata."""
@@ -37,27 +39,18 @@ class _MetadataRouter:
 @asynccontextmanager
 async def _router_endpoint() -> AsyncGenerator[tuple[str, _MetadataRouter]]:
     servicer = _MetadataRouter()
-    server = grpc.aio.server()
-    server.add_generic_rpc_handlers(
-        (
-            grpc.method_handlers_generic_handler(
-                "contextunity.router.RouterService",
-                {
-                    "ExecuteAgent": grpc.unary_unary_rpc_method_handler(
-                        servicer.execute_agent,
-                        request_deserializer=contextunit_pb2.ContextUnit.FromString,
-                        response_serializer=contextunit_pb2.ContextUnit.SerializeToString,
-                    )
-                },
-            ),
-        )
+    handler = grpc.method_handlers_generic_handler(
+        "contextunity.router.RouterService",
+        {
+            "ExecuteAgent": grpc.unary_unary_rpc_method_handler(
+                servicer.execute_agent,
+                request_deserializer=contextunit_pb2.ContextUnit.FromString,
+                response_serializer=contextunit_pb2.ContextUnit.SerializeToString,
+            )
+        },
     )
-    port = server.add_insecure_port("127.0.0.1:0")
-    await server.start()
-    try:
-        yield f"127.0.0.1:{port}", servicer
-    finally:
-        await server.stop(None)
+    async with serve_loopback(lambda server: server.add_generic_rpc_handlers((handler,))) as address:
+        yield address, servicer
 
 
 async def _execute(client: RouterClient) -> ContextUnitPayload:

@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
 from base64 import b64encode
 from uuid import uuid4
 
 import grpc
 import pytest
-from contextunity.core import ShieldClient, TokenBuilder, contextunit_pb2, shield_pb2_grpc
+from contextunity.core import ShieldClient, contextunit_pb2, shield_pb2_grpc
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.permissions import Permissions
 from contextunity.core.sdk import ContextUnit as SdkContextUnit
@@ -17,25 +16,13 @@ from contextunity.core.sdk.execution_trace_artifacts import (
     ProtectExecutionTraceArtifactRequest,
     UnprotectExecutionTraceArtifactRequest,
 )
-from contextunity.core.sdk.types import TokenProviderFactory
 from contextunity.core.signing import HmacBackend
-from contextunity.core.signing.shield_client import request_session_token
+
+from tests.integration_inproc.loopback import open_channel
+from tests.integration_inproc.shield.session_support import mint_session
+from tests.integration_inproc.shield.tenant_transport_context import BearerToken
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
-
-
-class _SessionBearer:
-    """Token provider that presents one Shield-issued session bearer."""
-
-    def __init__(self, bearer: str) -> None:
-        self._bearer = bearer
-
-    def __call__(self) -> str:
-        return self._bearer
-
-
-def _session_token(bearer: str) -> TokenProviderFactory:
-    return _SessionBearer(bearer)
 
 
 def _trace_request() -> ProtectExecutionTraceArtifactRequest:
@@ -56,25 +43,18 @@ def _trace_request() -> ProtectExecutionTraceArtifactRequest:
     )
 
 
+def _wire(
+    model: ProtectExecutionTraceArtifactRequest | UnprotectExecutionTraceArtifactRequest,
+) -> contextunit_pb2.ContextUnit:
+    return SdkContextUnit(payload=model.model_dump(mode="json")).to_protobuf(contextunit_pb2)
+
+
 async def _mint_trace_session(
     shield_grpc_addr: str,
     *,
     permissions: tuple[str, ...] = (Permissions.SHIELD_TRACE_ARTIFACT_PROTECT,),
 ) -> str:
-    requested = TokenBuilder().mint_root(
-        user_ctx={},
-        permissions=permissions,
-        ttl_s=3600.0,
-    )
-    bearer, _kid, _expires_at = await asyncio.to_thread(
-        request_session_token,
-        "test-project",
-        shield_grpc_addr,
-        HmacBackend("test-project", "test-secret-1234"),
-        None,
-        requested,
-    )
-    return bearer
+    return await mint_session(shield_grpc_addr, permissions=permissions)
 
 
 @pytest.mark.asyncio
@@ -83,7 +63,7 @@ async def test_encrypt_decrypt_round_trip_over_inproc_grpc(shield_grpc_addr: str
     request = _trace_request()
     bearer = await _mint_trace_session(shield_grpc_addr)
 
-    async with ShieldClient(host=shield_grpc_addr, token=_session_token(bearer)) as client:
+    async with ShieldClient(host=shield_grpc_addr, token=BearerToken(bearer)) as client:
         envelope = await client.protect_execution_trace_artifact(request)
         plaintext = await client.unprotect_execution_trace_artifact(
             UnprotectExecutionTraceArtifactRequest(envelope=envelope)
@@ -95,23 +75,16 @@ async def test_encrypt_decrypt_round_trip_over_inproc_grpc(shield_grpc_addr: str
         shield_grpc_addr,
         permissions=(Permissions.BRAIN_READ,),
     )
-    channel = grpc.aio.insecure_channel(shield_grpc_addr)
-    try:
+    denied_metadata = (("authorization", f"Bearer {denied_bearer}"),)
+    async with open_channel(shield_grpc_addr) as channel:
         stub = shield_pb2_grpc.ShieldServiceStub(channel)
         with pytest.raises(grpc.aio.AioRpcError) as encrypt_exc:
-            await stub.Encrypt(
-                SdkContextUnit(payload=request.model_dump(mode="json")).to_protobuf(contextunit_pb2),
-                metadata=(("authorization", f"Bearer {denied_bearer}"),),
-            )
+            await stub.Encrypt(_wire(request), metadata=denied_metadata)
         with pytest.raises(grpc.aio.AioRpcError) as decrypt_exc:
             await stub.Decrypt(
-                SdkContextUnit(
-                    payload=UnprotectExecutionTraceArtifactRequest(envelope=envelope).model_dump(mode="json")
-                ).to_protobuf(contextunit_pb2),
-                metadata=(("authorization", f"Bearer {denied_bearer}"),),
+                _wire(UnprotectExecutionTraceArtifactRequest(envelope=envelope)),
+                metadata=denied_metadata,
             )
-    finally:
-        await channel.close()
 
     encrypt_details = encrypt_exc.value.details() or ""
     decrypt_details = decrypt_exc.value.details() or ""
@@ -135,7 +108,7 @@ async def test_encrypt_fails_closed_without_trace_artifact_protector(
 
     async with ShieldClient(
         host=shield_grpc_addr_without_master_key,
-        token=_session_token(bearer),
+        token=BearerToken(bearer),
     ) as client:
         with pytest.raises(PlatformServiceError) as exc:
             await client.protect_execution_trace_artifact(_trace_request())
@@ -149,16 +122,13 @@ async def test_issue_session_token_fails_closed_with_wrong_master_key(
 ) -> None:
     """A real PKI server exposes encrypted-key mismatch as FAILED_PRECONDITION."""
     request = SdkContextUnit(payload={"project_id": "test-project"}).to_protobuf(contextunit_pb2)
-    channel = grpc.aio.insecure_channel(shield_grpc_addr_with_wrong_master_key)
-    try:
+    async with open_channel(shield_grpc_addr_with_wrong_master_key) as channel:
         stub = shield_pb2_grpc.ShieldServiceStub(channel)
         with pytest.raises(grpc.aio.AioRpcError) as exc:
             await stub.IssueSessionToken(
                 request,
                 metadata=HmacBackend("test-project", "test-secret-1234").get_auth_metadata(),
             )
-    finally:
-        await channel.close()
 
     assert exc.value.code() == grpc.StatusCode.FAILED_PRECONDITION
 
@@ -180,7 +150,7 @@ async def test_decrypt_denial_never_reveals_plaintext(
     request = _trace_request()
     bearer = await _mint_trace_session(shield_grpc_addr)
 
-    async with ShieldClient(host=shield_grpc_addr, token=_session_token(bearer)) as client:
+    async with ShieldClient(host=shield_grpc_addr, token=BearerToken(bearer)) as client:
         envelope = await client.protect_execution_trace_artifact(request)
         denied_envelope = envelope.model_copy(
             update={"identity": envelope.identity.model_copy(update={field: outside_value})}
@@ -213,7 +183,7 @@ async def test_encrypt_denial_rejects_cross_tenant_or_project_binding(
     bearer = await _mint_trace_session(shield_grpc_addr)
     denied_request = request.model_copy(update={"identity": request.identity.model_copy(update={field: outside_value})})
 
-    async with ShieldClient(host=shield_grpc_addr, token=_session_token(bearer)) as client:
+    async with ShieldClient(host=shield_grpc_addr, token=BearerToken(bearer)) as client:
         with pytest.raises(PlatformServiceError) as exc:
             await client.protect_execution_trace_artifact(denied_request)
 

@@ -11,6 +11,8 @@ from contextunity.core.exceptions import ContextUnityError, PlatformServiceError
 from contextunity.core.grpc_errors import grpc_error_handler
 from contextunity.router.core.exceptions import RouterLLMError, RouterToolTimeout
 
+from tests.integration_inproc.loopback import open_channel, serve_loopback
+
 _FAIL_METHOD = "/test.Fail/Fail"
 
 
@@ -102,34 +104,28 @@ def _trailing_error_code(rpc_error: grpc.RpcError) -> str:
     ids=["RouterLLMError", "RouterToolTimeout", "PlatformServiceError"],
 )
 async def test_maps_to_grpc_status_over_transport(
-    unused_tcp_port: int,
     exc_cls: type[ContextUnityError],
     code: str,
     grpc_status: grpc.StatusCode,
     detail_kwargs: _CompilerDetails,
 ) -> None:
     err = exc_cls(message="fail", **detail_kwargs)
-    server = grpc.aio.server()
-    server.add_generic_rpc_handlers((_FailingHandler(_FailingServicer(err)),))
-    endpoint = f"127.0.0.1:{unused_tcp_port}"
-    _ = server.add_insecure_port(endpoint)
-    await server.start()
-    channel = grpc.aio.insecure_channel(endpoint)
-    call = channel.unary_unary(
-        _FAIL_METHOD,
-        request_serializer=_identity_bytes,
-        response_deserializer=_identity_bytes,
-    )
-    try:
+    handler = _FailingHandler(_FailingServicer(err))
+    async with (
+        serve_loopback(lambda server: server.add_generic_rpc_handlers((handler,))) as address,
+        open_channel(address) as channel,
+    ):
+        call = channel.unary_unary(
+            _FAIL_METHOD,
+            request_serializer=_identity_bytes,
+            response_deserializer=_identity_bytes,
+        )
         with pytest.raises(grpc.RpcError) as caught:
             await call(b"x", timeout=3)
         rpc_error = caught.value
         assert rpc_error.code() == grpc_status
         assert _trailing_error_code(rpc_error) == code
         assert rpc_error.details() == f"[{code}] fail"
-    finally:
-        await channel.close()
-        await server.stop(grace=0)
 
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]

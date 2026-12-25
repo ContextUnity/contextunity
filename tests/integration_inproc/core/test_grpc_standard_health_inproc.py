@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
-from contextlib import suppress
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import asynccontextmanager, suppress
 from typing import Protocol, runtime_checkable
 from uuid import UUID
 
@@ -23,6 +24,8 @@ from contextunity.core.service_health.grpc import (
 from contextunity.core.service_health.runtime import ServiceRuntimeHandle
 from grpc_health.v1 import health_pb2, health_pb2_grpc
 
+from tests.integration_inproc.loopback import open_channel, serve_loopback
+
 _ADMITTED_REFLECTION_METHODS = (
     "/grpc.reflection.v1.ServerReflection/ServerReflectionInfo",
     "/grpc.reflection.v1alpha.ServerReflection/ServerReflectionInfo",
@@ -34,6 +37,16 @@ _LOOKALIKE_METHODS = (
     "/contextunity.router.RouterService/grpc.health.v1",
 )
 _SHUTDOWN_DEADLINE_SECONDS = 2.0
+_WORKER_IDENTITY = ServiceRuntimeIdentity(
+    environment="local",
+    service="worker",
+    instance="default",
+    runtime_id=UUID("00000000-0000-4000-8000-000000000455"),
+    target=ServiceHealthTarget(
+        transport="grpc",
+        health_service=GRPC_HEALTH_SERVICE_NAMES["worker"],
+    ),
+)
 
 
 @runtime_checkable
@@ -86,34 +99,36 @@ async def _invoke_bytes(channel: grpc.aio.Channel, method: str, payload: bytes) 
     return await rpc(payload)
 
 
-async def _close_channel_and_stop_server(channel: grpc.aio.Channel, server: grpc.aio.Server) -> None:
-    try:
-        await asyncio.wait_for(channel.close(), timeout=_SHUTDOWN_DEADLINE_SECONDS)
-    finally:
-        await asyncio.wait_for(server.stop(grace=0), timeout=_SHUTDOWN_DEADLINE_SECONDS)
+@asynccontextmanager
+async def _health_server(
+    interceptors: Sequence[grpc.aio.ServerInterceptor] = (),
+    handlers: Sequence[grpc.GenericRpcHandler] = (),
+) -> AsyncGenerator[tuple[grpc.aio.Server, StandardGrpcHealthLifecycle, grpc.aio.Channel]]:
+    """Serve official health on loopback; the lifecycle starts NOT_SERVING."""
+    installed: list[tuple[grpc.aio.Server, StandardGrpcHealthLifecycle]] = []
+
+    def register(server: grpc.aio.Server) -> None:
+        installed.append((server, install_standard_health(server, service="worker")))
+        server.add_generic_rpc_handlers(tuple(handlers))
+
+    async with serve_loopback(register, interceptors=interceptors) as address, open_channel(address) as channel:
+        server, lifecycle = installed[0]
+        yield server, lifecycle, channel
 
 
-async def _start_intercepted_health_server() -> tuple[grpc.aio.Server, grpc.aio.Channel, StandardGrpcHealthLifecycle]:
+@pytest.mark.asyncio
+async def test_health_and_reflection_admit_without_token_and_lookalikes_deny() -> None:
     interceptor = ServicePermissionInterceptor(
         {},
         service_name="worker",
         posture=AuthRuntimePosture.LOCAL_NO_SHIELD,
     )
-    server = grpc.aio.server(interceptors=[interceptor])
-    lifecycle = install_standard_health(server, service="worker")
-    _ = server.add_generic_rpc_handlers((_ExactPathUnaryHandler(),))
-    port = server.add_insecure_port("127.0.0.1:0")
-    await server.start()
-    await lifecycle.set_serving()
-    channel = grpc.aio.insecure_channel(f"127.0.0.1:{port}")
-    return server, channel, lifecycle
-
-
-@pytest.mark.asyncio
-async def test_health_and_reflection_admit_without_token_and_lookalikes_deny() -> None:
-    server, channel, _lifecycle = await _start_intercepted_health_server()
-    stub = _health_stub(channel)
-    try:
+    async with (
+        asyncio.timeout(_SHUTDOWN_DEADLINE_SECONDS),
+        _health_server(interceptors=[interceptor], handlers=[_ExactPathUnaryHandler()]) as (_, lifecycle, channel),
+    ):
+        await lifecycle.set_serving()
+        stub = _health_stub(channel)
         check = await stub.Check(health_pb2.HealthCheckRequest(service=""))
         assert check.status == health_pb2.HealthCheckResponse.SERVING
 
@@ -128,19 +143,12 @@ async def test_health_and_reflection_admit_without_token_and_lookalikes_deny() -
                 grpc.StatusCode.UNAUTHENTICATED,
                 grpc.StatusCode.PERMISSION_DENIED,
             }
-    finally:
-        await _close_channel_and_stop_server(channel, server)
 
 
 @pytest.mark.asyncio
 async def test_official_health_sets_aggregate_and_exact_named_service() -> None:
-    server = grpc.aio.server()
-    lifecycle = install_standard_health(server, service="worker")
-    port = server.add_insecure_port("127.0.0.1:0")
-    await server.start()
-    channel = grpc.aio.insecure_channel(f"127.0.0.1:{port}")
-    stub = _health_stub(channel)
-    try:
+    async with asyncio.timeout(_SHUTDOWN_DEADLINE_SECONDS), _health_server() as (_, lifecycle, channel):
+        stub = _health_stub(channel)
         await lifecycle.set_serving()
         for service_name in ("", GRPC_HEALTH_SERVICE_NAMES["worker"]):
             response = await stub.Check(health_pb2.HealthCheckRequest(service=service_name))
@@ -149,71 +157,53 @@ async def test_official_health_sets_aggregate_and_exact_named_service() -> None:
         await lifecycle.set_not_serving()
         response = await stub.Check(health_pb2.HealthCheckRequest(service=GRPC_HEALTH_SERVICE_NAMES["worker"]))
         assert response.status == health_pb2.HealthCheckResponse.NOT_SERVING
-    finally:
-        await _close_channel_and_stop_server(channel, server)
+
+
+async def _raise_sigterm() -> None:
+    """Deliver SIGTERM once the shutdown task has had turns to install its handler."""
+    for _ in range(64):
+        await asyncio.sleep(0)
+    os.kill(os.getpid(), signal.SIGTERM)
+
+
+async def _cancel_unfinished(shutdown: asyncio.Task[None]) -> None:
+    if not shutdown.done():
+        _ = shutdown.cancel()
+        with suppress(asyncio.CancelledError):
+            await asyncio.wait_for(shutdown, timeout=_SHUTDOWN_DEADLINE_SECONDS)
 
 
 @pytest.mark.asyncio
 async def test_graceful_shutdown_marks_health_not_serving_before_drain() -> None:
-    server = grpc.aio.server()
-    lifecycle = install_standard_health(server, service="worker")
-    port = server.add_insecure_port("127.0.0.1:0")
-    await server.start()
-    await lifecycle.set_serving()
-    channel = grpc.aio.insecure_channel(f"127.0.0.1:{port}")
-    stub = _health_stub(channel)
-    identity = ServiceRuntimeIdentity(
-        environment="local",
-        service="worker",
-        instance="default",
-        runtime_id=UUID("00000000-0000-4000-8000-000000000455"),
-        target=ServiceHealthTarget(
-            transport="grpc",
-            health_service=GRPC_HEALTH_SERVICE_NAMES["worker"],
-        ),
-    )
-    handle = ServiceRuntimeHandle(
-        identity=identity,
-        health=lifecycle,
-        heartbeat_task=None,
-        publisher=None,
-    )
-    drained = asyncio.Event()
+    async with (
+        asyncio.timeout(_SHUTDOWN_DEADLINE_SECONDS * 3),
+        _health_server() as (server, lifecycle, channel),
+    ):
+        await lifecycle.set_serving()
+        stub = _health_stub(channel)
+        handle = ServiceRuntimeHandle(identity=_WORKER_IDENTITY, health=lifecycle, heartbeat_task=None, publisher=None)
+        drained = asyncio.Event()
 
-    async def _before_stop() -> None:
-        response = await stub.Check(health_pb2.HealthCheckRequest(service=GRPC_HEALTH_SERVICE_NAMES["worker"]))
-        assert response.status == health_pb2.HealthCheckResponse.NOT_SERVING
-        drained.set()
+        async def _before_stop() -> None:
+            response = await stub.Check(health_pb2.HealthCheckRequest(service=GRPC_HEALTH_SERVICE_NAMES["worker"]))
+            assert response.status == health_pb2.HealthCheckResponse.NOT_SERVING
+            drained.set()
 
-    shutdown = asyncio.create_task(
-        graceful_shutdown(
-            server,
-            "Worker",
-            runtime_handle=handle,
-            before_stop=_before_stop,
-            grace=0,
+        shutdown = asyncio.create_task(
+            graceful_shutdown(server, "Worker", runtime_handle=handle, before_stop=_before_stop, grace=0)
         )
-    )
-    try:
-        for _ in range(64):
-            await asyncio.sleep(0)
-        os.kill(os.getpid(), signal.SIGTERM)
-        await asyncio.wait_for(shutdown, timeout=_SHUTDOWN_DEADLINE_SECONDS)
-        assert drained.is_set()
-        with pytest.raises(grpc.aio.AioRpcError) as stopped:
-            _ = await stub.Check(
-                health_pb2.HealthCheckRequest(service=GRPC_HEALTH_SERVICE_NAMES["worker"]),
-                timeout=0.5,
-            )
-        assert stopped.value.code() == grpc.StatusCode.UNAVAILABLE
-    finally:
         try:
-            if not shutdown.done():
-                _ = shutdown.cancel()
-                with suppress(asyncio.CancelledError):
-                    await asyncio.wait_for(shutdown, timeout=_SHUTDOWN_DEADLINE_SECONDS)
+            await _raise_sigterm()
+            await asyncio.wait_for(shutdown, timeout=_SHUTDOWN_DEADLINE_SECONDS)
+            assert drained.is_set()
+            with pytest.raises(grpc.aio.AioRpcError) as stopped:
+                _ = await stub.Check(
+                    health_pb2.HealthCheckRequest(service=GRPC_HEALTH_SERVICE_NAMES["worker"]),
+                    timeout=0.5,
+                )
+            assert stopped.value.code() == grpc.StatusCode.UNAVAILABLE
         finally:
-            await _close_channel_and_stop_server(channel, server)
+            await _cancel_unfinished(shutdown)
 
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]

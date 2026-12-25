@@ -104,14 +104,10 @@ decomposition (when migrating a file off raw `grpc.aio`, remove its entry from
 | Lines | Test File |
 | ---: | --- |
 | 803 | `tests/integration_inproc/core/test_django_sync_client_inproc.py` |
-| 688 | `tests/integration_inproc/forge/test_forge_brain_admin_client.py` |
 | 625 | `tests/integration_inproc/shield/test_pki_handler_inproc.py` |
-| 585 | `tests/integration_inproc/test_shield_inproc_grpc.py` |
 | 572 | `tests/integration_inproc/test_router_toon_evaluation.py` |
 | 532 | `tests/integration_inproc/core/test_django_sdk_client_inproc.py` |
-| 506 | `tests/integration_inproc/core/test_service_health_reader_inproc.py` |
 | 436 | `tests/integration_inproc/test_brain_synapse_platform_tool_inproc.py` |
-| 411 | `tests/integration_inproc/worker/test_worker_service_inproc.py` |
 | 405 | `tests/integration_inproc/test_brain_admin_rpc.py` |
 | 390 | `tests/integration_inproc/test_memory_injection_inproc.py` |
 

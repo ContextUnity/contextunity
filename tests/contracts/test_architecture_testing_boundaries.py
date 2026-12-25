@@ -45,22 +45,7 @@ HARNESS_OWNER_PATHS: frozenset[str] = frozenset(
 
 # Frozen bidirectional ratchet of remaining unmigrated legacy test files.
 # Strictly excludes all P-301 migrated/decomposed files and any newly added tests.
-LEGACY_UNMIGRATED_ALLOWLIST: frozenset[str] = frozenset(
-    {
-        "tests/integration_inproc/core/test_compiler_exceptions_inproc.py",
-        "tests/integration_inproc/core/test_grpc_standard_health_inproc.py",
-        "tests/integration_inproc/core/test_grpc_utils_inproc.py",
-        "tests/integration_inproc/core/test_router_client_service_auth_inproc.py",
-        "tests/integration_inproc/core/test_service_health_reader_inproc.py",
-        "tests/integration_inproc/forge/test_debug_case_cli.py",
-        "tests/integration_inproc/forge/test_forge_brain_admin_client.py",
-        "tests/integration_inproc/test_local_supervisor_brain_smoke.py",
-        "tests/integration_inproc/test_service_health_projection.py",
-        "tests/integration_inproc/test_shield_inproc_grpc.py",
-        "tests/integration_inproc/test_shield_trace_artifacts_inproc.py",
-        "tests/integration_inproc/worker/test_worker_service_inproc.py",
-    }
-)
+LEGACY_UNMIGRATED_ALLOWLIST: frozenset[str] = frozenset()
 
 
 class _RawGrpcAioCallVisitor(ast.NodeVisitor):

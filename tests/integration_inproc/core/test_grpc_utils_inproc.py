@@ -27,7 +27,10 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
+from tests.integration_inproc.loopback import build_server, open_channel, serve_loopback
+
 _ECHO_METHOD = "/test.Echo/EchoBytes"
+_MESSAGE_LIMIT = 50 * 1024 * 1024
 
 
 class _MtlsPaths(TypedDict):
@@ -191,28 +194,18 @@ async def _async_echo(
     return await call(payload, timeout=timeout)
 
 
-async def _start_echo_server(endpoint: str, credentials: grpc.ServerCredentials) -> grpc.aio.Server:
-    server = grpc.aio.server()
+def _register_echo(server: grpc.aio.Server) -> None:
     server.add_generic_rpc_handlers((_DynamicEchoHandler(),))
-    _ = server.add_secure_port(endpoint, credentials)
-    await server.start()
-    return server
 
 
 @pytest_asyncio.fixture
 async def echo_server(unused_tcp_port: int) -> AsyncIterator[str]:
-    server = grpc.aio.server(
-        options=[
-            ("grpc.max_receive_message_length", 50 * 1024 * 1024),
-            ("grpc.max_send_message_length", 50 * 1024 * 1024),
-        ]
-    )
-    server.add_generic_rpc_handlers((_DynamicEchoHandler(),))
-    endpoint = f"127.0.0.1:{unused_tcp_port}"
-    _ = server.add_insecure_port(endpoint)
-    await server.start()
-    yield endpoint
-    await server.stop(grace=0)
+    options = [
+        ("grpc.max_receive_message_length", _MESSAGE_LIMIT),
+        ("grpc.max_send_message_length", _MESSAGE_LIMIT),
+    ]
+    async with serve_loopback(_register_echo, options=options, endpoint=f"127.0.0.1:{unused_tcp_port}") as address:
+        yield address
 
 
 @pytest.mark.asyncio
@@ -221,10 +214,14 @@ async def test_channel_max_message_length(echo_server: str, use_sync: bool) -> N
     """Public channel factories apply max-message options on real insecure transport."""
     config = SharedConfig(tls_enabled=False)
     payload = b"x" * (5 * 1024 * 1024)
+    oversize = b"x" * (_MESSAGE_LIMIT + 1)
     if use_sync:
         channel = create_channel_sync(echo_server, config=config)
         try:
             assert await asyncio.to_thread(_sync_echo, channel, payload) == payload
+            with pytest.raises(grpc.RpcError) as rejected:
+                await asyncio.to_thread(_sync_echo, channel, oversize)
+            assert rejected.value.code() == grpc.StatusCode.RESOURCE_EXHAUSTED
         finally:
             channel.close()
         return
@@ -232,8 +229,24 @@ async def test_channel_max_message_length(echo_server: str, use_sync: bool) -> N
     channel = create_channel(echo_server, config=config)
     try:
         assert await _async_echo(channel, payload) == payload
+        with pytest.raises(grpc.aio.AioRpcError) as rejected:
+            await _async_echo(channel, oversize)
+        assert rejected.value.code() == grpc.StatusCode.RESOURCE_EXHAUSTED
     finally:
         await channel.close()
+
+
+async def _assert_tls_endpoint_rejects_plaintext_and_wrong_name(endpoint: str, ca_path: str) -> None:
+    credentials = grpc.ssl_channel_credentials(Path(ca_path).read_bytes())
+    wrong_name = [("grpc.ssl_target_name_override", "wrong.invalid")]
+    async with (
+        open_channel(endpoint) as plaintext,
+        grpc.aio.secure_channel(endpoint, credentials, options=wrong_name) as misnamed,
+    ):
+        for channel in (plaintext, misnamed):
+            with pytest.raises(grpc.aio.AioRpcError) as refused:
+                await _async_echo(channel, b"x", timeout=3)
+            assert refused.value.code() == grpc.StatusCode.UNAVAILABLE
 
 
 @pytest.mark.asyncio
@@ -256,13 +269,12 @@ async def test_async_channel_mtls_round_trip(
     credentials = create_server_credentials(config)
     assert credentials is not None
     endpoint = f"127.0.0.1:{unused_tcp_port}"
-    server = await _start_echo_server(endpoint, credentials)
-    channel = create_channel(endpoint, config=config)
-    try:
-        assert await _async_echo(channel, b"mtls-ok", timeout=3) == b"mtls-ok"
-    finally:
-        await channel.close()
-        await server.stop(grace=0)
+    async with serve_loopback(_register_echo, credentials=credentials, endpoint=endpoint):
+        channel = create_channel(endpoint, config=config)
+        try:
+            assert await _async_echo(channel, b"mtls-ok", timeout=3) == b"mtls-ok"
+        finally:
+            await channel.close()
 
 
 @pytest.mark.asyncio
@@ -286,13 +298,13 @@ async def test_sync_channel_allows_server_only_tls_when_client_auth_disabled(
     credentials = create_server_credentials(server_config)
     assert credentials is not None
     endpoint = f"127.0.0.1:{unused_tcp_port}"
-    server = await _start_echo_server(endpoint, credentials)
-    channel = create_channel_sync(endpoint, config=client_config)
-    try:
-        assert await asyncio.to_thread(_sync_echo, channel, b"server-only") == b"server-only"
-    finally:
-        channel.close()
-        await server.stop(grace=0)
+    async with serve_loopback(_register_echo, credentials=credentials, endpoint=endpoint):
+        channel = create_channel_sync(endpoint, config=client_config)
+        try:
+            assert await asyncio.to_thread(_sync_echo, channel, b"server-only") == b"server-only"
+        finally:
+            channel.close()
+        await _assert_tls_endpoint_rejects_plaintext_and_wrong_name(endpoint, paths["ca"])
 
 
 @pytest.mark.asyncio
@@ -305,7 +317,7 @@ async def test_mesh_tls_startup_validator_requires_client_credentials() -> None:
         tls_server_key="/service/server.key",
         tls_require_client_auth=True,
     )
-    server = grpc.aio.server()
+    server = build_server()
     try:
         with pytest.raises(ConfigurationError, match="GRPC_TLS_CLIENT_CERT"):
             await start_grpc_server(server, "shield", 0, config=config)

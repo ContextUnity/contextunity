@@ -8,6 +8,15 @@ from contextlib import asynccontextmanager
 import grpc
 
 
+def build_server(
+    *,
+    interceptors: Sequence[grpc.aio.ServerInterceptor] = (),
+    options: Sequence[tuple[str, str | int]] | None = None,
+) -> grpc.aio.Server:
+    """Construct an unstarted server for a test that drives port binding and start itself."""
+    return grpc.aio.server(interceptors=interceptors, options=options)
+
+
 @asynccontextmanager
 async def serve_loopback(
     register: Callable[[grpc.aio.Server], None],
@@ -15,18 +24,20 @@ async def serve_loopback(
     interceptors: Sequence[grpc.aio.ServerInterceptor] = (),
     options: Sequence[tuple[str, str | int]] | None = None,
     credentials: grpc.ServerCredentials | None = None,
+    endpoint: str = "127.0.0.1:0",
 ) -> AsyncGenerator[str]:
-    """Serve what ``register`` adds on an ephemeral 127.0.0.1 port and yield its address."""
-    server = grpc.aio.server(interceptors=interceptors, options=options)
+    """Serve what ``register`` adds on ``endpoint`` and yield its bound address.
+
+    Bind errors propagate. Exit stops the server, including one the test already stopped.
+    """
+    server = build_server(interceptors=interceptors, options=options)
     try:
         register(server)
         port = (
-            server.add_insecure_port("127.0.0.1:0")
-            if credentials is None
-            else server.add_secure_port("127.0.0.1:0", credentials)
+            server.add_insecure_port(endpoint) if credentials is None else server.add_secure_port(endpoint, credentials)
         )
         await server.start()
-        yield f"127.0.0.1:{port}"
+        yield f"{endpoint.rsplit(':', 1)[0]}:{port}"
     finally:
         await server.stop(0)
 
@@ -41,4 +52,4 @@ async def open_channel(address: str) -> AsyncGenerator[grpc.aio.Channel]:
         await channel.close()
 
 
-__all__ = ["open_channel", "serve_loopback"]
+__all__ = ["build_server", "open_channel", "serve_loopback"]

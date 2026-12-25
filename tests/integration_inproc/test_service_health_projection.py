@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from uuid import UUID
 
-import grpc
 import pytest
 from contextunity.core.config import SharedConfig
 from contextunity.core.discovery import ServiceInfo
@@ -18,13 +15,15 @@ from contextunity.core.service_health import (
 )
 from contextunity.core.service_health import reader as reader_module
 from contextunity.core.service_health.config import ResolvedServiceDegradationConfig
-from contextunity.core.service_health.grpc import GRPC_HEALTH_SERVICE_NAMES, install_standard_health
+from contextunity.core.service_health.grpc import GRPC_HEALTH_SERVICE_NAMES
 from contextunity.core.service_health.publisher import ServiceDegradationPublisher
 from contextunity.core.service_health.reader import ServiceHealthReader
 from contextunity.core.service_health.redis import SnapshotReadResult
 from contextunity.worker.jobs.memory_synthesis_preflight import (
     embedding_capability_degradation_transition,
 )
+
+from tests.integration_inproc.core.service_health_reader_support import patch_discover, serving_worker
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 
@@ -61,23 +60,10 @@ class _MemoryStore:
         return None
 
 
-@asynccontextmanager
-async def _serving_worker() -> AsyncGenerator[int, None]:
-    server = grpc.aio.server()
-    lifecycle = install_standard_health(server, service="worker")
-    port = server.add_insecure_port("127.0.0.1:0")
-    await server.start()
-    await lifecycle.set_serving()
-    try:
-        yield port
-    finally:
-        await server.stop(grace=0)
-
-
-@pytest.mark.asyncio
-async def test_worker_projection_reaches_reader_and_full_rescan_recovers_missed_hint(
+def _publisher_and_config(
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
+) -> tuple[ServiceDegradationPublisher, SharedConfig]:
+    """Wire the publisher and the reader's store factory to one in-memory snapshot store."""
     store = _MemoryStore()
     publisher = ServiceDegradationPublisher(
         identity=_IDENTITY,
@@ -97,7 +83,14 @@ async def test_worker_projection_reaches_reader_and_full_rescan_recovers_missed_
         return store
 
     monkeypatch.setattr(reader_module, "create_redis_degradation_store", _store_factory)
+    return publisher, config
 
+
+@pytest.mark.asyncio
+async def test_worker_projection_reaches_reader_and_full_rescan_recovers_missed_hint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    publisher, config = _publisher_and_config(monkeypatch)
     active = embedding_capability_degradation_transition(
         {"enabled": True, "vector_backend_available": False, "status": "unavailable"}
     )
@@ -108,7 +101,7 @@ async def test_worker_projection_reaches_reader_and_full_rescan_recovers_missed_
 
     reader = ServiceHealthReader(config)
     try:
-        async with _serving_worker() as port:
+        async with serving_worker() as port:
             row = ServiceInfo(
                 service="worker",
                 instance="default",
@@ -116,17 +109,7 @@ async def test_worker_projection_reaches_reader_and_full_rescan_recovers_missed_
                 runtime_id=_RUNTIME,
                 health_target=_WORKER_TARGET,
             )
-
-            def _discover(
-                service_type: str | None = None,
-                tenant_id: str | None = None,
-                redis_url: str | None = None,
-                *,
-                max_results: int | None = None,
-            ) -> list[ServiceInfo]:
-                return [row]
-
-            monkeypatch.setattr(reader_module, "discover_services", _discover)
+            patch_discover(monkeypatch, [row])
 
             assert await publisher.report(active)
             assert (await reader.read())[0].degradation == "active"

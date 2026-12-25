@@ -41,8 +41,11 @@ from contextunity.core import TokenBuilder
 from contextunity.core.sdk.payload import get_dict_list, get_json_dict, get_required_str
 from grpc_health.v1 import health_pb2
 
+from tests.integration_inproc.loopback import open_channel
+
 if TYPE_CHECKING:
     from contextunity.cli.local.activation import LocalServiceName
+    from contextunity.core.sdk import BrainClient
 
 pytestmark = pytest.mark.inproc
 
@@ -98,21 +101,20 @@ async def _watch_health(port: int, service: str) -> AsyncGenerator[_HealthWatch]
     """Open the official health ``Watch`` stream for one local service; cancel it on exit."""
     from contextunity.core.service_health import GRPC_HEALTH_SERVICE_NAMES
 
-    channel = grpc.aio.insecure_channel(f"127.0.0.1:{port}")
-    watch = channel.unary_stream(
-        "/grpc.health.v1.Health/Watch",
-        request_serializer=health_pb2.HealthCheckRequest.SerializeToString,
-        response_deserializer=health_pb2.HealthCheckResponse.FromString,
-    )
-    call = watch(
-        health_pb2.HealthCheckRequest(service=GRPC_HEALTH_SERVICE_NAMES[service]),
-        timeout=10,
-    )
-    try:
-        yield call
-    finally:
-        _ = call.cancel()
-        await channel.close()
+    async with open_channel(f"127.0.0.1:{port}") as channel:
+        watch = channel.unary_stream(
+            "/grpc.health.v1.Health/Watch",
+            request_serializer=health_pb2.HealthCheckRequest.SerializeToString,
+            response_deserializer=health_pb2.HealthCheckResponse.FromString,
+        )
+        call = watch(
+            health_pb2.HealthCheckRequest(service=GRPC_HEALTH_SERVICE_NAMES[service]),
+            timeout=10,
+        )
+        try:
+            yield call
+        finally:
+            _ = call.cancel()
 
 
 async def _next_status(watch: _HealthWatch) -> object:
@@ -133,6 +135,28 @@ def _blackboard_row_count(db_path: Path) -> int:
     return count
 
 
+def _local_brain_client(port: int, tenant_id: str) -> BrainClient:
+    from contextunity.core.sdk import BrainClient
+
+    token = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=("memory:read", "memory:write"),
+        allowed_tenants=(tenant_id,),
+        ttl_s=3600.0,
+    )
+    return BrainClient(host=f"127.0.0.1:{port}", token=token, tenant_id=tenant_id)
+
+
+async def _probe_brain(port: int) -> str:
+    """Probe official health the way `contextunity status` does."""
+    from contextunity.core.config import SharedConfig
+    from contextunity.core.service_health import GRPC_HEALTH_SERVICE_NAMES, ServiceHealthTarget
+    from contextunity.core.service_health.reader import ServiceHealthReader
+
+    target = ServiceHealthTarget(transport="grpc", health_service=GRPC_HEALTH_SERVICE_NAMES["brain"])
+    return await ServiceHealthReader(SharedConfig()).probe_endpoint(f"127.0.0.1:{port}", target)
+
+
 @pytest.mark.asyncio
 async def test_create_local_brain_serves_real_blackboard_write_read(
     tmp_path: Path,
@@ -140,29 +164,15 @@ async def test_create_local_brain_serves_real_blackboard_write_read(
 ) -> None:
     from contextunity.brain.service.local import create_local_brain
     from contextunity.cli.local.service_process import LocalGrpcRuntime
-    from contextunity.core.config import SharedConfig
-    from contextunity.core.sdk import BrainClient
-    from contextunity.core.service_health import GRPC_HEALTH_SERVICE_NAMES, ServiceHealthTarget
-    from contextunity.core.service_health.reader import ServiceHealthReader
 
     with _isolate_local_brain(tmp_path, monkeypatch) as (db_path, port):
         runtime = LocalGrpcRuntime("brain", await create_local_brain())
         await runtime.start()
         try:
             # The CLI local runtime exposes the official health service `contextunity status` probes.
-            liveness = await ServiceHealthReader(SharedConfig()).probe_endpoint(
-                f"127.0.0.1:{port}",
-                ServiceHealthTarget(transport="grpc", health_service=GRPC_HEALTH_SERVICE_NAMES["brain"]),
-            )
-            assert liveness == "serving"
+            assert await _probe_brain(port) == "serving"
 
-            token = TokenBuilder().mint_root(
-                user_ctx={},
-                permissions=("memory:read", "memory:write"),
-                allowed_tenants=("local-smoke",),
-                ttl_s=3600.0,
-            )
-            client = BrainClient(host=f"127.0.0.1:{port}", token=token, tenant_id="local-smoke")
+            client = _local_brain_client(port, "local-smoke")
             written = await client.write_blackboard(
                 tenant_id="local-smoke",
                 scope_path="local.smoke.step1",
@@ -196,21 +206,16 @@ async def test_local_service_process_stops_gracefully_on_sigterm(
 ) -> None:
     """The subprocess entry (`_run`) owns the SIGTERM the supervisor sends and stops through its runtime."""
     from contextunity.cli.local import service_process
-    from contextunity.core.config import SharedConfig
-    from contextunity.core.service_health import GRPC_HEALTH_SERVICE_NAMES, ServiceHealthTarget
-    from contextunity.core.service_health.reader import ServiceHealthReader
 
     loop = asyncio.get_running_loop()
     unowned_sigterm = asyncio.Event()
     # Replaced by `_run`'s own handler; it only fires if `_run` stops owning SIGTERM.
     loop.add_signal_handler(signal.SIGTERM, unowned_sigterm.set)
-    reader = ServiceHealthReader(SharedConfig())
-    target = ServiceHealthTarget(transport="grpc", health_service=GRPC_HEALTH_SERVICE_NAMES["brain"])
     with _isolate_local_brain(tmp_path, monkeypatch) as (_db_path, port):
         serving = asyncio.create_task(service_process._run("brain"))  # pyright: ignore[reportPrivateUsage]
         try:
             deadline = loop.time() + 10
-            while await reader.probe_endpoint(f"127.0.0.1:{port}", target) != "serving":
+            while await _probe_brain(port) != "serving":
                 assert not serving.done(), "local brain process entry exited before serving"
                 assert loop.time() < deadline, "local brain process entry did not start serving"
                 await asyncio.sleep(0.05)
@@ -219,7 +224,7 @@ async def test_local_service_process_stops_gracefully_on_sigterm(
             await asyncio.wait_for(serving, timeout=10)
 
             assert not unowned_sigterm.is_set()
-            assert await reader.probe_endpoint(f"127.0.0.1:{port}", target) == "unreachable"
+            assert await _probe_brain(port) == "unreachable"
         finally:
             if not serving.done():
                 _ = serving.cancel()
@@ -234,19 +239,12 @@ async def test_local_brain_prunes_expired_blackboard_records_in_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextunity.brain.service.local import create_local_brain
-    from contextunity.core.sdk import BrainClient
 
     with _isolate_local_brain(tmp_path, monkeypatch, prune_interval_seconds=0.05) as (db_path, port):
         server = await create_local_brain()
         await server.start()
         try:
-            token = TokenBuilder().mint_root(
-                user_ctx={},
-                permissions=("memory:read", "memory:write"),
-                allowed_tenants=("local-prune",),
-                ttl_s=3600.0,
-            )
-            client = BrainClient(host=f"127.0.0.1:{port}", token=token, tenant_id="local-prune")
+            client = _local_brain_client(port, "local-prune")
             await client.write_blackboard(
                 tenant_id="local-prune",
                 scope_path="local.prune.step1",
