@@ -71,6 +71,7 @@ service harnesses (`RouterHarness`, `BrainHarness`) internal to the platform mon
 | Production module imports `contextunity.core.testing` | Lint fails on `INV-TEST-EXTENSION-SDK-BOUNDARY` |
 | Caller mutates a built bundle from `ManifestBundleBuilder` | The builder and later builds are unaffected |
 | Caller invokes `LoopbackRouterHarness` with missing, expired, unprivileged, or cross-tenant token | Fails closed at gRPC status `UNAUTHENTICATED` / `PERMISSION_DENIED` before invoking handler |
+| Token of an execution call lacks only `trace:write` | As in the Router, the handler runs and the call then fails closed with `INTERNAL` / `TRACE_PERSISTENCE_UNAVAILABLE` |
 | Extension registers its live manifest with Shield enabled, disabled, or absent | Registration succeeds unchanged; the auth posture follows the bundle, and a Shield project accepts session tokens and refuses platform HMAC tokens |
 | Test raises inside auth context or `LoopbackRouterHarness` | Signing backend, project identity, and gRPC server/channel state are restored cleanly (`BEFORE == AFTER`) |
 
