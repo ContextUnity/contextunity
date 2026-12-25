@@ -36,7 +36,7 @@ Extensions install the canonical builders and in-process harnesses instead of co
 `tests/` helpers, per
 [ADR-0025](../adr/0025-unified-testing-architecture-harnesses-factories-and-lint-guards.md).
 The milestone packages the harness interfaces that
-[P-306](P-306-inproc-legacy-test-migration-and-ratchet-burn-down.md) settles across the whole
+[P-306](archive/P-306-inproc-legacy-test-migration-and-ratchet-burn-down.md) settles across the whole
 in-process suite.
 
 ## Boundaries

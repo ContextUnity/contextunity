@@ -10,7 +10,7 @@ date: 2026-12-19
 ## Status
 
 Proposed. Delivery runs in this order:
-[P-306](../milestones/P-306-inproc-legacy-test-migration-and-ratchet-burn-down.md) migrates the
+[P-306](../milestones/archive/P-306-inproc-legacy-test-migration-and-ratchet-burn-down.md) migrates the
 suites onto the harnesses,
 [P-305](../milestones/P-305-testing-sdk-and-acdd-lint-guards.md) packages the settled harnesses, and
 [P-307](../milestones/P-307-unit-test-factories-builders-and-matrices.md) consolidates unit tests.
