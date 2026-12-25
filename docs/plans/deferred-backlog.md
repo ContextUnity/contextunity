@@ -47,3 +47,11 @@ Central registry for out-of-scope defects, technical debt, and architectural fin
 - **Failure condition**: the script issues one shared `client.crt` and no Redis server certificate, so operators issue per-host client certificates and a Redis certificate whose SAN names each `cu_redis_host` by hand; PostgreSQL clients use `sslmode=require` against an unverifiable certificate.
 - **Discovering source**: P-302 task builds and reviews.
 - **Owner action**: extend certificate generation to per-host client certificates, a Redis server certificate, and a PostgreSQL server certificate from the platform CA, then move PostgreSQL clients to `sslmode=verify-full`.
+
+### DEF-009: `memory synapses` commands do not render disabled Brain feature gates
+
+- **Domain**: `cli` (`packages/cli`).
+- **Location**: `synapses_app` in `packages/cli/src/contextunity/cli/commands/memory.py`; `FeatureGateGroup` in `packages/cli/src/contextunity/cli/feature_gates.py`.
+- **Failure condition**: with the Brain feature disabled, `contextunity memory synapses record` and `query` let `PlatformServiceError` propagate; the CLI command contract registry promises exit code 1 and the configuration key to enable.
+- **Discovering source**: P-306 blueprint, from the `record` and `query` rows of `test_default_off_brain_feature_exits_with_config_remedy`.
+- **Owner action**: register the `synapses` group with `FeatureGateGroup`, then remove the strict xfail marks that P-306 places on those two rows.
