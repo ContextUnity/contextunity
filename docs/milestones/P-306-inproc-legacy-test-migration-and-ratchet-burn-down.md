@@ -27,7 +27,6 @@ depends_on: []
 invariants:
   - "INV-TEST-INPROC-HARNESS"
   - "INV-TEST-HARNESS-ASSERTION-INTEGRITY"
-  - "INV-TEST-DECOMPOSITION-DIET"
   - "INV-TEST-UNIT-NO-INTEGRATION-IMPORT"
   - "INV-TEST-UNIT-NO-RAW-GRPC"
 ---
@@ -69,7 +68,7 @@ settled harnesses afterwards.
 | Server start or test body raises | Server, channel, store, and signing backend are released; the next test starts clean |
 | Test asserts denial by the permission interceptor | The real interceptor produces the status; the harness does not bypass it |
 | Test needs a corrupted or custom store | The store is injected into the harness; no second server lifecycle appears |
-| Migrated file exceeds 350 lines | It is split along domain seams and its row leaves the `TESTS.md` diet list |
+| Migrated file or test is long | It is split only when it covers different topics; line count alone is never a reason to split or reject |
 | Tests run in random order or under xdist | Results match a serial run |
 
 ---
@@ -181,8 +180,8 @@ acceptance_criteria:
 
 ```yaml
 task_ref: zero-ratchet-enforcement
-target: "Remove the empty LEGACY_UNMIGRATED_ALLOWLIST and its legacy-only checks, keep the alias-aware contract test as the single owner of the in-process rule, and reconcile TESTS.md, testing-standards.md, and ADR-0025 with the zero-exclusion state, including who enforces the file-size ceiling"
-contract_revision: 2
+target: "Remove the empty LEGACY_UNMIGRATED_ALLOWLIST and its legacy-only checks, keep the alias-aware contract test as the single owner of the in-process rule, and reconcile TESTS.md, testing-standards.md, and ADR-0025 with the zero-exclusion state"
+contract_revision: 3
 depends_on:
   - eliminate-cross-layer-test-imports
 tags: [default]

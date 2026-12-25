@@ -36,7 +36,7 @@ Post-`P-301`, ContextUnity has `RouterHarness` and `BrainHarness` under `tests/i
 2. **Harness ownership rule (anti-YAGNI)**
    - Dedicated domain harnesses exist only where ≥5 in-proc suites share a transport boundary (`RouterHarness`, `BrainHarness`).
    - Other in-proc suites (`core`, `shield`, `forge`, `worker`) reuse `BrainHarness`/`RouterHarness`, the existing service fixtures, or one shared loopback context that serves caller-supplied servicers — never a bespoke service harness.
-   - Harnesses own lifecycle, transport, token minting, and exception-safe nested `try/finally` teardown; test bodies own all assertions. Existing invariants `INV-TEST-INPROC-HARNESS`, `INV-TEST-HARNESS-ASSERTION-INTEGRITY`, `INV-TEST-CANONICAL-FIXTURES`, and `INV-TEST-DECOMPOSITION-DIET` remain canonically declared in [`docs/architecture/testing-standards.md`](../architecture/testing-standards.md).
+   - Harnesses own lifecycle, transport, token minting, and exception-safe nested `try/finally` teardown; test bodies own all assertions. Existing invariants `INV-TEST-INPROC-HARNESS`, `INV-TEST-HARNESS-ASSERTION-INTEGRITY`, and `INV-TEST-CANONICAL-FIXTURES` remain canonically declared in [`docs/architecture/testing-standards.md`](../architecture/testing-standards.md).
 
 3. **Unit test factories, payload builders, fakes, and matrices**
    - Canonical domain payload builders and protocol fakes live in `contextunity.core.testing` (cross-service) or `<pkg>/tests/` support modules (service-local, only when ≥2 test modules share them). Root integration suites may import service-local support; service suites never import root integration modules.

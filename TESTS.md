@@ -92,30 +92,11 @@ Load `test-suite-rules` before authoring, modifying, or refactoring tests:
 - Put static dependency, cycle, single-owner, and AST pattern boundaries in `.acdd/lint/rules.yaml` + `.acdd/lint/zones.yaml` (or inline `` ```acdd-rule `` blocks in `docs/architecture/*.md`), not Python regex/grep test scripts.
 - Reserve `tests/contracts/` and owner unit guards strictly for checks requiring Python AST dataflow/alias tracking, call cardinality, Pydantic/manifest introspection, lockfiles, deployment YAML, or runtime imports.
 
-### Follow-Up Suite Diet List (`tests/integration_inproc/` > 350 LOC)
+### Test Module Size
 
-New and migrated test files under `tests/integration_inproc/` stay under 350
-lines (with individual test functions under 40 lines). The remaining unmigrated
-test files exceeding 350 lines are tracked below for follow-up migration and
-decomposition (when migrating a file off raw `grpc.aio`, remove its entry from
-`LEGACY_UNMIGRATED_ALLOWLIST` in
-[`tests/contracts/test_architecture_testing_boundaries.py`](tests/contracts/test_architecture_testing_boundaries.py)):
-
-| Lines | Test File |
-| ---: | --- |
-| 803 | `tests/integration_inproc/core/test_django_sync_client_inproc.py` |
-| 625 | `tests/integration_inproc/shield/test_pki_handler_inproc.py` |
-| 572 | `tests/integration_inproc/test_router_toon_evaluation.py` |
-| 532 | `tests/integration_inproc/core/test_django_sdk_client_inproc.py` |
-| 436 | `tests/integration_inproc/test_brain_synapse_platform_tool_inproc.py` |
-| 405 | `tests/integration_inproc/test_brain_admin_rpc.py` |
-| 390 | `tests/integration_inproc/test_memory_injection_inproc.py` |
-
-Shared fixture file `tests/integration_inproc/conftest.py` (518 lines) also
-remains over 350 lines to preserve legacy fixtures; cohesive harness modules
-(`tests/integration_inproc/router/harness.py`,
-`tests/integration_inproc/brain/harness.py`) are transport infrastructure rather
-than test files.
+Split a long test module or function when it covers different topics, not to
+reach a line count. See the authoring rules in
+[`docs/architecture/testing-standards.md`](docs/architecture/testing-standards.md).
 
 Pre-commit uses `scripts/test_gate.py staged`: it runs lint, staged-owner
 lightweight tests, and type checking for every staged Python file.
