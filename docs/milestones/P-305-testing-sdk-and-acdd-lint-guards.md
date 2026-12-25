@@ -89,6 +89,7 @@ scope:
   - packages/core/src/contextunity/core/testing/
   - packages/core/tests/
   - tests/integration_inproc/
+  - docs/architecture/testing-standards.md
 status: planned
 invariants:
   - "INV-TEST-EXTENSION-SDK-BOUNDARY"
@@ -110,6 +111,7 @@ tags: [default]
 scope:
   - packages/core/src/contextunity/core/testing/
   - packages/core/tests/
+  - tests/integration_inproc/
 status: planned
 invariants:
   - "INV-TEST-EXTENSION-SDK-BOUNDARY"
