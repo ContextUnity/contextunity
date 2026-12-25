@@ -64,13 +64,13 @@ Central registry for out-of-scope defects, technical debt, and architectural fin
 - **Discovering source**: P-306 task `migrate-router-and-graph-first-inproc-suite`.
 - **Owner action**: name `--token-file` in both texts and in the `"--token or CU_TOKEN"` assertion of `tests/integration_inproc/test_agent_run_admission_commands.py`.
 
-### DEF-011: an unauthenticated `ToolExecutorStream` call leaves its stream tracked
+### DEF-011: `ToolExecutorStream` tracks a stream before its own auth check
 
 - **Domain**: `router` (`services/router`).
-- **Location**: `StreamMixin.ToolExecutorStream` in `services/router/src/contextunity/router/service/mixins/stream.py`; `StreamExecutorManager.drain_all` in `services/router/src/contextunity/router/service/stream_executors.py`.
-- **Failure condition**: the handler calls `track_stream` before the auth check and aborts outside the `try`/`finally` that calls `untrack_stream`, so each unauthenticated call leaves one entry for the life of the process. On shutdown `drain_all` waits its 1.5 s limit and raises `TimeoutError`; `graceful_shutdown` logs it, and the steps after the drain in the Router's `_before_stop` hook do not run.
+- **Location**: `StreamMixin.ToolExecutorStream` in `services/router/src/contextunity/router/service/mixins/stream.py`.
+- **Failure condition**: the handler calls `track_stream` before the auth check and aborts outside the `try`/`finally` that calls `untrack_stream`, so a call that reaches the handler without an auth context leaves its entry in the process-wide manager. The production server rejects such calls in `RouterPermissionInterceptor` before the handler runs; a server built without that interceptor, as in tests, is affected. A leftover entry makes `drain_all` wait its full 1.5 s limit at shutdown.
 - **Discovering source**: P-306 integration review.
-- **Owner action**: authenticate before `track_stream`, or move the check inside the `try`; then remove the per-test manager from `tests/integration_inproc/test_router_stream_executors_inproc.py`.
+- **Owner action**: check the auth context before `track_stream`, or move the check inside the `try`; then remove the per-test manager from `tests/integration_inproc/test_router_stream_executors_inproc.py`.
 
 ### DEF-012: tests assert wall-clock limits that a loaded machine exceeds
 
