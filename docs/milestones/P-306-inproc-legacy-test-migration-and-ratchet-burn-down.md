@@ -22,6 +22,7 @@ owners:
   - docs/adr/0025-unified-testing-architecture-harnesses-factories-and-lint-guards.md
   - docs/architecture/testing-standards.md
   - TESTS.md
+  - docs/plans/deferred-backlog.md
 depends_on: []
 invariants:
   - "INV-TEST-INPROC-HARNESS"
@@ -79,13 +80,14 @@ settled harnesses afterwards.
 
 ```yaml
 task_ref: migrate-brain-inproc-legacy-suite
-target: "Move the 15 allowlisted tests/integration_inproc/brain/ files onto BrainHarness, splitting files above the diet ceiling; test_engram_operation_receipts_inproc.py, which serves Router, enters through RouterHarness"
-contract_revision: 2
+target: "Move the 15 allowlisted tests/integration_inproc/brain/ files onto BrainHarness, splitting files above the diet ceiling, and add the shared loopback context that serves caller-supplied handlers and interceptors; test_engram_operation_receipts_inproc.py uses BrainHarness with a file-backed store and RouterHarness for its one Router case; test_brain_central_server_inproc.py keeps its production server"
+contract_revision: 3
 depends_on: []
 tags: [default]
 scope:
   - tests/integration_inproc/brain/
   - tests/integration_inproc/router/
+  - tests/integration_inproc/loopback.py
   - tests/contracts/test_architecture_testing_boundaries.py
   - TESTS.md
 status: planned
@@ -95,6 +97,7 @@ invariants:
   - "INV-TEST-DECOMPOSITION-DIET"
 acceptance_criteria:
   - "GIVEN the 15 allowlisted Brain files WHEN the migrated suite and the boundary contract test run THEN both pass, no brain/ entry remains in the allowlist, and every pre-migration assertion maps to a passing node id."
+  - "GIVEN the shared loopback context WHEN its module is added THEN HARNESS_OWNER_PATHS lists it as the only new owner."
   - "GIVEN a migrated or newly split Brain file WHEN its size is measured THEN the file stays under 350 lines and each test function under 40 lines."
 ```
 
@@ -102,8 +105,8 @@ acceptance_criteria:
 
 ```yaml
 task_ref: migrate-router-and-graph-first-inproc-suite
-target: "Move 14 allowlisted Router and Brain composition files onto RouterHarness, BrainHarness, or the existing Shield fixtures: router/test_multi_graph_manifest_inproc.py and root test_auth_stage_b_e2e, test_blackboard_smoke_command, test_braincell_canonical_surface_inproc, test_execute_dispatcher_authorization_inproc, test_graph_first_{composite_boundaries,composite_performance,independent_proof,transport_reuse}, test_router_{interceptor_auth_grpc,trace_projection}, test_runtime_evidence_trace_roundtrip, test_stream_executor_inproc, test_tenant_agent_memory_commands"
-contract_revision: 2
+target: "Move 14 allowlisted Router and Brain composition files onto RouterHarness, BrainHarness, or the existing Shield fixtures: router/test_multi_graph_manifest_inproc.py and root test_auth_stage_b_e2e, test_blackboard_smoke_command, test_braincell_canonical_surface_inproc, test_execute_dispatcher_authorization_inproc, test_graph_first_{composite_boundaries,composite_performance,independent_proof,transport_reuse}, test_router_{interceptor_auth_grpc,trace_projection}, test_runtime_evidence_trace_roundtrip, test_stream_executor_inproc, test_tenant_agent_memory_commands; align the last file with the current CLI credential contract"
+contract_revision: 3
 depends_on:
   - migrate-brain-inproc-legacy-suite
 tags: [default]
@@ -111,6 +114,7 @@ scope:
   - tests/integration_inproc/
   - tests/contracts/test_architecture_testing_boundaries.py
   - TESTS.md
+  - docs/plans/deferred-backlog.md
 status: planned
 invariants:
   - "INV-TEST-INPROC-HARNESS"
@@ -119,14 +123,15 @@ invariants:
 acceptance_criteria:
   - "GIVEN the 14 listed files WHEN the migrated suite and the boundary contract test run THEN both pass, their allowlist entries are gone, and every pre-migration assertion maps to a passing node id."
   - "GIVEN a suite that composes Router with Brain or Shield WHEN either service fails to start THEN all started servers stop and the original error reaches the test."
+  - "GIVEN the 15 cases of test_tenant_agent_memory_commands that fail before migration WHEN their setup follows the current CLI credential contract THEN 13 pass, and the query and record rows of the default-off gate test keep their assertions as strict xfail linked to a deferred-backlog entry for the missing feature-gate handling in the synapses command group."
 ```
 
 ### task: migrate-shared-transport-inproc-suite
 
 ```yaml
 task_ref: migrate-shared-transport-inproc-suite
-target: "Move the remaining 12 allowlisted files (5 core/, 2 forge/, 1 worker/, and root test_shield_inproc_grpc, test_shield_trace_artifacts_inproc, test_local_supervisor_brain_smoke, test_service_health_projection) onto BrainHarness, existing Shield and Worker fixtures, or one shared context that serves caller-supplied servicers and interceptors on a loopback port"
-contract_revision: 2
+target: "Move the remaining 12 allowlisted files (5 core/, 2 forge/, 1 worker/, and root test_shield_inproc_grpc, test_shield_trace_artifacts_inproc, test_local_supervisor_brain_smoke, test_service_health_projection) onto BrainHarness, existing Shield and Worker fixtures, or the shared loopback context; test_local_supervisor_brain_smoke keeps its production server"
+contract_revision: 3
 depends_on:
   - migrate-router-and-graph-first-inproc-suite
 tags: [default]
@@ -141,14 +146,14 @@ invariants:
   - "INV-TEST-DECOMPOSITION-DIET"
 acceptance_criteria:
   - "GIVEN the 12 listed files WHEN the migrated suite and the boundary contract test run THEN both pass, the allowlist is empty, and every pre-migration assertion maps to a passing node id."
-  - "GIVEN the shared loopback context WHEN its module is added THEN HARNESS_OWNER_PATHS lists it as the only new owner, at least two migrated modules use it, and no Shield, Worker, or Forge harness class exists."
+  - "GIVEN the migrated suites WHEN transport owners are listed THEN the shared loopback context is the only owner added by this milestone and no Shield, Worker, or Forge harness class exists."
 ```
 
 ### task: eliminate-cross-layer-test-imports
 
 ```yaml
 task_ref: eliminate-cross-layer-test-imports
-target: "Give each cross-layer helper one owner on the correct layer: transport-free Engram builders move from tests/integration/brain/engram_test_support.py to services/brain/tests/; Postgres cases and backend_contract_source_lifecycle_support.py move to tests/integration/brain/postgres/; Router and Forge transport tests and their gRPC support move to tests/integration_inproc/"
+target: "Give each cross-layer helper one owner on the correct layer: transport-free Engram builders move from tests/integration/brain/engram_test_support.py to services/brain/tests/ while its server and client helpers stay in the integration layer; Postgres cases and backend_contract_source_lifecycle_support.py move to tests/integration/brain/postgres/; Router and Forge transport tests and their gRPC support move to tests/integration_inproc/"
 contract_revision: 2
 depends_on:
   - migrate-shared-transport-inproc-suite
@@ -176,7 +181,7 @@ acceptance_criteria:
 
 ```yaml
 task_ref: zero-ratchet-enforcement
-target: "Remove the empty LEGACY_UNMIGRATED_ALLOWLIST and its legacy-only checks, keep the alias-aware contract test as the single owner of the in-process rule, and reconcile TESTS.md, testing-standards.md, and ADR-0025 with the zero-exclusion state"
+target: "Remove the empty LEGACY_UNMIGRATED_ALLOWLIST and its legacy-only checks, keep the alias-aware contract test as the single owner of the in-process rule, and reconcile TESTS.md, testing-standards.md, and ADR-0025 with the zero-exclusion state, including who enforces the file-size ceiling"
 contract_revision: 2
 depends_on:
   - eliminate-cross-layer-test-imports
