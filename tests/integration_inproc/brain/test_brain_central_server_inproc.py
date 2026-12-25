@@ -31,6 +31,8 @@ from contextunity.core.sdk.types import GrpcMetadata
 from contextunity.core.signing import HmacBackend
 from contextunity.core.tokens import ProjectBound, TokenBuilder
 
+from tests.integration_inproc.loopback import open_channel
+
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 
 _PLATFORM_SECRET = "brain-central-server-inproc-secret"
@@ -106,8 +108,7 @@ async def test_sqlite_central_composition_registers_real_brain_rpc_and_auth(
     assert isinstance(composition.interceptor, BrainPermissionInterceptor)
     assert isinstance(composition.readiness, VerifiedSqliteReadiness)
 
-    async with _running(composition) as address:
-        channel = grpc.aio.insecure_channel(address)
+    async with _running(composition) as address, open_channel(address) as channel:
         stub = brain_pb2_grpc.BrainServiceStub(channel)
         request = ContextUnit(
             payload={
@@ -117,12 +118,9 @@ async def test_sqlite_central_composition_registers_real_brain_rpc_and_auth(
                 "visibility": "tenant",
             }
         ).to_protobuf(contextunit_pb2)
-        try:
-            accepted = await stub.UpsertCell(request, metadata=_metadata(Permissions.BRAIN_WRITE))
-            with pytest.raises(grpc.aio.AioRpcError) as denied:
-                await stub.UpsertCell(request, metadata=_metadata(Permissions.BRAIN_READ))
-        finally:
-            await channel.close()
+        accepted = await stub.UpsertCell(request, metadata=_metadata(Permissions.BRAIN_WRITE))
+        with pytest.raises(grpc.aio.AioRpcError) as denied:
+            await stub.UpsertCell(request, metadata=_metadata(Permissions.BRAIN_READ))
 
     accepted_payload = ContextUnit.from_protobuf(accepted).payload
     assert accepted_payload["tenant_id"] == "tenant-a"

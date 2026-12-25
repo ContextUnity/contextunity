@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Generator
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Generator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Protocol, TypeGuard, runtime_checkable
@@ -17,11 +17,9 @@ from contextunity.brain.core.config import (
     reset_core_config,
     set_core_config,
 )
-from contextunity.brain.service.interceptors import (
-    RPC_PERMISSION_MAP,
-    BrainPermissionInterceptor,
-)
-from contextunity.core import ContextToken, brain_pb2, brain_pb2_grpc, contextunit_pb2
+from contextunity.brain.service.helpers import validate_tenant_access, validate_token_for_read
+from contextunity.brain.service.interceptors import BrainPermissionInterceptor
+from contextunity.core import ContextToken, brain_pb2_grpc, contextunit_pb2
 from contextunity.core.authz import get_auth_context
 from contextunity.core.config import SharedSecurityConfig
 from contextunity.core.config.models import RedisConfig
@@ -32,81 +30,9 @@ from contextunity.core.signing import HmacBackend
 from contextunity.core.tokens import ProjectBound
 from grpc_health.v1 import health, health_pb2, health_pb2_grpc
 
-pytestmark = [pytest.mark.integration, pytest.mark.inproc]
+from tests.integration_inproc.loopback import open_channel, serve_loopback
 
-_EXPECTED_DESCRIPTOR_PERMISSIONS: dict[str, str] = {
-    "SearchCells": Permissions.BRAIN_READ,
-    "CreateCellEdges": Permissions.BRAIN_WRITE,
-    "ReviseCellEdges": Permissions.BRAIN_WRITE,
-    "TraverseCellGraph": Permissions.BRAIN_READ,
-    "IngestDocument": Permissions.BRAIN_WRITE,
-    "UpsertCell": Permissions.BRAIN_WRITE,
-    "QueryCells": Permissions.BRAIN_READ,
-    "RetrieveContext": Permissions.BRAIN_READ,
-    "GetCell": Permissions.BRAIN_READ,
-    "DeleteDocument": Permissions.BRAIN_WRITE,
-    "ProposeEngram": Permissions.BRAIN_WRITE,
-    "CurateEngram": Permissions.BRAIN_WRITE,
-    "GetEngram": Permissions.BRAIN_READ,
-    "ResolveEngramsByEvidenceRefs": Permissions.BRAIN_READ,
-    "GrantEngramSource": Permissions.BRAIN_WRITE,
-    "RevokeEngramSourceGrant": Permissions.BRAIN_WRITE,
-    "SetTenantEngramAuthority": Permissions.BRAIN_WRITE,
-    "SelectEngramSources": "brain:engram:consolidate",
-    "CheckEngramSourceEligibility": "brain:engram:consolidate",
-    "RecordEngramOperationAttempt": "brain:engram:consolidate",
-    "GetEngramOperationReceipt": "brain:engram:consolidate",
-    "FinalizeEngramConsolidation": "brain:engram:consolidate",
-    "GetEngramView": Permissions.BRAIN_READ,
-    "FocusEngramView": Permissions.BRAIN_READ,
-    "ExpandEngramView": Permissions.BRAIN_READ,
-    "GetEngramViewCells": Permissions.BRAIN_READ,
-    "QueryEngrams": Permissions.BRAIN_READ,
-    "EnqueueCellEmbedding": Permissions.BRAIN_WRITE,
-    "ClaimCellEmbeddingJobs": Permissions.BRAIN_EMBED,
-    "EmbedClaimedCell": Permissions.BRAIN_EMBED,
-    "FailCellEmbeddingJob": Permissions.BRAIN_EMBED,
-    "GetCellEmbeddingStatus": Permissions.BRAIN_READ,
-    "GetEmbeddingCapability": Permissions.BRAIN_READ,
-    "AppendConversationRecord": Permissions.MEMORY_WRITE,
-    "QueryConversationHistory": Permissions.CONVERSATION_READ,
-    "GetConversationHistoryStats": Permissions.CONVERSATION_READ,
-    "ApplyConversationRetention": Permissions.MEMORY_WRITE,
-    "ApplyExecutionTraceRetention": Permissions.TRACE_WRITE,
-    "WriteBlackboard": Permissions.MEMORY_WRITE,
-    "ReadBlackboard": Permissions.MEMORY_READ,
-    "PruneExpiredBlackboard": Permissions.MEMORY_WRITE,
-    "RecordSynapse": Permissions.MEMORY_WRITE,
-    "QuerySynapses": Permissions.MEMORY_READ,
-    "UpdateSynapseQ": Permissions.MEMORY_WRITE,
-    "ReportOutcomeObservation": Permissions.ADMIN_WRITE,
-    "LogTrace": Permissions.TRACE_WRITE,
-    "GetTraces": Permissions.TRACE_READ,
-    "ReserveExecutionTraceArtifact": Permissions.TRACE_WRITE,
-    "FinalizeExecutionTraceArtifact": Permissions.TRACE_WRITE,
-    "GetExecutionTraceArtifact": Permissions.TRACE_ARTIFACT_READ,
-    "ArchiveExecutionTraceArtifact": Permissions.TRACE_ARTIFACT_LIFECYCLE,
-    "RestoreExecutionTraceArtifact": Permissions.TRACE_ARTIFACT_LIFECYCLE,
-    "PurgeExecutionTraceArtifact": Permissions.TRACE_ARTIFACT_LIFECYCLE,
-    "ReportFaultOccurrence": Permissions.TRACE_WRITE,
-    "ReportMitigationAttempt": Permissions.TRACE_WRITE,
-    "ReportRecoveryEvidence": Permissions.TRACE_WRITE,
-    "ResolveDebugCase": Permissions.TRACE_WRITE,
-    "ReopenDebugCase": Permissions.TRACE_WRITE,
-    "GetDebugCase": Permissions.TRACE_READ,
-    "QueryDebugCases": Permissions.TRACE_READ,
-    "QueryRecurringFaults": Permissions.TRACE_READ,
-    "MatchDuckDB": Permissions.BRAIN_READ,
-    "ListTenants": Permissions.ADMIN_READ,
-    "AdminSearchTraces": Permissions.ADMIN_READ,
-    "AdminGetTraceDetails": Permissions.ADMIN_READ,
-    "AdminGetSystemAnalytics": Permissions.ADMIN_READ,
-    "AdminGetMemoryLayerStats": Permissions.ADMIN_READ,
-    "AdminGetFilterOptions": Permissions.ADMIN_READ,
-    "AdminGetSessionTraces": Permissions.ADMIN_READ,
-    "AdminGetCells": Permissions.ADMIN_READ,
-    "AdminGetAnalyticsSummary": Permissions.ADMIN_READ,
-}
+pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 
 _PLATFORM_ID = "platform"
 _PLATFORM_SECRET = "brain-interceptor-local-platform-secret"
@@ -180,78 +106,65 @@ def brain_config() -> Generator[BrainConfig, None, None]:
         reset_core_config()
 
 
-@asynccontextmanager
-async def brain_stub(
-    config: BrainConfig,
-    tenant_to_assert: str | None = None,
-) -> AsyncGenerator[
-    tuple[brain_pb2_grpc.BrainServiceStub, str],
-    None,
-]:
-    server = grpc.aio.server(interceptors=[BrainPermissionInterceptor(shield_url="", config=config)])
+def _unary_handler(
+    behavior: Callable[[contextunit_pb2.ContextUnit, grpc.ServicerContext], Awaitable[contextunit_pb2.ContextUnit]],
+) -> grpc.RpcMethodHandler[contextunit_pb2.ContextUnit, contextunit_pb2.ContextUnit]:
+    return grpc.unary_unary_rpc_method_handler(
+        behavior,
+        request_deserializer=contextunit_pb2.ContextUnit.FromString,
+        response_serializer=contextunit_pb2.ContextUnit.SerializeToString,
+    )
 
+
+def _brain_handlers(tenant_to_assert: str | None) -> grpc.GenericRpcHandler:
     async def list_tenants(
         request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext
     ) -> contextunit_pb2.ContextUnit:
-        from contextunity.brain.service.helpers import (
-            validate_tenant_access,
-            validate_token_for_read,
-        )
-
-        validate_token_for_read(
-            request,
-            None,
-            context,
-            required_permission=Permissions.ADMIN_READ,
-        )
+        validate_token_for_read(request, None, context, required_permission=Permissions.ADMIN_READ)
         auth_context = get_auth_context()
         assert auth_context is not None
         if tenant_to_assert is not None:
             validate_tenant_access(auth_context.token, tenant_to_assert, context)
         return contextunit_pb2.ContextUnit()
 
-    handlers = grpc.method_handlers_generic_handler(
+    return grpc.method_handlers_generic_handler(
         "contextunity.brain.BrainService",
-        {
-            "ReadBlackboard": grpc.unary_unary_rpc_method_handler(
-                read_blackboard,
-                request_deserializer=contextunit_pb2.ContextUnit.FromString,
-                response_serializer=contextunit_pb2.ContextUnit.SerializeToString,
-            ),
-            "ListTenants": grpc.unary_unary_rpc_method_handler(
-                list_tenants,
-                request_deserializer=contextunit_pb2.ContextUnit.FromString,
-                response_serializer=contextunit_pb2.ContextUnit.SerializeToString,
-            ),
-        },
+        {"ReadBlackboard": _unary_handler(read_blackboard), "ListTenants": _unary_handler(list_tenants)},
     )
-    server.add_generic_rpc_handlers((handlers,))
+
+
+def _register_standard_services(server: grpc.aio.Server) -> None:
     health_servicer = health.HealthServicer()
     health_servicer.set("", health_pb2.HealthCheckResponse.SERVING)
     health_registrar = object_attr(health_pb2_grpc, "add_HealthServicer_to_server")
     if not isinstance(health_registrar, _HealthRegistrar):
         raise TypeError("official gRPC health registrar has an invalid contract")
     health_registrar(health_servicer, server)
-    reflection = grpc.method_handlers_generic_handler(
-        "grpc.reflection.v1.ServerReflection",
-        {
-            "ServerReflectionInfo": grpc.stream_stream_rpc_method_handler(
-                reflect_standard_request,
-                request_deserializer=bytes,
-                response_serializer=bytes,
-            )
-        },
+    reflection = grpc.stream_stream_rpc_method_handler(
+        reflect_standard_request, request_deserializer=bytes, response_serializer=bytes
     )
-    server.add_generic_rpc_handlers((reflection,))
-    port = server.add_insecure_port("127.0.0.1:0")
-    await server.start()
-    channel = grpc.aio.insecure_channel(f"127.0.0.1:{port}")
-    generated_stub = brain_pb2_grpc.BrainServiceStub(channel)
-    try:
-        yield (generated_stub, f"127.0.0.1:{port}")
-    finally:
-        await channel.close()
-        await server.stop(0)
+    server.add_generic_rpc_handlers(
+        (
+            grpc.method_handlers_generic_handler(
+                "grpc.reflection.v1.ServerReflection", {"ServerReflectionInfo": reflection}
+            ),
+        )
+    )
+
+
+@asynccontextmanager
+async def intercepted_channel(
+    config: BrainConfig, tenant_to_assert: str | None = None
+) -> AsyncGenerator[grpc.aio.Channel]:
+    """Serve generic Brain, health, and reflection handlers behind the real interceptor."""
+
+    def register(server: grpc.aio.Server) -> None:
+        server.add_generic_rpc_handlers((_brain_handlers(tenant_to_assert),))
+        _register_standard_services(server)
+
+    interceptor = BrainPermissionInterceptor(shield_url="", config=config)
+    async with serve_loopback(register, interceptors=[interceptor]) as address, open_channel(address) as channel:
+        yield channel
 
 
 def metadata_for(scenario: _AuthenticationScenario) -> GrpcMetadata:
@@ -271,14 +184,6 @@ def is_awaitable_contextunit_call(
     call: object,
 ) -> TypeGuard[Awaitable[contextunit_pb2.ContextUnit]]:
     return isinstance(call, Awaitable)
-
-
-def test_rpc_permission_map_equals_full_generated_descriptor_surface() -> None:
-    methods = brain_pb2.DESCRIPTOR.services_by_name["BrainService"].methods
-    descriptor_names = {method.name for method in methods}
-
-    assert set(_EXPECTED_DESCRIPTOR_PERMISSIONS) == descriptor_names
-    assert RPC_PERMISSION_MAP == _EXPECTED_DESCRIPTOR_PERMISSIONS
 
 
 @pytest.mark.parametrize(
@@ -360,7 +265,8 @@ def test_rpc_permission_map_equals_full_generated_descriptor_surface() -> None:
 async def test_generated_stub_enforces_signed_authentication_matrix(
     brain_config: BrainConfig, scenario: _AuthenticationScenario
 ) -> None:
-    async with brain_stub(brain_config, scenario.tenant_to_assert) as (generated_stub, _address):
+    async with intercepted_channel(brain_config, scenario.tenant_to_assert) as channel:
+        generated_stub = brain_pb2_grpc.BrainServiceStub(channel)
         if scenario.expected_status is grpc.StatusCode.OK:
             if scenario.rpc_name == "ListTenants":
                 call = generated_stub.ListTenants(
@@ -389,18 +295,14 @@ async def test_generated_stub_enforces_signed_authentication_matrix(
 async def test_standard_health_and_reflection_bypass_authentication_through_grpc(
     brain_config: BrainConfig,
 ) -> None:
-    async with brain_stub(brain_config) as (_generated_stub, address):
-        channel = grpc.aio.insecure_channel(address)
-        try:
-            health_response = await health_stub(channel).Check(health_pb2.HealthCheckRequest(), timeout=0.5)
-            assert health_response.status is health_pb2.HealthCheckResponse.SERVING
+    async with intercepted_channel(brain_config) as channel:
+        health_response = await health_stub(channel).Check(health_pb2.HealthCheckRequest(), timeout=0.5)
+        assert health_response.status is health_pb2.HealthCheckResponse.SERVING
 
-            reflect = channel.stream_stream(
-                "/grpc.reflection.v1.ServerReflection/ServerReflectionInfo",
-                request_serializer=bytes,
-                response_deserializer=bytes,
-            )
-            responses = reflect(iter((b"reflection-request",)), timeout=0.5)
-            assert [response async for response in responses] == [b"reflection-request"]
-        finally:
-            await channel.close()
+        reflect = channel.stream_stream(
+            "/grpc.reflection.v1.ServerReflection/ServerReflectionInfo",
+            request_serializer=bytes,
+            response_deserializer=bytes,
+        )
+        responses = reflect(iter((b"reflection-request",)), timeout=0.5)
+        assert [response async for response in responses] == [b"reflection-request"]

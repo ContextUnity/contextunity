@@ -33,6 +33,7 @@ HARNESS_OWNER_PATHS: frozenset[str] = frozenset(
     {
         "tests/integration_inproc/brain/harness.py",
         "tests/integration_inproc/conftest.py",
+        "tests/integration_inproc/loopback.py",
         "tests/integration_inproc/router/harness.py",
         "tests/integration_inproc/router_brain_fixtures.py",
         "tests/integration_inproc/router_registration_push_support.py",
@@ -46,21 +47,6 @@ HARNESS_OWNER_PATHS: frozenset[str] = frozenset(
 # Strictly excludes all P-301 migrated/decomposed files and any newly added tests.
 LEGACY_UNMIGRATED_ALLOWLIST: frozenset[str] = frozenset(
     {
-        "tests/integration_inproc/brain/test_brain_central_server_inproc.py",
-        "tests/integration_inproc/brain/test_cell_edge_handlers.py",
-        "tests/integration_inproc/brain/test_embedding_queue_rpc_inproc.py",
-        "tests/integration_inproc/brain/test_engram_operation_receipts_inproc.py",
-        "tests/integration_inproc/brain/test_engram_scope_authority.py",
-        "tests/integration_inproc/brain/test_engram_view_inproc.py",
-        "tests/integration_inproc/brain/test_get_traces_handler.py",
-        "tests/integration_inproc/brain/test_interceptors.py",
-        "tests/integration_inproc/brain/test_knowledge_handlers_inproc.py",
-        "tests/integration_inproc/brain/test_knowledge_handlers_purge_policy_inproc.py",
-        "tests/integration_inproc/brain/test_knowledge_handlers_source_lifecycle_inproc.py",
-        "tests/integration_inproc/brain/test_memory_handlers.py",
-        "tests/integration_inproc/brain/test_retrieve_context_inproc.py",
-        "tests/integration_inproc/brain/test_synapse_handlers_inproc.py",
-        "tests/integration_inproc/brain/test_trace_artifact_handlers_inproc.py",
         "tests/integration_inproc/core/test_compiler_exceptions_inproc.py",
         "tests/integration_inproc/core/test_grpc_standard_health_inproc.py",
         "tests/integration_inproc/core/test_grpc_utils_inproc.py",
@@ -266,7 +252,8 @@ def test_inproc_tests_do_not_bypass_domain_harnesses() -> None:
     assert report.unallowlisted_violations == (), (
         "Direct grpc.aio.server / grpc.aio.insecure_channel calls found outside allowed harness owners.\n"
         "Use RouterHarness (tests/integration_inproc/router/harness.py) or "
-        "BrainHarness (tests/integration_inproc/brain/harness.py):\n" + "\n".join(report.unallowlisted_violations)
+        "BrainHarness (tests/integration_inproc/brain/harness.py); serve handlers no domain harness owns through "
+        "serve_loopback (tests/integration_inproc/loopback.py):\n" + "\n".join(report.unallowlisted_violations)
     )
 
 

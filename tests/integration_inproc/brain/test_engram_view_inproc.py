@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
-from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import grpc
 import pytest
-from contextunity.brain.core.config import BrainConfig, reset_core_config, set_core_config
-from contextunity.brain.core.config.main import EngramViewConfig
-from contextunity.brain.storage.sqlite import SqliteBrainStore
-from contextunity.core import ContextUnit, brain_pb2_grpc, contextunit_pb2
+from contextunity.brain.core.config.main import EngramsConfig, EngramViewConfig
+from contextunity.core import ContextUnit, contextunit_pb2
+from contextunity.core.cell_edges import CellEdgeRevisionRef
 from contextunity.core.engram_view import (
     EngramViewRequest,
     ExpandEngramViewRequest,
@@ -25,87 +22,65 @@ from contextunity.core.permissions import Permissions
 
 from tests.integration.brain.engram_test_support import (
     advance_source_cell,
-    brain_client,
-    brain_server,
     brain_service,
     create_edge,
     engram_command,
     engram_verified_subject,
-    serialized_test_token,
     source_cell,
     source_cell_id,
 )
-from tests.integration.brain.engram_test_support import engram_config as make_engram_config
+from tests.integration_inproc.brain.harness import BrainHarness
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 
-
-@pytest.fixture
-def engram_view_config() -> Generator[BrainConfig, None, None]:
-    config = make_engram_config()
-    config.engram_view = EngramViewConfig(enabled=True)
-    set_core_config(config)
-    try:
-        yield config
-    finally:
-        reset_core_config()
+_PROJECT = "platform"
+_READ = (Permissions.BRAIN_READ,)
 
 
-async def _curated_engram(
-    store: SqliteBrainStore, config: BrainConfig, *, with_second_source: bool = False
-) -> EngramRecord:
-    primary_cell_id = await source_cell_id(store)
-    command = engram_command(primary_cell_id)
-    if with_second_source:
-        second_cell_id = await source_cell_id(store)
-        linked_cell_ids = (primary_cell_id, second_cell_id)
-        command = command.model_copy(
-            update={
-                "linked_cell_ids": linked_cell_ids,
-                "evidence_refs": tuple(
-                    EngramEvidenceUuidRef(kind="brain_cell", id=cell_id) for cell_id in linked_cell_ids
-                ),
-            }
-        )
-    async with brain_server(brain_service(store), config) as host:
-        async with brain_client(host, Permissions.BRAIN_WRITE, Permissions.ADMIN_WRITE) as client:
-            return await client.curate_engram(command)
+def _harness() -> BrainHarness:
+    return BrainHarness(engrams=EngramsConfig(enabled=True), engram_view=EngramViewConfig(enabled=True))
 
 
-@pytest.mark.asyncio
-async def test_get_focus_expand_and_cells_roundtrip_over_real_grpc(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, engram_view_config: BrainConfig
-) -> None:
-    store = SqliteBrainStore(str(tmp_path / "engram-view.sqlite3"), vector_dim=8)
-    curated = await _curated_engram(store, engram_view_config)
-    request = EngramViewRequest(
+async def _curate(harness: BrainHarness, command: EngramCommand) -> EngramRecord:
+    async with harness.client(role="curator", project_id=_PROJECT) as client:
+        return await client.curate_engram(command)
+
+
+async def _curated_engram(harness: BrainHarness) -> EngramRecord:
+    return await _curate(harness, engram_command(await source_cell_id(harness.storage)))
+
+
+def _view_request(curated: EngramRecord) -> EngramViewRequest:
+    return EngramViewRequest(
         engram_id=curated.engram_id,
         scope=curated.provenance.scope,
         expected_revision=curated.revision,
         expected_source_hash=curated.source_hash,
         expected_content_hash=curated.content_hash,
     )
-    service = brain_service(store)
-    scoped_reader = AsyncMock(wraps=store.get_cell)
-    monkeypatch.setattr(store, "get_cell", scoped_reader)
-    async with brain_server(service, engram_view_config) as host:
-        async with brain_client(host, Permissions.BRAIN_READ) as client:
+
+
+async def test_get_focus_expand_and_cells_roundtrip_over_real_grpc(monkeypatch: pytest.MonkeyPatch) -> None:
+    async with _harness() as harness:
+        curated = await _curated_engram(harness)
+        request = _view_request(curated)
+        pins = request.model_dump()
+        scoped_reader = AsyncMock(wraps=harness.storage.get_cell)
+        monkeypatch.setattr(harness.storage, "get_cell", scoped_reader)
+        async with harness.client(permissions=_READ, project_id=_PROJECT) as client:
             fetched = await client.get_engram_view(request)
             assert fetched is not None
-            focused = await client.focus_engram_view(
-                FocusEngramViewRequest(**request.model_dump(), line_id=fetched.lines[0].line_id)
-            )
+            focused = await client.focus_engram_view(FocusEngramViewRequest(**pins, line_id=fetched.lines[0].line_id))
             expanded = await client.expand_engram_view(
-                ExpandEngramViewRequest(**request.model_dump(), reference=curated.evidence_refs[0])
+                ExpandEngramViewRequest(**pins, reference=curated.evidence_refs[0])
             )
             cells = await client.get_engram_view_cells(
-                GetEngramViewCellsRequest(**request.model_dump(), cell_ids=curated.linked_cell_ids)
+                GetEngramViewCellsRequest(**pins, cell_ids=curated.linked_cell_ids)
             )
-    canonical_cell = await store.get_cell(
-        tenant_id="tenant-a", cell_id=str(curated.linked_cell_ids[0]), user_id="user-a"
-    )
+        canonical_cell = await harness.storage.get_cell(
+            tenant_id="tenant-a", cell_id=str(curated.linked_cell_ids[0]), user_id="user-a"
+        )
 
-    assert fetched is not None
     assert canonical_cell is not None
     assert fetched.engram_id == curated.engram_id
     assert fetched.prompt_cache_metadata.matches_parent(curated)
@@ -123,30 +98,22 @@ async def test_get_focus_expand_and_cells_roundtrip_over_real_grpc(
         assert await_args.kwargs["scope"] == request.scope
 
 
-@pytest.mark.asyncio
-async def test_expand_reads_the_requested_current_canonical_source(
-    tmp_path: Path, engram_view_config: BrainConfig
-) -> None:
+async def test_expand_reads_the_requested_current_canonical_source() -> None:
     """The public expansion seam never substitutes the first stored section."""
-    store = SqliteBrainStore(str(tmp_path / "engram-view-bindings.sqlite3"), vector_dim=8)
-    curated = await _curated_engram(store, engram_view_config, with_second_source=True)
-    second_reference = EngramEvidenceUuidRef(kind="brain_cell", id=curated.linked_cell_ids[1])
-    view_request = EngramViewRequest(
-        engram_id=curated.engram_id,
-        scope=curated.provenance.scope,
-        expected_revision=curated.revision,
-        expected_source_hash=curated.source_hash,
-        expected_content_hash=curated.content_hash,
-    )
-    request = ExpandEngramViewRequest(
-        **view_request.model_dump(),
-        reference=second_reference,
-    )
-
-    async with brain_server(brain_service(store), engram_view_config) as host:
-        async with brain_client(host, Permissions.BRAIN_READ) as client:
-            fetched = await client.get_engram_view(view_request)
-            expanded = await client.expand_engram_view(request)
+    async with _harness() as harness:
+        cell_ids = (await source_cell_id(harness.storage), await source_cell_id(harness.storage))
+        references = tuple(EngramEvidenceUuidRef(kind="brain_cell", id=cell_id) for cell_id in cell_ids)
+        curated = await _curate(
+            harness,
+            engram_command(cell_ids[0]).model_copy(update={"linked_cell_ids": cell_ids, "evidence_refs": references}),
+        )
+        second_reference = EngramEvidenceUuidRef(kind="brain_cell", id=curated.linked_cell_ids[1])
+        request = _view_request(curated)
+        async with harness.client(permissions=_READ, project_id=_PROJECT) as client:
+            fetched = await client.get_engram_view(request)
+            expanded = await client.expand_engram_view(
+                ExpandEngramViewRequest(**request.model_dump(), reference=second_reference)
+            )
 
     assert fetched is not None
     assert expanded.reference == second_reference
@@ -154,26 +121,17 @@ async def test_expand_reads_the_requested_current_canonical_source(
     assert expanded.source.cell_id == curated.linked_cell_ids[1]
 
 
-@pytest.mark.asyncio
-async def test_expand_reads_only_the_exact_current_canonical_celledge(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, engram_view_config: BrainConfig
-) -> None:
-    """A closed CellEdge ref materializes its exact current canonical revision."""
-    store = SqliteBrainStore(str(tmp_path / "engram-view-edge-source.sqlite3"), vector_dim=8)
+async def _curate_edge_backed_engram(harness: BrainHarness) -> tuple[EngramRecord, CellEdgeRevisionRef]:
+    """Curate one Engram whose only evidence is a current CellEdge revision."""
+    store = harness.storage
     source = await source_cell(store, user_id=None, visibility="tenant")
     target = await source_cell(store, user_id=None, visibility="tenant")
-    edge = await create_edge(
-        store,
-        tenant_id="tenant-a",
-        source_cell_id=source.cell_id,
-        target_cell_id=target.cell_id,
-    )
-    service = brain_service(store)
-    curated = await service.engram_curator.curate_engram_candidate(
+    edge = await create_edge(store, tenant_id="tenant-a", source_cell_id=source.cell_id, target_cell_id=target.cell_id)
+    curated = await brain_service(store).engram_curator.curate_engram_candidate(
         subject=engram_verified_subject(),
         tenant_id="tenant-a",
         user_id="user-a",
-        project_id="platform",
+        project_id=_PROJECT,
         command=EngramCommand(
             operation_id=uuid4(),
             markdown="# Exact CellEdge source",
@@ -183,115 +141,68 @@ async def test_expand_reads_only_the_exact_current_canonical_celledge(
             submitted_confidence=0.5,
         ),
     )
-    request = EngramViewRequest(
-        engram_id=curated.engram_id,
-        scope=curated.provenance.scope,
-        expected_revision=curated.revision,
-        expected_source_hash=curated.source_hash,
-        expected_content_hash=curated.content_hash,
-    )
-    scoped_reader = AsyncMock(wraps=store.get_cell_edge_revision)
-    monkeypatch.setattr(store, "get_cell_edge_revision", scoped_reader)
-    async with brain_server(service, engram_view_config) as host:
-        async with brain_client(host, Permissions.BRAIN_READ) as client:
-            expanded = await client.expand_engram_view(
-                ExpandEngramViewRequest(**request.model_dump(), reference=edge.evidence_ref())
-            )
+    return curated, edge.evidence_ref()
+
+
+async def test_expand_reads_only_the_exact_current_canonical_celledge(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A closed CellEdge ref materializes its exact current canonical revision."""
+    async with _harness() as harness:
+        curated, edge_ref = await _curate_edge_backed_engram(harness)
+        request = _view_request(curated)
+        pins = request.model_dump()
+        scoped_reader = AsyncMock(wraps=harness.storage.get_cell_edge_revision)
+        monkeypatch.setattr(harness.storage, "get_cell_edge_revision", scoped_reader)
+        async with harness.client(permissions=_READ, project_id=_PROJECT) as client:
+            expanded = await client.expand_engram_view(ExpandEngramViewRequest(**pins, reference=edge_ref))
+            forged_ref = edge_ref.model_copy(update={"content_hash": "0" * 64})
             with pytest.raises(PlatformServiceError, match="Engram View source not found"):
-                await client.expand_engram_view(
-                    ExpandEngramViewRequest(
-                        **request.model_dump(),
-                        reference=edge.evidence_ref().model_copy(update={"content_hash": "0" * 64}),
-                    )
-                )
+                await client.expand_engram_view(ExpandEngramViewRequest(**pins, reference=forged_ref))
 
     assert expanded.source.kind == "cell_edge_revision"
-    assert expanded.source.content_hash == edge.content_hash
-    assert expanded.source.edge.revision_id == edge.revision_id
+    assert expanded.source.content_hash == edge_ref.content_hash
+    assert expanded.source.edge.revision_id == edge_ref.revision_id
     await_args = scoped_reader.await_args
     assert await_args is not None
     assert await_args.kwargs["project_id"] == "platform"
     assert await_args.kwargs["scope"] == request.scope
 
 
-@pytest.mark.asyncio
-async def test_view_request_rejects_missing_pins_and_foreign_or_unavailable_views(
-    tmp_path: Path, engram_view_config: BrainConfig
-) -> None:
-    store = SqliteBrainStore(str(tmp_path / "engram-view-denial.sqlite3"), vector_dim=8)
-    curated = await _curated_engram(store, engram_view_config)
-    async with brain_server(brain_service(store), engram_view_config) as host:
-        channel = grpc.aio.insecure_channel(host)
-        try:
-            stub = brain_pb2_grpc.BrainServiceStub(channel)
-            with pytest.raises(grpc.aio.AioRpcError) as error:
-                await stub.GetEngramView(
-                    ContextUnit(payload={"engram_id": str(curated.engram_id)}).to_protobuf(contextunit_pb2),
-                    metadata=(("authorization", f"Bearer {serialized_test_token(Permissions.BRAIN_READ)}"),),
-                )
-            assert error.value.code() == grpc.StatusCode.INVALID_ARGUMENT
-            assert error.value.details() == "[BRAIN_VALIDATION_ERROR] GetEngramView requires complete parent pins"
-        finally:
-            await channel.close()
-        async with brain_client(host, Permissions.BRAIN_READ, user_id="other-user") as foreign:
-            assert (
-                await foreign.get_engram_view(
-                    EngramViewRequest(
-                        engram_id=curated.engram_id,
-                        scope=curated.provenance.scope,
-                        expected_revision=curated.revision,
-                        expected_source_hash=curated.source_hash,
-                        expected_content_hash=curated.content_hash,
-                    )
-                )
-                is None
+async def test_view_request_rejects_missing_parent_pins() -> None:
+    async with _harness() as harness, harness.stub() as stub:
+        curated = await _curated_engram(harness)
+        reader = harness.token(permissions=_READ, project_id=_PROJECT)
+        with pytest.raises(grpc.aio.AioRpcError) as error:
+            await stub.GetEngramView(
+                ContextUnit(payload={"engram_id": str(curated.engram_id)}).to_protobuf(contextunit_pb2),
+                metadata=harness.metadata(reader),
             )
-        async with brain_client(host, Permissions.BRAIN_READ) as client:
+        async with harness.client(permissions=_READ, project_id=_PROJECT) as owner:
+            assert await owner.get_engram_view(_view_request(curated)) is not None
+    assert error.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+    assert error.value.details() == "[BRAIN_VALIDATION_ERROR] GetEngramView requires complete parent pins"
+
+
+async def test_view_request_rejects_foreign_unavailable_and_unauthorized_views() -> None:
+    async with _harness() as harness:
+        request = _view_request(await _curated_engram(harness))
+        pins = request.model_dump()
+        async with harness.client(permissions=_READ, project_id=_PROJECT, user_id="other-user") as foreign:
+            assert await foreign.get_engram_view(request) is None
+        async with harness.client(permissions=_READ, project_id=_PROJECT) as client:
             with pytest.raises(PlatformServiceError, match="Engram View cell source not found"):
-                await client.get_engram_view_cells(
-                    GetEngramViewCellsRequest(
-                        engram_id=curated.engram_id,
-                        scope=curated.provenance.scope,
-                        expected_revision=curated.revision,
-                        expected_source_hash=curated.source_hash,
-                        expected_content_hash=curated.content_hash,
-                        cell_ids=(uuid4(),),
-                    )
-                )
-        async with brain_client(host) as denied:
+                await client.get_engram_view_cells(GetEngramViewCellsRequest(**pins, cell_ids=(uuid4(),)))
+        async with harness.client(permissions=(), project_id=_PROJECT) as denied:
             with pytest.raises(PlatformServiceError, match="PERMISSION_DENIED"):
-                await denied.focus_engram_view(
-                    FocusEngramViewRequest(
-                        engram_id=curated.engram_id,
-                        scope=curated.provenance.scope,
-                        expected_revision=curated.revision,
-                        expected_source_hash=curated.source_hash,
-                        expected_content_hash=curated.content_hash,
-                        line_id="summary",
-                    )
-                )
+                await denied.focus_engram_view(FocusEngramViewRequest(**pins, line_id="summary"))
 
 
-@pytest.mark.asyncio
-async def test_view_cells_fail_closed_after_canonical_source_lifecycle_mutation(
-    tmp_path: Path, engram_view_config: BrainConfig
-) -> None:
+async def test_view_cells_fail_closed_after_canonical_source_lifecycle_mutation() -> None:
     """A persisted projection row cannot survive its canonical source lifecycle advance."""
-    store = SqliteBrainStore(str(tmp_path / "engram-view-source-mutation.sqlite3"), vector_dim=8)
-    source = await source_cell(store)
-    async with brain_server(brain_service(store), engram_view_config) as host:
-        async with brain_client(host, Permissions.BRAIN_WRITE, Permissions.ADMIN_WRITE) as client:
-            curated = await client.curate_engram(engram_command(source.cell_id))
-    request = GetEngramViewCellsRequest(
-        engram_id=curated.engram_id,
-        scope=curated.provenance.scope,
-        expected_revision=curated.revision,
-        expected_source_hash=curated.source_hash,
-        expected_content_hash=curated.content_hash,
-        cell_ids=curated.linked_cell_ids,
-    )
-    await advance_source_cell(store, source)
-    async with brain_server(brain_service(store), engram_view_config) as host:
-        async with brain_client(host, Permissions.BRAIN_READ) as client:
+    async with _harness() as harness:
+        source = await source_cell(harness.storage)
+        curated = await _curate(harness, engram_command(source.cell_id))
+        request = GetEngramViewCellsRequest(**_view_request(curated).model_dump(), cell_ids=curated.linked_cell_ids)
+        await advance_source_cell(harness.storage, source)
+        async with harness.client(permissions=_READ, project_id=_PROJECT) as client:
             with pytest.raises(PlatformServiceError, match="Engram View not found"):
                 await client.get_engram_view_cells(request)

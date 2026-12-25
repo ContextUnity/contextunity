@@ -8,7 +8,7 @@ import types
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal, Self, override
+from typing import TYPE_CHECKING, Literal, Self, override
 from uuid import uuid4
 
 import grpc
@@ -34,14 +34,20 @@ from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.brain.storage.sqlite.codecs import utc_instant_text
 from contextunity.core import ContextToken, TokenBuilder, brain_pb2_grpc
 from contextunity.core.sdk import BrainClient
+from contextunity.core.sdk.types import GrpcMetadata
+from contextunity.core.signing import HmacBackend
 from contextunity.core.tokens import ProjectBound
 
+from tests.integration_inproc.loopback import open_channel
 from tests.integration_inproc.trace_terminal_harness import (
     terminal_trace as _build_terminal_trace,
 )
 from tests.integration_inproc.trace_terminal_harness import (
     terminal_trace_with_artifact_user as _build_terminal_trace_with_artifact_user,
 )
+
+if TYPE_CHECKING:
+    from contextunity.core.brain_pb2_grpc import BrainServiceAsyncStub
 
 BrainRole = Literal[
     "writer",
@@ -193,7 +199,11 @@ class RecordingBoundaryInterceptor(grpc.aio.ServerInterceptor):
 
 
 class BrainHarness:
-    """In-process Brain gRPC test harness with zero-disk SQLite and role presets."""
+    """In-process Brain gRPC test harness with zero-disk SQLite and role presets.
+
+    ``storage`` injects a caller-owned store (file-backed, corrupt, or restarted):
+    the harness serves it but never closes it, so it stays readable after exit.
+    """
 
     terminal_trace = staticmethod(_build_terminal_trace)
     terminal_trace_with_artifact_user = staticmethod(_build_terminal_trace_with_artifact_user)
@@ -212,7 +222,8 @@ class BrainHarness:
         synapses: SynapsesConfig | None = None,
         embedder: Embedder | None = None,
         vector_backend_available: bool | None = None,
-        service_factory: Callable[[InMemorySqliteBrainStore], BrainService] | None = None,
+        storage: SqliteBrainStore | None = None,
+        service_factory: Callable[[SqliteBrainStore], BrainService] | None = None,
         extra_interceptors: Sequence[grpc.aio.ServerInterceptor] = (),
     ) -> None:
         self._base_config = config
@@ -226,12 +237,13 @@ class BrainHarness:
         self._synapses = synapses
         self._embedder = embedder
         self._vector_backend_available = vector_backend_available
+        self._injected_storage = storage
         self._service_factory = service_factory
         self._extra_interceptors = tuple(extra_interceptors)
         self._token_builder = TokenBuilder()
         self._previous_config: BrainConfig | None = None
         self._config: BrainConfig | None = None
-        self._storage: InMemorySqliteBrainStore | None = None
+        self._storage: SqliteBrainStore | None = None
         self._server: grpc.aio.Server | None = None
         self._address: str | None = None
         self._recorded_methods: list[str] = []
@@ -243,7 +255,7 @@ class BrainHarness:
         return self._address
 
     @property
-    def storage(self) -> InMemorySqliteBrainStore:
+    def storage(self) -> SqliteBrainStore:
         if self._storage is None:
             raise RuntimeError("BrainHarness must be entered via 'async with BrainHarness() as harness:'")
         return self._storage
@@ -308,24 +320,24 @@ class BrainHarness:
         resolved_config, resolved_dim = self._resolve_config(self._base_config or previous_config)
         self._previous_config = previous_config
         self._config = resolved_config
-        set_core_config(resolved_config)
-        reset_brain_read_bulkhead()
-        storage = InMemorySqliteBrainStore(
-            vector_dim=resolved_dim,
-            vector_backend_available=self._vector_backend_available,
-        )
-        self._storage = storage
         try:
+            set_core_config(resolved_config)
+            reset_brain_read_bulkhead()
+            storage = self._injected_storage or InMemorySqliteBrainStore(
+                vector_dim=resolved_dim,
+                vector_backend_available=self._vector_backend_available,
+            )
+            self._storage = storage
             servicer = (
                 self._service_factory(storage)
                 if self._service_factory is not None
                 else BrainService(storage=storage, embedder=self._embedder)
             )
             server = grpc.aio.server(interceptors=self._build_interceptors(resolved_config))
+            self._server = server
             brain_pb2_grpc.add_BrainServiceServicer_to_server(servicer, server)
             port = server.add_insecure_port("127.0.0.1:0")
             await server.start()
-            self._server = server
             self._address = f"127.0.0.1:{port}"
         except BaseException:
             await self._teardown()
@@ -346,7 +358,7 @@ class BrainHarness:
                 await server.stop(5.0)
         finally:
             try:
-                if storage is not None:
+                if storage is not None and storage is not self._injected_storage:
                     await storage.close()
             finally:
                 reset_brain_read_bulkhead()
@@ -369,7 +381,7 @@ class BrainHarness:
         role: BrainRole = "memory",
         permissions: tuple[str, ...] | None = None,
         project_id: str = "test-project",
-        user_id: str = "user-a",
+        user_id: str | None = "user-a",
         ttl_s: float = 3600.0,
     ) -> ContextToken:
         """Mint a signed test ``ContextToken`` for one tenant and role preset."""
@@ -384,6 +396,22 @@ class BrainHarness:
             ttl_s=ttl_s,
         )
 
+    def _signing_backend(self, token: ContextToken) -> HmacBackend:
+        binding = token.project_binding
+        if not isinstance(binding, ProjectBound):
+            raise TypeError("BrainHarness signs project-bound tokens only")
+        return HmacBackend(binding.project_id, project_secret=self.config.security.platform_secret)
+
+    def metadata(self, token: ContextToken) -> GrpcMetadata:
+        """Sign one token as raw-stub call metadata accepted by the real interceptor."""
+        return self._signing_backend(token).create_grpc_metadata(token)
+
+    @asynccontextmanager
+    async def stub(self) -> AsyncGenerator[BrainServiceAsyncStub]:
+        """Yield the generated raw stub for malformed or unauthenticated calls."""
+        async with open_channel(self.address) as channel:
+            yield brain_pb2_grpc.BrainServiceStub(channel)
+
     @asynccontextmanager
     async def client(
         self,
@@ -393,7 +421,7 @@ class BrainHarness:
         token: ContextToken | None = None,
         permissions: tuple[str, ...] | None = None,
         project_id: str = "test-project",
-        user_id: str = "user-a",
+        user_id: str | None = "user-a",
     ) -> AsyncGenerator[BrainClient]:
         """Yield an authenticated ``BrainClient`` connected to this harness."""
         resolved_token = token or self.token(
@@ -403,7 +431,12 @@ class BrainHarness:
             project_id=project_id,
             user_id=user_id,
         )
-        async with BrainClient(host=self.address, token=resolved_token, tenant_id=tenant) as brain_client:
+        async with BrainClient(
+            host=self.address,
+            token=resolved_token,
+            tenant_id=tenant,
+            auth_backend=self._signing_backend(resolved_token),
+        ) as brain_client:
             yield brain_client
 
 
