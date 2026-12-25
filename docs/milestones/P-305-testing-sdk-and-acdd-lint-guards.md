@@ -52,6 +52,9 @@ in-process suite.
 - Moving a component leaves one implementation. `tests/integration_inproc/{router,brain}/harness.py`
   re-export it; `tests/integration_inproc/trace_terminal_harness.py` is removed and its importers
   use `contextunity.core.testing`.
+- A packaged harness does not depend on the test tree. The loopback helpers it needs from
+  `tests/integration_inproc/loopback.py`, such as the `open_channel` that `BrainHarness` imports,
+  move into the package.
 - Harness doubles that replace Router internals (`StaticModelRegistry`, `PromptEvidenceGraph`,
   `RetryAfterCommitTerminalWriter`) stay under `tests/integration_inproc/` and out of the
   published interface.

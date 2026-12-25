@@ -63,3 +63,48 @@ Central registry for out-of-scope defects, technical debt, and architectural fin
 - **Failure condition**: the refusal of a platform-bound operator tells the user to supply a bearer through `--token` or `CU_TOKEN`; the command accepts `--token-file`.
 - **Discovering source**: P-306 task `migrate-router-and-graph-first-inproc-suite`.
 - **Owner action**: name `--token-file` in both texts and in the `"--token or CU_TOKEN"` assertion of `tests/integration_inproc/test_agent_run_admission_commands.py`.
+
+### DEF-011: an unauthenticated `ToolExecutorStream` call leaves its stream tracked
+
+- **Domain**: `router` (`services/router`).
+- **Location**: `StreamMixin.ToolExecutorStream` in `services/router/src/contextunity/router/service/mixins/stream.py`; `StreamExecutorManager.drain_all` in `services/router/src/contextunity/router/service/stream_executors.py`.
+- **Failure condition**: the handler calls `track_stream` before the auth check and aborts outside the `try`/`finally` that calls `untrack_stream`, so each unauthenticated call leaves one entry for the life of the process. On shutdown `drain_all` waits its 1.5 s limit and raises `TimeoutError`; `graceful_shutdown` logs it, and the steps after the drain in the Router's `_before_stop` hook do not run.
+- **Discovering source**: P-306 integration review.
+- **Owner action**: authenticate before `track_stream`, or move the check inside the `try`; then remove the per-test manager from `tests/integration_inproc/test_router_stream_executors_inproc.py`.
+
+### DEF-012: tests assert wall-clock limits that a loaded machine exceeds
+
+- **Domain**: `router` tests (`services/router/tests`, `tests/integration_inproc`).
+- **Location**: `test_fifty_reads_preserve_tenant_results_and_limits` in `services/router/tests/unit/cortex/test_brain_read_control_plane.py` (95th-percentile latency at most 50 ms); `ShieldGrpcHarness.start` in `tests/integration_inproc/router_shield_client_grpc_support.py` (one second to become ready).
+- **Failure condition**: the tests fail without a code defect: the first measured 221 ms on a loaded machine, and the Shield start limit expired once under load.
+- **Discovering source**: P-306 verification runs.
+- **Owner action**: prove the bound structurally or measure it in a benchmark.
+
+### DEF-013: tests pass when the protection they cover is removed
+
+- **Domain**: `brain` and `router` tests (`tests/integration_inproc`, `services/router/tests`).
+- **Location and failure condition**:
+  - `test_ingest_document_rejects_payload_tenant_spoofing` in `tests/integration_inproc/test_braincell_canonical_surface_inproc.py` reads back only `documentation` kind and source, while a `tenant-a` write is stored as `document`/`manual`, so a write that precedes the denial goes unnoticed.
+  - The covering tests pass without the prompt-lookup tenant check in `IntrospectRegistrations` (`service/mixins/introspection.py`).
+  - They pass when `resolve_node_prompt` (`cortex/prompt_source.py`) falls back to the manifest prompt after Shield returns an empty one.
+  - They pass when `get_shield_check_channel` (`service/shield_check.py`) keeps the cached channel after the Shield URL changes.
+- **Discovering source**: P-306 reviews of `migrate-router-and-graph-first-inproc-suite` and `eliminate-cross-layer-test-imports`.
+- **Owner action**: read `tenant-a` cells back without kind and source filters, and add the three Router cases to the existing contract tests.
+
+### DEF-014: local test gate and live-test hygiene gaps
+
+- **Domain**: test gate and CI (`scripts/`, `tests/integration/router`).
+- **Location and failure condition**:
+  - `scripts/test_gate.py`: 11 Router cases (1 compiler registration, 7 prompt source, 2 secure node, 1 stream executor) live in `tests/integration_inproc`, which the Router owner lane does not run and the root lane ignores. The local hooks skip them; CI runs them.
+  - `postgres_context` in `scripts/test_gate_live.py` calls `compose ps` and `compose port` without the environment that holds `CU_ISOLATED_POSTGRES_PASSWORD`, which the Compose file requires. Without that variable in the caller's shell it reports that the isolated PostgreSQL container is unavailable.
+  - `tests/integration/router/test_register_manifest_foreign_project.py` and `test_registration_rollback.py` leave 6 `router:registrations:manifest-*` keys per run in database 15 of the local-dev Redis, whose volume persists.
+- **Discovering source**: P-306 reviews of `eliminate-cross-layer-test-imports` and `zero-ratchet-enforcement`.
+- **Owner action**: add the in-process Router cases to the local Router lane, pass the Compose environment to `ps` and `port`, and delete the registration keys in the two live tests.
+
+### DEF-015: in-process tests leave Router process state behind
+
+- **Domain**: `router` tests (`tests/integration_inproc`).
+- **Location**: `graph_registry` in `services/router/src/contextunity/router/core/registry.py`; the per-tenant `_brain_clients` cache in `services/router/src/contextunity/router/modules/tools/brain_trace_tools.py`.
+- **Failure condition**: 11 in-process tests leave graphs registered, and 4 leave a cached `BrainClient` per tenant. The cache is keyed by tenant and token id, so a later test that repeats both receives a client for a stopped server. No run has failed because of this.
+- **Discovering source**: P-306 `polish`, from a comparison of process state before and after each test.
+- **Owner action**: clear both in `RouterHarness` teardown or an autouse fixture of the in-process suite.
