@@ -23,6 +23,8 @@ owners:
   - docs/architecture/testing-standards.md
   - TESTS.md
   - docs/plans/deferred-backlog.md
+  - scripts/test_gate_live.py
+  - tests/test_test_gate.py
 depends_on: []
 invariants:
   - "INV-TEST-INPROC-HARNESS"
@@ -181,7 +183,7 @@ acceptance_criteria:
 ```yaml
 task_ref: zero-ratchet-enforcement
 target: "Remove the empty LEGACY_UNMIGRATED_ALLOWLIST and its legacy-only checks, keep the alias-aware contract test as the single owner of the in-process rule, and reconcile TESTS.md, testing-standards.md, and ADR-0025 with the zero-exclusion state"
-contract_revision: 3
+contract_revision: 4
 depends_on:
   - eliminate-cross-layer-test-imports
 tags: [default]
@@ -190,6 +192,12 @@ scope:
   - docs/adr/0025-unified-testing-architecture-harnesses-factories-and-lint-guards.md
   - docs/architecture/testing-standards.md
   - TESTS.md
+  - tests/integration/cli/
+  - tests/integration/brain/
+  - tests/integration/test_router_registration_push_live.py
+  - tests/integration_inproc/router/harness.py
+  - scripts/test_gate_live.py
+  - tests/test_test_gate.py
 status: planned
 invariants:
   - "INV-TEST-INPROC-HARNESS"
@@ -198,4 +206,6 @@ invariants:
 acceptance_criteria:
   - "GIVEN no legacy allowlist WHEN an in-process test outside HARNESS_OWNER_PATHS calls grpc.aio.server or grpc.aio.insecure_channel directly or through an alias THEN the boundary contract test fails and names the file and line."
   - "GIVEN the reconciled documents WHEN acdd docs check and acdd lint --categories arch,docs --severity error run THEN both pass and no document references the removed allowlist or its test."
+  - "GIVEN the live Router gate WHEN it runs THEN it supplies database 15 of the local-dev Redis, the tests use the configured URL unchanged, and database 0 keeps its keys."
+  - "GIVEN the live CLI and Redis tests that fail on stale setup WHEN their setup follows the current credential and Redis contracts THEN they pass with their assertions unchanged."
 ```

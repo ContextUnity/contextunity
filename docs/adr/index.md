@@ -38,7 +38,7 @@ of `ModelInvocationGateway`. `ADR-0023` establishes the unified authoritative mo
 as SSOT, four-tier LLM capability hierarchy with frontier isolation, execution service tiers (Fast mode multipliers),
 manifest pool modality typing (`type: llm | classifier | embedding`), native embeddings, and zero-cost local execution.
 `ADR-0025` defines the unified testing architecture across four test tiers, co-located `*.testing`
-subpackages for extension inheritance, unit-test factory/matrix conventions, and ratcheted ACDD lint guards.
+subpackages for extension inheritance, unit-test factory/matrix conventions, and ACDD lint guards.
 
 ## Accepted decision records
 
