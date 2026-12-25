@@ -8,101 +8,50 @@ Typer command — no mocks.
 
 from __future__ import annotations
 
-import asyncio
-import threading
-from collections.abc import Callable, Generator
+from collections.abc import AsyncGenerator, Callable, Generator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
+from contextunity.brain.core.config.main import BrainConfig
+from contextunity.brain.storage.sqlite import SqliteBrainStore
+from contextunity.core.config.models import RedisConfig, SharedSecurityConfig
 from typer.testing import CliRunner
+
+from tests.integration_inproc.brain.harness import BrainHarness
+from tests.integration_inproc.threaded_server import serve_in_thread
 
 runner = CliRunner()
 pytestmark = pytest.mark.inproc
 _SECRET = "cli-smoke-secret"
 
 
+def _smoke_brain(storage: SqliteBrainStore) -> BrainHarness:
+    """A Brain whose interceptor verifies against the smoke platform secret."""
+    config = BrainConfig(
+        local_mode=True,
+        redis=RedisConfig(enabled=False),
+        security=SharedSecurityConfig(platform_secret=_SECRET),
+    )
+    return BrainHarness(config=config, storage=storage)
+
+
+@asynccontextmanager
+async def _serve_brain(db_path: Path) -> AsyncGenerator[str]:
+    async with _smoke_brain(SqliteBrainStore(db_path=str(db_path), vector_dim=8)) as harness:
+        yield harness.address
+
+
 @pytest.fixture
-def brain_grpc_addr(tmp_path: Path, signed_local_token: str) -> Generator[str, None, None]:
+def brain_grpc_addr(tmp_path: Path, signed_local_token: str) -> Generator[str]:
     """A real in-process Brain gRPC server on its own background thread.
 
-    `contextunity local blackboard-smoke` is a synchronous Typer command
-    that runs ``asyncio.run(...)`` internally (Click commands can't be
-    async). A pytest-asyncio fixture would put the server on *pytest's*
-    event loop, and ``CliRunner.invoke()`` calling into that
-    ``asyncio.run()`` needs a loop of its own — nesting the two caused a
-    silent hang during development (Python 3.13.12 `asyncio.run()` blocked
-    indefinitely). A dedicated background thread with its own event loop sidesteps
-    the conflict entirely: the CLI command's ``asyncio.run()`` gets a fresh
-    loop in the *main* thread, and it talks to the server over a normal
-    TCP/gRPC connection, same as it would talk to a real separate process.
+    `contextunity local blackboard-smoke` is a synchronous Typer command that runs
+    ``asyncio.run(...)`` internally, so the server cannot live on pytest's loop.
     """
     _ = signed_local_token
-    server_port: list[int] = []
-    startup_error: list[BaseException] = []
-    ready = threading.Event()
-    stop_loop = threading.Event()
-
-    def _run_server() -> None:
-        import grpc
-        from contextunity.brain.core.config.main import BrainConfig
-        from contextunity.brain.service.brain_service import BrainService
-        from contextunity.brain.service.interceptors import BrainPermissionInterceptor
-        from contextunity.brain.storage.sqlite import SqliteBrainStore
-        from contextunity.core import brain_pb2_grpc
-        from contextunity.core.config.models import RedisConfig, SharedSecurityConfig
-
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-
-        async def _serve() -> None:
-            storage = SqliteBrainStore(db_path=str(tmp_path / "cli-smoke.sqlite3"), vector_dim=8)
-            servicer = BrainService(storage=storage)
-            server = grpc.aio.server(
-                interceptors=[
-                    BrainPermissionInterceptor(
-                        shield_url="",
-                        config=BrainConfig(
-                            local_mode=True,
-                            redis=RedisConfig(enabled=False),
-                            security=SharedSecurityConfig(platform_secret=_SECRET),
-                        ),
-                    )
-                ]
-            )
-            brain_pb2_grpc.add_BrainServiceServicer_to_server(servicer, server)
-            port = server.add_insecure_port("127.0.0.1:0")
-            await server.start()
-            server_port.append(port)
-            ready.set()
-            while not stop_loop.is_set():
-                await asyncio.sleep(0.05)
-            await server.stop(2.0)
-
-        try:
-            loop.run_until_complete(_serve())
-        except BaseException as exc:
-            startup_error.append(exc)
-            ready.set()
-        finally:
-            asyncio.set_event_loop(None)
-            loop.close()
-
-    thread = threading.Thread(target=_run_server, daemon=True)
-    thread.start()
-    if not ready.wait(timeout=2):
-        stop_loop.set()
-        thread.join(timeout=2)
-        pytest.fail("Brain gRPC smoke server did not start within 2 seconds")
-    if startup_error:
-        raise startup_error[0]
-    if not server_port:
-        pytest.fail("Brain gRPC smoke server did not bind a TCP port")
-    try:
-        yield f"127.0.0.1:{server_port[0]}"
-    finally:
-        stop_loop.set()
-        thread.join(timeout=2)
-        assert not thread.is_alive(), "Brain gRPC smoke server did not stop within 2 seconds"
+    with serve_in_thread(lambda: _serve_brain(tmp_path / "cli-smoke.sqlite3")) as address:
+        yield address
 
 
 @pytest.fixture

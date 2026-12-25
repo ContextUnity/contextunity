@@ -36,11 +36,15 @@ from contextunity.router.service.stream_executors import (
     get_stream_executor_manager,
 )
 
+from tests.integration_inproc.router.harness import RouterHarness
 from tests.integration_inproc.test_stream_executor_inproc import (
     AuthenticatedExecutorReadyStream,
 )
 from tests.integration_inproc.test_stream_executor_inproc import (
     authenticated_registered_executor_ready as authenticated_registered_executor_ready,
+)
+from tests.integration_inproc.test_stream_executor_inproc import (
+    stream_router as stream_router,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc, pytest.mark.asyncio]
@@ -61,6 +65,12 @@ class _ExecutorProbe:
     ) -> ContextUnitPayload:
         self.effects.append((tool_name, copy.deepcopy(args), auth_ctx))
         return self.result
+
+
+@pytest.fixture
+def router_grpc_addr(stream_router: RouterHarness) -> str:
+    """Point this module at the Router where the ready fixture registered its tools."""
+    return stream_router.address
 
 
 @pytest.fixture

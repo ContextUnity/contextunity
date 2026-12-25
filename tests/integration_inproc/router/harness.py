@@ -585,7 +585,8 @@ class RouterHarness:
             await router_client.close()
 
     @asynccontextmanager
-    async def _stub(self) -> AsyncGenerator[RouterServiceAsyncStub]:
+    async def stub(self) -> AsyncGenerator[RouterServiceAsyncStub]:
+        """Yield the generated raw stub for calls the typed helpers do not cover."""
         channel = grpc.aio.insecure_channel(self.address)
         try:
             yield router_pb2_grpc.RouterServiceStub(channel)
@@ -623,7 +624,7 @@ class RouterHarness:
             else:
                 effective_token = token
             metadata = create_grpc_metadata_with_token(effective_token, backend=get_signing_backend())
-        async with self._stub() as stub:
+        async with self.stub() as stub:
             response_pb = await stub.RegisterManifest(request_pb, metadata=metadata)
         return ContextUnit.from_protobuf(response_pb).payload
 
@@ -655,7 +656,7 @@ class RouterHarness:
         effective_token = token or self.token("registrar", project_id=target_project, tenants=tenants)
         request_pb = ContextUnit(payload={"project_id": target_project}).to_protobuf(contextunit_pb2)
         metadata = create_grpc_metadata_with_token(effective_token, backend=get_signing_backend())
-        async with self._stub() as stub:
+        async with self.stub() as stub:
             response_pb = await stub.IntrospectRegistrations(request_pb, metadata=metadata)
         return ContextUnit.from_protobuf(response_pb).payload
 
@@ -671,7 +672,7 @@ class RouterHarness:
             () if token is None else create_grpc_metadata_with_token(token, backend=get_signing_backend())
         )
         request_pb = ContextUnit(payload=payload).to_protobuf(contextunit_pb2)
-        async with self._stub() as stub:
+        async with self.stub() as stub:
             if method == "RunEngramConsolidation":
                 response_pb = await stub.RunEngramConsolidation(request_pb, metadata=metadata)
             elif method == "GetEngramConsolidationStatus":
@@ -716,17 +717,22 @@ class RouterHarness:
                 self._server = None
                 self._address = None
         finally:
-            if self._redis is not None and self._owns_redis:
-                await self._redis.aclose()
-                self._redis = None
-                self._owns_redis = False
-            self._mp.undo()
-            if self._replaced_signing_backend:
-                if self._previous_signing_backend is None:
-                    reset_signing_backend()
-                else:
-                    set_signing_backend(self._previous_signing_backend)
-                self._replaced_signing_backend = False
+            try:
+                if self._redis is not None and self._owns_redis:
+                    await self._redis.aclose()
+                    self._redis = None
+                    self._owns_redis = False
+            finally:
+                self._restore_process_state()
+
+    def _restore_process_state(self) -> None:
+        self._mp.undo()
+        if self._replaced_signing_backend:
+            if self._previous_signing_backend is None:
+                reset_signing_backend()
+            else:
+                set_signing_backend(self._previous_signing_backend)
+            self._replaced_signing_backend = False
 
     async def __aenter__(self) -> Self:
         try:

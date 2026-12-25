@@ -15,6 +15,8 @@ from contextunity.core.tokens import ContextToken, PlatformBound
 from contextunity.router.core.config import RouterConfig
 from contextunity.router.service.interceptors import RouterPermissionInterceptor
 
+from tests.integration_inproc.loopback import open_channel, serve_loopback
+
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 
 _PLATFORM_SECRET = "platform-secret"
@@ -50,29 +52,21 @@ async def _router_interceptor_channel() -> AsyncGenerator[tuple[grpc.aio.Channel
         received_requests.append(request)
         return b"accepted"
 
-    server = grpc.aio.server(interceptors=[interceptor])
-    server.add_generic_rpc_handlers(
-        (
-            grpc.method_handlers_generic_handler(
-                "contextunity.router.RouterService",
-                {
-                    "ExecuteAgent": grpc.unary_unary_rpc_method_handler(
-                        accepted_handler,
-                        request_deserializer=bytes,
-                        response_serializer=bytes,
-                    )
-                },
-            ),
-        )
+    handler = grpc.method_handlers_generic_handler(
+        "contextunity.router.RouterService",
+        {
+            "ExecuteAgent": grpc.unary_unary_rpc_method_handler(
+                accepted_handler,
+                request_deserializer=bytes,
+                response_serializer=bytes,
+            )
+        },
     )
-    port = server.add_insecure_port("127.0.0.1:0")
-    await server.start()
-    channel = grpc.aio.insecure_channel(f"127.0.0.1:{port}")
-    try:
-        yield channel, received_requests
-    finally:
-        await channel.close()
-        await server.stop(None)
+    async with serve_loopback(
+        lambda server: server.add_generic_rpc_handlers((handler,)), interceptors=[interceptor]
+    ) as address:
+        async with open_channel(address) as channel:
+            yield channel, received_requests
 
 
 async def _execute_agent(

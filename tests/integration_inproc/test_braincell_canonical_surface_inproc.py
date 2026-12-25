@@ -3,22 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from pathlib import Path
 from uuid import UUID
 
-import grpc
 import pytest
 from contextunity.brain.core.config import BrainConfig
-from contextunity.brain.service.brain_service import BrainService
 from contextunity.brain.service.embeddings.contracts import Embedder
-from contextunity.brain.service.interceptors import BrainPermissionInterceptor
-from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.core import (
     ContextToken,
     ContextUnit,
     SearchScope,
     TokenBuilder,
-    brain_pb2_grpc,
     contextunit_pb2,
     create_grpc_metadata_with_token,
     get_signing_backend,
@@ -34,9 +28,15 @@ from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.sdk import BrainClient
 from contextunity.core.types import ContextUnitPayload, JsonValue
 
+from tests.integration_inproc.brain.harness import BrainHarness
+
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 
 _EMPTY_CTX: dict[str, JsonValue] = {}
+_ROW_KEYS = {
+    *("id", "tenant_id", "cell_kind", "content", "metadata", "score"),
+    *("source_type", "source_ref", "scope_path", "content_hash", "confidence", "visibility"),
+}
 
 
 class _EightDimensionalEmbedder:
@@ -62,17 +62,9 @@ def _embedder() -> Embedder:
 
 
 @pytest.fixture
-async def braincell_grpc_addr(tmp_path: Path, brain_permission_config: BrainConfig) -> AsyncIterator[str]:
-    storage = SqliteBrainStore(db_path=str(tmp_path / "braincell.sqlite3"), vector_dim=8)
-    service = BrainService(storage=storage, embedder=_embedder())
-    server = grpc.aio.server(interceptors=[BrainPermissionInterceptor(shield_url="", config=brain_permission_config)])
-    brain_pb2_grpc.add_BrainServiceServicer_to_server(service, server)
-    port = server.add_insecure_port("127.0.0.1:0")
-    await server.start()
-    try:
-        yield f"127.0.0.1:{port}"
-    finally:
-        await server.stop(5.0)
+async def braincell_brain(brain_permission_config: BrainConfig) -> AsyncIterator[BrainHarness]:
+    async with BrainHarness(config=brain_permission_config, embedder=_embedder()) as harness:
+        yield harness
 
 
 def _token(token_builder: TokenBuilder, tenant_id: str) -> ContextToken:
@@ -124,11 +116,11 @@ def _documentation_command(
 
 @pytest.mark.asyncio
 async def test_canonical_ingest_and_ranked_search_roundtrip(
-    braincell_grpc_addr: str,
+    braincell_brain: BrainHarness,
     token_builder: TokenBuilder,
 ) -> None:
     tenant_id = "_doc"
-    async with BrainClient(host=braincell_grpc_addr, token=_token(token_builder, tenant_id)) as client:
+    async with BrainClient(host=braincell_brain.address, token=_token(token_builder, tenant_id)) as client:
         applied = await client.ingest_document(
             command=_documentation_command(
                 tenant_id=tenant_id,
@@ -155,25 +147,10 @@ async def test_canonical_ingest_and_ranked_search_roundtrip(
         assert results[0].source_ref == "docs/canonical.md"
 
 
-@pytest.mark.asyncio
-async def test_query_cells_proto_and_sdk_public_surface_parity(
-    braincell_grpc_addr: str,
-    token_builder: TokenBuilder,
-) -> None:
-    tenant_id = "tenant-a"
-    token = _token(token_builder, tenant_id)
-    query_payload: ContextUnitPayload = {
-        "tenant_id": tenant_id,
-        "query_text": "public parity",
-        "cell_kind": "fact",
-        "source_type": "manual",
-        "scope_path": "parity.scope",
-        "metadata_filter": {"source_key": "query-parity"},
-        "limit": 1,
-        "offset": 0,
-    }
-
-    async with BrainClient(host=braincell_grpc_addr, token=token) as client:
+async def _create_and_query_parity_fact(
+    address: str, token: ContextToken, *, tenant_id: str
+) -> tuple[dict[str, object], list[dict[str, object]]]:
+    async with BrainClient(host=address, token=token) as client:
         created = await client.upsert_cell(
             cell_kind="fact",
             content="public parity fact",
@@ -191,37 +168,45 @@ async def test_query_cells_proto_and_sdk_public_surface_parity(
             limit=1,
             offset=0,
         )
+    return dict(created), [dict(row) for row in sdk_rows]
 
-    channel = grpc.aio.insecure_channel(braincell_grpc_addr)
-    stub = brain_pb2_grpc.BrainServiceStub(channel)
-    try:
-        proto_rows = [
+
+async def _query_cells_over_proto(
+    harness: BrainHarness, token: ContextToken, *, tenant_id: str
+) -> list[ContextUnitPayload]:
+    query_payload: ContextUnitPayload = {
+        "tenant_id": tenant_id,
+        "query_text": "public parity",
+        "cell_kind": "fact",
+        "source_type": "manual",
+        "scope_path": "parity.scope",
+        "metadata_filter": {"source_key": "query-parity"},
+        "limit": 1,
+        "offset": 0,
+    }
+    request = ContextUnit(payload=query_payload, provenance=["test:query_cells_parity"]).to_protobuf(contextunit_pb2)
+    metadata = create_grpc_metadata_with_token(token, backend=get_signing_backend())
+    async with harness.stub() as stub:
+        return [
             ContextUnit.from_protobuf(response).payload
-            async for response in stub.QueryCells(
-                ContextUnit(payload=query_payload, provenance=["test:query_cells_parity"]).to_protobuf(contextunit_pb2),
-                metadata=create_grpc_metadata_with_token(token, backend=get_signing_backend()),
-            )
+            async for response in stub.QueryCells(request, metadata=metadata)
         ]
-    finally:
-        await channel.close()
+
+
+@pytest.mark.asyncio
+async def test_query_cells_proto_and_sdk_public_surface_parity(
+    braincell_brain: BrainHarness,
+    token_builder: TokenBuilder,
+) -> None:
+    tenant_id = "tenant-a"
+    token = _token(token_builder, tenant_id)
+    created, sdk_rows = await _create_and_query_parity_fact(braincell_brain.address, token, tenant_id=tenant_id)
+    proto_rows = await _query_cells_over_proto(braincell_brain, token, tenant_id=tenant_id)
 
     assert proto_rows == sdk_rows
     assert len(proto_rows) == 1
     row = proto_rows[0]
-    assert set(row) == {
-        "id",
-        "tenant_id",
-        "cell_kind",
-        "content",
-        "metadata",
-        "score",
-        "source_type",
-        "source_ref",
-        "scope_path",
-        "content_hash",
-        "confidence",
-        "visibility",
-    }
+    assert set(row) == _ROW_KEYS
     assert row["id"] == created["id"]
     assert row["tenant_id"] == tenant_id
     assert row["cell_kind"] == "fact"
@@ -242,10 +227,11 @@ async def test_query_cells_proto_and_sdk_public_surface_parity(
 
 @pytest.mark.asyncio
 async def test_ingest_document_rejects_payload_tenant_spoofing(
-    braincell_grpc_addr: str,
+    braincell_brain: BrainHarness,
     token_builder: TokenBuilder,
 ) -> None:
-    async with BrainClient(host=braincell_grpc_addr, token=_token(token_builder, "tenant-b")) as client:
+    address = braincell_brain.address
+    async with BrainClient(host=address, token=_token(token_builder, "tenant-b")) as client:
         with pytest.raises(PlatformServiceError) as error:
             await client.ingest_document(
                 command=_documentation_command(
@@ -265,7 +251,7 @@ async def test_ingest_document_rejects_payload_tenant_spoofing(
         "upstream_rpc": "IngestDocument",
     }
 
-    async with BrainClient(host=braincell_grpc_addr, token=_token(token_builder, "tenant-a")) as client:
+    async with BrainClient(host=address, token=_token(token_builder, "tenant-a")) as client:
         persisted = (
             await client.search_cells(
                 tenant_id="tenant-a",

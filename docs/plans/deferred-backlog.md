@@ -55,3 +55,11 @@ Central registry for out-of-scope defects, technical debt, and architectural fin
 - **Failure condition**: with the Brain feature disabled, `contextunity memory synapses record` and `query` let `PlatformServiceError` propagate; the CLI command contract registry promises exit code 1 and the configuration key to enable.
 - **Discovering source**: P-306 blueprint, from the `record` and `query` rows of `test_default_off_brain_feature_exits_with_config_remedy`.
 - **Owner action**: register the `synapses` group with `FeatureGateGroup`, then remove the strict xfail marks that P-306 places on those two rows.
+
+### DEF-010: `agent run` refers to a `--token` option that it does not offer
+
+- **Domain**: `cli` (`packages/cli`).
+- **Location**: the refusal message and `_local_execution_client` docstring in `packages/cli/src/contextunity/cli/commands/agent.py`.
+- **Failure condition**: the refusal of a platform-bound operator tells the user to supply a bearer through `--token` or `CU_TOKEN`; the command accepts `--token-file`.
+- **Discovering source**: P-306 task `migrate-router-and-graph-first-inproc-suite`.
+- **Owner action**: name `--token-file` in both texts and in the `"--token or CU_TOKEN"` assertion of `tests/integration_inproc/test_agent_run_admission_commands.py`.

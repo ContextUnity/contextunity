@@ -3,35 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from uuid import UUID
 
-import grpc
 import pytest
-from contextunity.core import (
-    ContextToken,
-    ContextUnit,
-    RouterClient,
-    TokenBuilder,
-    contextunit_pb2,
-    create_grpc_metadata_with_token,
-    get_signing_backend,
-    router_pb2_grpc,
-)
+from contextunity.core import ContextToken, TokenBuilder
 from contextunity.core.sdk.responses import TraceFinalizationReceipt
 from contextunity.core.tokens import ProjectBound
-from contextunity.core.types import ContextUnitPayload, JsonDict
-from contextunity.router.core.config import RouterConfig
+from contextunity.core.types import JsonDict
 from contextunity.router.cortex.types import GraphNodeExecutor
 from contextunity.router.modules.observability.auto_tracer import BrainAutoTracer
 from contextunity.router.modules.observability.run_evidence import TerminalTraceSnapshot
-from contextunity.router.service.dispatcher_service import DispatcherService
 from contextunity.router.service.execution_ports import (
     DispatcherExecutionPorts,
     default_dispatcher_execution_ports,
 )
-from contextunity.router.service.interceptors import RouterPermissionInterceptor
 from contextunity.router.service.mixins.execution.types import (
     ExecutionMetadata,
     ProjectGraphMap,
@@ -41,6 +27,8 @@ from contextunity.router.service.payloads import ExecuteAgentPayload
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import RunnableConfig
+
+from tests.integration_inproc.router.harness import RouterHarness
 
 pytestmark = pytest.mark.inproc
 
@@ -174,39 +162,8 @@ def _execution_token(token_builder: TokenBuilder) -> ContextToken:
     )
 
 
-async def _register(
-    address: str,
-    token_builder: TokenBuilder,
-) -> ContextUnitPayload:
-    channel = grpc.aio.insecure_channel(address)
-    try:
-        stub = router_pb2_grpc.RouterServiceStub(channel)
-        bundle = _registration_bundle()
-        unit = ContextUnit(payload={"bundle": bundle})
-        token = token_builder.mint_root(
-            user_ctx={},
-            permissions=("router:introspect", f"tools:register:{_PROJECT_ID}"),
-            project_binding=ProjectBound(_PROJECT_ID),
-            allowed_tenants=(_TENANT_ID,),
-            user_id="projection-user",
-            ttl_s=3600.0,
-        )
-        response = await stub.RegisterManifest(
-            unit.to_protobuf(contextunit_pb2),
-            metadata=create_grpc_metadata_with_token(token, backend=get_signing_backend()),
-        )
-        return ContextUnit.from_protobuf(response).payload
-    finally:
-        await channel.close()
-
-
-@asynccontextmanager
-async def _router_server(
-    config: RouterConfig,
-    node: _ProjectionNode,
-    capture: _TerminalCapture,
-) -> AsyncGenerator[str]:
-    defaults = default_dispatcher_execution_ports()
+def _execution_ports(node: _ProjectionNode, capture: _TerminalCapture) -> DispatcherExecutionPorts:
+    """Production access ports with a fixed graph and a capturing terminal writer."""
 
     def resolve(
         graph_name: str,
@@ -218,44 +175,31 @@ async def _router_server(
         assert _PROJECT_ID in project_graphs
         return ResolvedGraph(_GRAPH_NAME, _ProjectionGraph(node))
 
-    ports = DispatcherExecutionPorts(
-        access=defaults.access,
+    return DispatcherExecutionPorts(
+        access=default_dispatcher_execution_ports().access,
         resolve_graph=resolve,
         terminal_writer=capture.write,
     )
-    dispatcher = DispatcherService(execution_ports=ports)
-    server = grpc.aio.server(interceptors=[RouterPermissionInterceptor(shield_url="", config=config)])
-    router_pb2_grpc.add_RouterServiceServicer_to_server(dispatcher, server)
-    port = server.add_insecure_port("127.0.0.1:0")
-    await server.start()
-    try:
-        yield f"127.0.0.1:{port}"
-    finally:
-        await server.stop(5.0)
 
 
 @pytest.mark.asyncio
 async def test_execute_node_projects_real_tracer_usage_and_security_flags(
     token_builder: TokenBuilder,
-    router_permission_config: RouterConfig,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Public ExecuteNode composes the real tracer and closes trusted flags."""
-    monkeypatch.setattr(router_permission_config, "runtime_evidence_v1", True)
     node = _ProjectionNode()
     capture = _TerminalCapture()
-    async with _router_server(router_permission_config, node, capture) as address:
-        registered = await _register(address, token_builder)
+    async with RouterHarness(
+        redis_mode="disabled", execution_ports=_execution_ports(node, capture), runtime_evidence_v1=True
+    ) as router:
+        registered = await router.register_manifest(_registration_bundle())
         assert registered.get("status") == "ok"
-        client = RouterClient(host=address, token=_execution_token(token_builder))
-        try:
+        async with router.client(token=_execution_token(token_builder)) as client:
             response = await client.execute_node(
                 _GRAPH_NAME,
                 _NODE_NAME,
                 state={"messages": [{"role": "user", "content": "projection"}]},
             )
-        finally:
-            await client.close()
 
     assert response["output"] == {"answer": "projection-ok"}
     assert len(capture.snapshots) == 1
