@@ -11,7 +11,6 @@ import ast
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
-from functools import cache
 
 import pytest
 
@@ -42,10 +41,6 @@ HARNESS_OWNER_PATHS: frozenset[str] = frozenset(
         "tests/integration_inproc/shield/tenant_transport_context.py",
     }
 )
-
-# Frozen bidirectional ratchet of remaining unmigrated legacy test files.
-# Strictly excludes all P-301 migrated/decomposed files and any newly added tests.
-LEGACY_UNMIGRATED_ALLOWLIST: frozenset[str] = frozenset()
 
 
 class _RawGrpcAioCallVisitor(ast.NodeVisitor):
@@ -160,45 +155,29 @@ def raw_grpc_aio_violations(tree: ast.AST) -> list[tuple[int, str]]:
 
 
 @dataclass(frozen=True)
-class _RatchetReport:
-    unallowlisted_violations: tuple[str, ...]
-    stale_legacy_entries: tuple[str, ...]
-    missing_legacy_entries: tuple[str, ...]
+class _BoundaryReport:
+    bypasses: tuple[str, ...]
     missing_owner_entries: tuple[str, ...]
-    overlapping_entries: tuple[str, ...]
 
 
-def _evaluate_boundary_ratchet(
+def _evaluate_boundary(
     *,
     violations_by_path: Mapping[str, Sequence[tuple[int, str]]],
     existing_paths: AbstractSet[str],
     owner_paths: AbstractSet[str],
-    legacy_allowlist: AbstractSet[str],
-) -> _RatchetReport:
-    overlapping = tuple(sorted(owner_paths & legacy_allowlist))
-    missing_owners = tuple(sorted(path for path in owner_paths if path not in existing_paths))
-    missing_legacy = tuple(sorted(path for path in legacy_allowlist if path not in existing_paths))
-    stale_legacy = tuple(
-        sorted(path for path in legacy_allowlist if path in existing_paths and not violations_by_path.get(path))
-    )
-    allowed = owner_paths | legacy_allowlist
-    unallowlisted = tuple(
-        f"{path}:{line}: raw {target}() call outside domain harness"
-        for path in sorted(violations_by_path)
-        if path not in allowed
-        for line, target in violations_by_path[path]
-    )
-    return _RatchetReport(
-        unallowlisted_violations=unallowlisted,
-        stale_legacy_entries=stale_legacy,
-        missing_legacy_entries=missing_legacy,
-        missing_owner_entries=missing_owners,
-        overlapping_entries=overlapping,
+) -> _BoundaryReport:
+    return _BoundaryReport(
+        bypasses=tuple(
+            f"{path}:{line}: raw {target}() call outside domain harness"
+            for path in sorted(violations_by_path)
+            if path not in owner_paths
+            for line, target in violations_by_path[path]
+        ),
+        missing_owner_entries=tuple(sorted(owner_paths - existing_paths)),
     )
 
 
-@cache
-def _scan_inproc_ratchet() -> _RatchetReport:
+def _scan_inproc_boundary() -> _BoundaryReport:
     python_files = collect_python_files(INPROC_TESTS_DIR)
     existing_paths: set[str] = set()
     violations_by_path: dict[str, list[tuple[int, str]]] = {}
@@ -209,41 +188,24 @@ def _scan_inproc_ratchet() -> _RatchetReport:
         file_violations = raw_grpc_aio_violations(tree)
         if file_violations:
             violations_by_path[rel_path] = file_violations
-    return _evaluate_boundary_ratchet(
+    return _evaluate_boundary(
         violations_by_path=violations_by_path,
         existing_paths=existing_paths,
         owner_paths=HARNESS_OWNER_PATHS,
-        legacy_allowlist=LEGACY_UNMIGRATED_ALLOWLIST,
     )
 
 
 def test_inproc_tests_do_not_bypass_domain_harnesses() -> None:
     """In-process tests must use RouterHarness/BrainHarness instead of raw grpc.aio calls."""
-    report = _scan_inproc_ratchet()
-    assert report.unallowlisted_violations == (), (
+    report = _scan_inproc_boundary()
+    assert report.bypasses == (), (
         "Direct grpc.aio.server / grpc.aio.insecure_channel calls found outside allowed harness owners.\n"
         "Use RouterHarness (tests/integration_inproc/router/harness.py) or "
         "BrainHarness (tests/integration_inproc/brain/harness.py); serve handlers no domain harness owns through "
-        "serve_loopback (tests/integration_inproc/loopback.py):\n" + "\n".join(report.unallowlisted_violations)
-    )
-
-
-def test_legacy_unmigrated_allowlist_has_no_stale_or_migrated_entries() -> None:
-    """Bidirectional ratchet: allowlists stay disjoint, live, and free of migrated files."""
-    report = _scan_inproc_ratchet()
-    assert report.overlapping_entries == (), (
-        "Paths cannot belong to both HARNESS_OWNER_PATHS and LEGACY_UNMIGRATED_ALLOWLIST:\n"
-        + "\n".join(report.overlapping_entries)
+        "serve_loopback (tests/integration_inproc/loopback.py):\n" + "\n".join(report.bypasses)
     )
     assert report.missing_owner_entries == (), "HARNESS_OWNER_PATHS contains non-existent files:\n" + "\n".join(
         report.missing_owner_entries
-    )
-    assert report.missing_legacy_entries == (), (
-        "LEGACY_UNMIGRATED_ALLOWLIST contains deleted files (remove them):\n" + "\n".join(report.missing_legacy_entries)
-    )
-    assert report.stale_legacy_entries == (), (
-        "LEGACY_UNMIGRATED_ALLOWLIST contains migrated files with no raw grpc.aio calls (remove them):\n"
-        + "\n".join(report.stale_legacy_entries)
     )
 
 
@@ -282,20 +244,15 @@ def test_ast_scanner_ignores_non_grpc_helpers_and_shadowed_names(source: str) ->
     assert raw_grpc_aio_violations(ast.parse(source)) == []
 
 
-def test_boundary_ratchet_fails_closed_on_new_violations_and_stale_allowlist() -> None:
-    """Ratchet reports unallowlisted calls, stale or deleted allowlist entries, and overlaps."""
-    report = _evaluate_boundary_ratchet(
+def test_boundary_report_names_bypass_lines_and_missing_owners() -> None:
+    """Report names file and line outside the owners and lists owners absent from disk."""
+    report = _evaluate_boundary(
         violations_by_path={
             "harness.py": [(10, "grpc.aio.server")],
-            "legacy_active.py": [(20, "grpc.aio.insecure_channel")],
             "new_bypass.py": [(30, "grpc.aio.server")],
         },
-        existing_paths={"harness.py", "legacy_active.py", "legacy_migrated.py", "new_bypass.py"},
+        existing_paths={"harness.py", "new_bypass.py"},
         owner_paths={"harness.py", "missing_owner.py"},
-        legacy_allowlist={"harness.py", "legacy_active.py", "legacy_migrated.py", "legacy_deleted.py"},
     )
-    assert report.unallowlisted_violations == ("new_bypass.py:30: raw grpc.aio.server() call outside domain harness",)
-    assert report.stale_legacy_entries == ("legacy_migrated.py",)
-    assert report.missing_legacy_entries == ("legacy_deleted.py",)
+    assert report.bypasses == ("new_bypass.py:30: raw grpc.aio.server() call outside domain harness",)
     assert report.missing_owner_entries == ("missing_owner.py",)
-    assert report.overlapping_entries == ("harness.py",)

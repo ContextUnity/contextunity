@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+import subprocess
+import sys
+from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 
 import grpc
@@ -55,6 +57,18 @@ def engram_config(*, enabled: bool = True) -> BrainConfig:
         postgres=PostgresConfig(vector_dim=8),
         embeddings=EmbeddingProviderConfig(provider="deterministic", dimension=8, space_id="engrams-inproc-v1"),
         engrams=EngramsConfig(enabled=enabled),
+    )
+
+
+def store_local_cli_profile(env: Mapping[str, str]) -> None:
+    """Store the ``local`` operator profile that CLI ``--profile`` resolves, through ``local auth login``."""
+    subprocess.run(
+        [sys.executable, "-m", "contextunity.cli.main", "local", "auth", "login"],
+        cwd=env["CU_CONFIG_DIR"],
+        env=dict(env),
+        check=True,
+        capture_output=True,
+        timeout=20,
     )
 
 
@@ -124,4 +138,5 @@ __all__ = (
     "brain_service",
     "engram_config",
     "serialized_test_token",
+    "store_local_cli_profile",
 )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import os
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
@@ -90,7 +91,7 @@ EngramRpcMethod = Literal[
 DEFAULT_PROJECT_ID = "test-project"
 DEFAULT_TENANT_ID = "tenant-1"
 DEFAULT_GRAPH_KEY = "test_graph"
-DEFAULT_LIVE_REDIS_URL = "redis://127.0.0.1:6379/15"
+DEFAULT_LIVE_REDIS_URL = os.environ.get("CU_TEST_REDIS_URL", "redis://127.0.0.1:6379/15")
 _DEFAULT_MEMORY_REDIS_URL = "redis://inproc-router-harness/0"
 _DEFAULT_PLATFORM_SECRET = "test-secret-1234"
 _DEFAULT_MODEL_RUN_ID = UUID("10000000-0000-4000-8000-000000000010")

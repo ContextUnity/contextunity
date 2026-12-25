@@ -44,6 +44,7 @@ from tests.integration.brain.engram_test_support import (
     brain_service,
     engram_config,
     serialized_test_token,
+    store_local_cli_profile,
 )
 from tests.integration.brain.engram_test_support import (
     build_test_token as make_test_token,
@@ -181,6 +182,9 @@ async def test_cli_curate_postgres_record_is_read_by_router_then_hidden_after_so
     }
     (tmp_path / "config").mkdir()
     (tmp_path / "home").mkdir()
+    store_local_cli_profile(child_env)
+    token_path = tmp_path / "writer.token"
+    token_path.write_text(writer_bearer, encoding="utf-8")
     reader_token = make_test_token(Permissions.BRAIN_READ)
 
     async with brain_server(brain_service(postgres_store), live_engram_config) as host:
@@ -195,8 +199,8 @@ async def test_cli_curate_postgres_record_is_read_by_router_then_hidden_after_so
             str(input_path),
             "--url",
             host,
-            "--token",
-            writer_bearer,
+            "--token-file",
+            str(token_path),
             "--json",
             cwd=Path.cwd(),
             env=child_env,

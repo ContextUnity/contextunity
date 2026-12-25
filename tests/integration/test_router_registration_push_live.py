@@ -12,6 +12,7 @@ from contextunity.core.sdk.payload import get_str
 from contextunity.router.core.config import get_core_config as get_router_config
 from contextunity.router.service.registration_redis import open_registration_redis_store
 
+from tests.integration_inproc.router.harness import DEFAULT_LIVE_REDIS_URL
 from tests.integration_inproc.router_registration_push_support import (
     RegistrationClient,
     registration_bundle,
@@ -32,7 +33,7 @@ async def test_register_manifest_live_redis_replays_and_keeps_prior_transaction(
 ) -> None:
     config = get_router_config()
     monkeypatch.setattr(config.redis, "enabled", True)
-    monkeypatch.setattr(config.redis, "url", "redis://127.0.0.1:6379/15")
+    monkeypatch.setattr(config.redis, "url", DEFAULT_LIVE_REDIS_URL)
     project_id = f"registration-push-project-{uuid.uuid4().hex}"
     bundle = registration_bundle(project_id=project_id)
     registration_signing_backend(project_id)

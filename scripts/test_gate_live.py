@@ -255,7 +255,7 @@ def run_live_router(
         raise RuntimeError("Compose Redis is unavailable")
     try:
         environment = os.environ.copy()
-        redis_url = f"redis://:{password}@127.0.0.1:{environment.get('REDIS_PORT', '6379')}/0"
+        redis_url = f"redis://:{password}@127.0.0.1:{environment.get('REDIS_PORT', '6379')}/15"
         environment.update(REDIS_URL=redis_url, CU_TEST_REDIS_URL=redis_url, REDIS_ENABLED="1", CU_TEST_ALLOW_REDIS="1")
         return required_test(
             (

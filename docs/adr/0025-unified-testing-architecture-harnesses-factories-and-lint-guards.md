@@ -17,13 +17,10 @@ suites onto the harnesses,
 
 ## Context
 
-Post-`P-301`, ContextUnity has `RouterHarness` and `BrainHarness` under `tests/integration_inproc/`, but five structural gaps remain:
+In-process suites under `tests/integration_inproc/` enter through `RouterHarness`, `BrainHarness`, service fixtures, or a shared loopback context. Two structural gaps remain:
 
-1. **Unmigrated in-proc ratchet**: 41 files remain in `LEGACY_UNMIGRATED_ALLOWLIST` inside [`tests/contracts/test_architecture_testing_boundaries.py`](../../tests/contracts/test_architecture_testing_boundaries.py).
-2. **Cross-layer test imports**: 18 files in `services/{brain,router}/tests/` import root `tests/integration*` modules directly.
-3. **Raw gRPC in unit tests**: 3 unit test files under `services/router/tests/unit/` call `grpc.aio.server` or `grpc.aio.insecure_channel` directly.
-4. **No installable testing kit for extensions**: Because `tests/` is excluded from built wheels, external extensions (`contextunity-ext-commerce`, `contextunity-ext-kb`, `traverse-pim`) cannot import `ManifestBundleBuilder`, `RouterHarness`, or `BrainHarness`.
-5. **Unit-test duplication**: Across 812 test files (~179k LOC), repeated inline payloads, local `_Fake*` classes, and copy-pasted scenarios accumulate in large unit suites.
+1. **No installable testing kit for extensions**: Because `tests/` is excluded from built wheels, external extensions (`contextunity-ext-commerce`, `contextunity-ext-kb`, `traverse-pim`) cannot import `ManifestBundleBuilder`, `RouterHarness`, or `BrainHarness`.
+2. **Unit-test duplication**: Across 812 test files (~179k LOC), repeated inline payloads, local `_Fake*` classes, and copy-pasted scenarios accumulate in large unit suites.
 
 ## Decision
 
@@ -53,11 +50,11 @@ Post-`P-301`, ContextUnity has `RouterHarness` and `BrainHarness` under `tests/i
    - Production modules outside `**/testing/**` never import `*.testing`.
 
 5. **Guard ownership**
-   - `.acdd/lint/zones.yaml` and `.acdd/lint/rules.yaml` own service-suite and production boundaries: `INV-TEST-UNIT-NO-INTEGRATION-IMPORT`, `INV-TEST-UNIT-NO-RAW-GRPC` (with `ARCH-TEST-UNIT-NO-RAW-GRPC-CHANNEL`), and `INV-TEST-EXTENSION-SDK-BOUNDARY`. Their `exclude_paths` are ratchets that `P-306` removes.
+   - `.acdd/lint/zones.yaml` and `.acdd/lint/rules.yaml` own service-suite and production boundaries: `INV-TEST-UNIT-NO-INTEGRATION-IMPORT`, `INV-TEST-UNIT-NO-RAW-GRPC` (with `ARCH-TEST-UNIT-NO-RAW-GRPC-CHANNEL`), and `INV-TEST-EXTENSION-SDK-BOUNDARY`. The import and raw gRPC rules set `include_tests: true`, carry no exclusions, and have the detection limits listed in [testing standards](../architecture/testing-standards.md#lint-coverage-limits).
    - [`tests/contracts/test_architecture_testing_boundaries.py`](../../tests/contracts/test_architecture_testing_boundaries.py) is the single owner of `INV-TEST-INPROC-HARNESS`. It resolves import aliases and local rebinding, which `ast_pattern` rules do not, so no lint rule duplicates it.
 
 ## Consequences
 
 - Extensions share the harness, bundle, and trace primitives of the core platform. The published harness interface becomes a compatibility surface released in lockstep.
-- New cross-layer test imports, unit-level raw gRPC transport, and production imports of `*.testing` fail closed immediately under `acdd lint --categories arch,docs --severity error`.
-- Legacy leaks stay explicitly enumerated in ratchets until burned down by `P-306` and unit duplication is consolidated by `P-307`.
+- Static cross-layer test imports, literal raw gRPC calls in service and package suites, and production imports of `*.testing` fail closed under `acdd lint --categories arch,docs --severity error`.
+- `P-307` consolidates unit duplication.

@@ -14,6 +14,8 @@ from contextunity.brain.core.config import BrainConfig, reset_core_config, set_c
 from contextunity.brain.core.config.main import CellEdgesConfig
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.core.context_retrieval import RetrieveContextExplanation
+from contextunity.core.narrowing import as_json_dict
+from contextunity.core.parsing import json_loads
 from contextunity.core.permissions import Permissions
 from contextunity.core.search_cells import SearchCellsItem
 from pydantic import TypeAdapter
@@ -26,6 +28,7 @@ from tests.integration.brain.engram_test_support import (
     brain_service,
     engram_config,
     serialized_test_token,
+    store_local_cli_profile,
 )
 
 pytestmark = pytest.mark.integration
@@ -45,7 +48,7 @@ def memory_process_config() -> Generator[BrainConfig, None, None]:
 def _environment(tmp_path: Path, *permissions: str) -> dict[str, str]:
     config_dir = tmp_path / "config"
     config_dir.mkdir(exist_ok=True)
-    return {
+    env = {
         "CU_CONFIG_DIR": str(config_dir),
         "CU_PLATFORM_SECRET": PLATFORM_SECRET,
         "CU_TOKEN": serialized_test_token(*permissions),
@@ -54,6 +57,8 @@ def _environment(tmp_path: Path, *permissions: str) -> dict[str, str]:
         "NO_COLOR": "1",
         "TERM": "dumb",
     }
+    store_local_cli_profile(env)
+    return env
 
 
 async def _run_cli(*args: str, env: dict[str, str], cwd: Path) -> tuple[int, str, str]:
@@ -145,6 +150,12 @@ async def test_memory_search_process_rejects_without_cell_data(
     environment = _environment(tmp_path, permission)
     if rejection == "missing-token":
         environment.pop("CU_TOKEN")
+        # Keep the profile and blank its token, so the refusal is about the token.
+        credentials = tmp_path / "config" / "credentials.json"
+        stored = as_json_dict(json_loads(credentials.read_text(encoding="utf-8")))
+        profiles = as_json_dict(stored["profiles"])
+        profiles = {**profiles, "local": {**as_json_dict(profiles["local"]), "token": ""}}
+        credentials.write_text(json.dumps({**stored, "profiles": profiles}), encoding="utf-8")
     async with brain_server(brain_service(store), memory_process_config) as host:
         status, stdout, stderr = await _run_cli(
             "memory",
@@ -163,6 +174,8 @@ async def test_memory_search_process_rejects_without_cell_data(
             cwd=tmp_path,
         )
     assert status != 0
+    assert "Unknown operator profile" not in stdout + stderr
+    assert ("No operator token found" in stdout + stderr) == (rejection == "missing-token")
     assert '"kind": "cell"' not in stdout + stderr
     assert '"kind": "summary"' not in stdout + stderr
     assert "PRIVATE-PROCESS-CELL" not in stdout + stderr

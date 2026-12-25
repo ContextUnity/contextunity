@@ -415,7 +415,7 @@ def test_live_router_excludes_optional_slow_provider_tests(monkeypatch: pytest.M
 
     assert test_gate.live_router() == 0
     assert docker_calls and all(call[:3] == ("compose", "--env-file", str(profile)) for call in docker_calls)
-    assert redis_urls == [f"redis://:{password}@127.0.0.1:6379/0"]
+    assert redis_urls == [f"redis://:{password}@127.0.0.1:6379/15"]
     monkeypatch.setenv("REDIS_PASSWORD", "example#password")
     with pytest.raises(RuntimeError, match="REDIS_PASSWORD must use only"):
         test_gate.live_router()

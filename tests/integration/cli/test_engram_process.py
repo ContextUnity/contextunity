@@ -24,6 +24,7 @@ from tests.integration.brain.engram_test_support import (
     engram_config,
     engram_verified_subject,
     serialized_test_token,
+    store_local_cli_profile,
 )
 
 pytestmark = pytest.mark.integration
@@ -56,13 +57,22 @@ def _cli_environment(tmp_path: Path) -> dict[str, str]:
     config_dir = tmp_path / "config"
     home.mkdir()
     config_dir.mkdir()
-    return {
+    env = {
         "CU_CONFIG_DIR": str(config_dir),
         "CU_PLATFORM_SECRET": PLATFORM_SECRET,
         "HOME": str(home),
         "PATH": os.environ["PATH"],
         "PYTHONNOUSERSITE": "1",
     }
+    store_local_cli_profile(env)
+    return env
+
+
+def _token_file(tmp_path: Path, name: str, *permissions: str) -> str:
+    """Write a bounded test bearer to a file for ``--token-file``."""
+    path = tmp_path / f"{name}.token"
+    path.write_text(serialized_test_token(*permissions), encoding="utf-8")
+    return str(path)
 
 
 @pytest.fixture
@@ -85,8 +95,10 @@ async def test_engram_cli_process_curates_reads_and_denies_non_admin_without_lea
     input_path = tmp_path / "engram.json"
     input_path.write_text(json.dumps(engram_command(cell_id).model_dump(mode="json")), encoding="utf-8")
     assert input_path.stat().st_size <= 1024 * 1024
-    authorized = serialized_test_token(Permissions.BRAIN_WRITE, Permissions.ADMIN_WRITE, Permissions.BRAIN_READ)
-    non_admin = serialized_test_token(Permissions.BRAIN_WRITE, Permissions.BRAIN_READ)
+    authorized = _token_file(
+        tmp_path, "authorized", Permissions.BRAIN_WRITE, Permissions.ADMIN_WRITE, Permissions.BRAIN_READ
+    )
+    non_admin = _token_file(tmp_path, "non-admin", Permissions.BRAIN_WRITE, Permissions.BRAIN_READ)
     environment = _cli_environment(tmp_path)
 
     async with brain_server(brain_service(store), config) as host:
@@ -98,7 +110,7 @@ async def test_engram_cli_process_curates_reads_and_denies_non_admin_without_lea
             str(input_path),
             "--url",
             host,
-            "--token",
+            "--token-file",
             authorized,
             "--json",
             env=environment,
@@ -116,13 +128,23 @@ async def test_engram_cli_process_curates_reads_and_denies_non_admin_without_lea
             "tenant",
             "--url",
             host,
-            "--token",
+            "--token-file",
             authorized,
             "--json",
             env=environment,
         )
         list_status, list_stdout, list_stderr = await _run_cli(
-            "memory", "engrams", "list", "--limit", "1", "--url", host, "--token", authorized, "--json", env=environment
+            "memory",
+            "engrams",
+            "list",
+            "--limit",
+            "1",
+            "--url",
+            host,
+            "--token-file",
+            authorized,
+            "--json",
+            env=environment,
         )
         denied_status, denied_stdout, denied_stderr = await _run_cli(
             "memory",
@@ -132,7 +154,7 @@ async def test_engram_cli_process_curates_reads_and_denies_non_admin_without_lea
             str(input_path),
             "--url",
             host,
-            "--token",
+            "--token-file",
             non_admin,
             "--json",
             env=environment,
@@ -177,8 +199,10 @@ async def test_engram_cli_process_proposes_draft_and_denies_non_admin_without_ma
     )
     input_path = tmp_path / "proposal.json"
     input_path.write_text(proposal.model_dump_json(), encoding="utf-8")
-    authorized = serialized_test_token(Permissions.BRAIN_WRITE, Permissions.ADMIN_WRITE, Permissions.BRAIN_READ)
-    non_admin = serialized_test_token(Permissions.BRAIN_WRITE, Permissions.BRAIN_READ)
+    authorized = _token_file(
+        tmp_path, "authorized", Permissions.BRAIN_WRITE, Permissions.ADMIN_WRITE, Permissions.BRAIN_READ
+    )
+    non_admin = _token_file(tmp_path, "non-admin", Permissions.BRAIN_WRITE, Permissions.BRAIN_READ)
     environment = _cli_environment(tmp_path)
 
     async with brain_server(brain_service(store), process_config) as host:
@@ -190,7 +214,7 @@ async def test_engram_cli_process_proposes_draft_and_denies_non_admin_without_ma
             str(input_path),
             "--url",
             host,
-            "--token",
+            "--token-file",
             authorized,
             "--json",
             env=environment,
@@ -203,7 +227,7 @@ async def test_engram_cli_process_proposes_draft_and_denies_non_admin_without_ma
             str(input_path),
             "--url",
             host,
-            "--token",
+            "--token-file",
             non_admin,
             "--json",
             env=environment,

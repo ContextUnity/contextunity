@@ -84,7 +84,7 @@ domain harnesses rather than inline server or channel boilerplate. See
 
 ### Authoring Rules
 
-- **No raw transport bypass**: Do not call `grpc.aio.server` or `grpc.aio.insecure_channel` directly in `tests/integration_inproc/` test modules. [`test_inproc_tests_do_not_bypass_domain_harnesses`](../../tests/contracts/test_architecture_testing_boundaries.py) fails closed on any unallowlisted raw gRPC construction, and [`test_legacy_unmigrated_allowlist_has_no_stale_or_migrated_entries`](../../tests/contracts/test_architecture_testing_boundaries.py) requires removing legacy allowlist entries as files migrate.
+- **No raw transport bypass**: Do not call `grpc.aio.server` or `grpc.aio.insecure_channel` in `tests/integration_inproc/` outside the `HARNESS_OWNER_PATHS` modules. [`test_inproc_tests_do_not_bypass_domain_harnesses`](../../tests/contracts/test_architecture_testing_boundaries.py) resolves import aliases and local rebinding, names the file and line of each call, and fails when an owner path does not exist.
 - **Helpers build state; tests assert**: Harnesses and `_support.py` builders return raw responses or let RPC errors propagate; status codes, payload fields, and non-mutation checks live directly in the test body.
 - **Cohesion over size**: Split a long module or test when it covers different topics (for example `tests/integration_inproc/router/engram/` and `tests/integration_inproc/retrieval/`); keep one scenario in one test. About 350 lines per module and 40 lines per test is a prompt to look for a seam, not a limit: review judges cohesion, and no check measures size. Move setup into helpers before splitting a scenario, and keep every state check that followed each step.
 
@@ -92,9 +92,16 @@ domain harnesses rather than inline server or channel boilerplate. See
 
 ## 6. Testing Layers & Service-Suite Boundaries
 
-See [ADR-0025: Unified Testing Architecture — Harnesses, Unit Factories, Extension Inheritance, and ACDD Lint Guards](../adr/0025-unified-testing-architecture-harnesses-factories-and-lint-guards.md) (proposed) for the four-tier taxonomy (`unit`, `contract`, `integration_inproc`, `integration_live`) and planned delivery. The `exclude_paths` in `.acdd/lint/rules.yaml` list the files that do not yet meet the first two rules.
+See [ADR-0025: Unified Testing Architecture — Harnesses, Unit Factories, Extension Inheritance, and ACDD Lint Guards](../adr/0025-unified-testing-architecture-harnesses-factories-and-lint-guards.md) (proposed) for the four-tier taxonomy (`unit`, `contract`, `integration_inproc`, `integration_live`) and planned delivery. The first two rules live in `.acdd/lint/rules.yaml`, cover `services/*/tests/**` and `packages/*/tests/**`, set `include_tests: true`, and carry no exclusions.
 
 > [!IMPORTANT]
-> - INV-TEST-UNIT-NO-INTEGRATION-IMPORT: Package and service unit tests (`services/*/tests/**`, `packages/*/tests/**`) never import root `tests/integration/**` or `tests/integration_inproc/**` modules; shared fixtures live in support modules of the owning service suite.
-> - INV-TEST-UNIT-NO-RAW-GRPC: Unit tests (`services/*/tests/unit/**`, `packages/*/tests/**`) never construct `grpc.aio.server` or `grpc.aio.insecure_channel`; transport tests belong in `tests/integration_inproc/` behind domain harnesses.
+> - INV-TEST-UNIT-NO-INTEGRATION-IMPORT: Package and service suites (`services/*/tests/**`, `packages/*/tests/**`) never import root `tests/integration/**` or `tests/integration_inproc/**` modules; shared fixtures live in support modules of the owning service suite.
+> - INV-TEST-UNIT-NO-RAW-GRPC: Service and package suites (`services/*/tests/**`, `packages/*/tests/**`) never construct `grpc.aio.server` or `grpc.aio.insecure_channel`; transport tests belong in `tests/integration_inproc/` behind domain harnesses.
 > - INV-TEST-EXTENSION-SDK-BOUNDARY: Production code outside `**/testing/**` never imports `contextunity.*.testing` subpackages.
+
+### Lint Coverage Limits
+
+The two suite rules do not detect the following; review covers it:
+
+- The import rule checks static `import` edges. It does not see `importlib.import_module` strings, `pytest_plugins` strings, or targets the index cannot resolve.
+- The raw gRPC rules match the literal calls `grpc.aio.server(...)` and `grpc.aio.insecure_channel(...)`. They do not match module or name aliases, bare imported names, or a stored reference called later. Alias resolution applies only to `tests/integration_inproc/`.
