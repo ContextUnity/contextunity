@@ -89,3 +89,14 @@ follow-up diet list.
 - **No raw transport bypass**: Do not call `grpc.aio.server` or `grpc.aio.insecure_channel` directly in `tests/integration_inproc/` test modules. [`test_inproc_tests_do_not_bypass_domain_harnesses`](../../tests/contracts/test_architecture_testing_boundaries.py) fails closed on any unallowlisted raw gRPC construction, and [`test_legacy_unmigrated_allowlist_has_no_stale_or_migrated_entries`](../../tests/contracts/test_architecture_testing_boundaries.py) requires removing legacy allowlist entries as files migrate.
 - **Helpers build state; tests assert**: Harnesses and `_support.py` builders return raw responses or let RPC errors propagate; status codes, payload fields, and non-mutation checks live directly in the test body.
 - **Suite diet ceilings**: Keep new and migrated in-process test modules under 350 lines and each `def test_*` function under 40 lines; split multi-concern suites along domain seams (for example `tests/integration_inproc/router/engram/` and `tests/integration_inproc/retrieval/`).
+
+---
+
+## 6. Testing Layers & Service-Suite Boundaries
+
+See [ADR-0025: Unified Testing Architecture — Harnesses, Unit Factories, Extension Inheritance, and ACDD Lint Guards](../adr/0025-unified-testing-architecture-harnesses-factories-and-lint-guards.md) (proposed) for the four-tier taxonomy (`unit`, `contract`, `integration_inproc`, `integration_live`) and planned delivery. The `exclude_paths` in `.acdd/lint/rules.yaml` list the files that do not yet meet the first two rules.
+
+> [!IMPORTANT]
+> - INV-TEST-UNIT-NO-INTEGRATION-IMPORT: Package and service unit tests (`services/*/tests/**`, `packages/*/tests/**`) never import root `tests/integration/**` or `tests/integration_inproc/**` modules; shared fixtures live in support modules of the owning service suite.
+> - INV-TEST-UNIT-NO-RAW-GRPC: Unit tests (`services/*/tests/unit/**`, `packages/*/tests/**`) never construct `grpc.aio.server` or `grpc.aio.insecure_channel`; transport tests belong in `tests/integration_inproc/` behind domain harnesses.
+> - INV-TEST-EXTENSION-SDK-BOUNDARY: Production code outside `**/testing/**` never imports `contextunity.*.testing` subpackages.
