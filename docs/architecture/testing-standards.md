@@ -69,18 +69,18 @@ domain harnesses rather than inline server or channel boilerplate. See
 > [!IMPORTANT]
 > - INV-TEST-INPROC-HARNESS: In-process Router and Brain tests enter through [`RouterHarness`](../../tests/integration_inproc/router/harness.py) and [`BrainHarness`](../../tests/integration_inproc/brain/harness.py), enforced by [`test_inproc_tests_do_not_bypass_domain_harnesses`](../../tests/contracts/test_architecture_testing_boundaries.py).
 > - INV-TEST-HARNESS-ASSERTION-INTEGRITY: Domain harnesses ([`RouterHarness`](../../tests/integration_inproc/router/harness.py), [`BrainHarness`](../../tests/integration_inproc/brain/harness.py)) own setup, transport lifecycle, and token minting, never scenario assertions; test functions retain full ownership of observable contract validations and status-code assertions.
-> - INV-TEST-CANONICAL-FIXTURES: Shared registration bundles and execution traces are generated through [`ManifestBundleBuilder`](../../tests/integration_inproc/router/harness.py), [`terminal_trace`](../../tests/integration_inproc/trace_terminal_harness.py), and [`terminal_trace_with_artifact_user`](../../tests/integration_inproc/trace_terminal_harness.py) rather than ad-hoc inline dictionaries.
+> - INV-TEST-CANONICAL-FIXTURES: Shared registration bundles and execution traces are generated through [`ManifestBundleBuilder`](../../packages/core/src/contextunity/core/testing/bundle.py), [`terminal_trace`](../../packages/core/src/contextunity/core/testing/traces.py), and [`terminal_trace_with_artifact_user`](../../packages/core/src/contextunity/core/testing/traces.py) rather than ad-hoc inline dictionaries.
 
 ### Canonical Domain Harnesses & Fixture Builders
 
 | Component | Coordinate | Responsibility |
 | --- | --- | --- |
 | [`RouterHarness`](../../tests/integration_inproc/router/harness.py) | `tests/integration_inproc/router/harness.py` | Boots real `DispatcherService` and `RouterPermissionInterceptor` on `127.0.0.1:0`, wires `redis_mode` (`"memory"`, `"live"`, or `"disabled"`), and exposes typed role token/client presets (`executor`, `admin`, `read_only`, `registrar`, `denied`). |
-| [`ManifestBundleBuilder`](../../tests/integration_inproc/router/harness.py) | `tests/integration_inproc/router/harness.py` | Immutable fluent builder for valid Router registration bundles, automatic content hashes, and `ContextUnit` envelopes. |
+| [`ManifestBundleBuilder`](../../packages/core/src/contextunity/core/testing/bundle.py) | `packages/core/src/contextunity/core/testing/bundle.py` | Immutable fluent builder for valid Router registration bundles, automatic content hashes, and `ContextUnit` envelopes. |
 | [`BrainHarness`](../../tests/integration_inproc/brain/harness.py) | `tests/integration_inproc/brain/harness.py` | Boots real `BrainService` and `BrainPermissionInterceptor` on `127.0.0.1:0` with tenant-scoped `BrainClient` presets and role tokens. |
 | [`InMemorySqliteBrainStore`](../../tests/integration_inproc/brain/harness.py) | `tests/integration_inproc/brain/harness.py` | Zero-disk SQLite store backed by a unique shared-cache memory URI with deterministic anchor-connection teardown. |
 | [`RecordingBoundaryInterceptor`](../../tests/integration_inproc/brain/harness.py) | `tests/integration_inproc/brain/harness.py` | Pass-through gRPC server interceptor recording invoked RPC method paths for public transport-boundary proofs. |
-| [`terminal_trace`](../../tests/integration_inproc/trace_terminal_harness.py) | `tests/integration_inproc/trace_terminal_harness.py` | Canonical v1 terminal execution-trace wire factory (paired with [`terminal_trace_with_artifact_user`](../../tests/integration_inproc/trace_terminal_harness.py)). |
+| [`terminal_trace`](../../packages/core/src/contextunity/core/testing/traces.py) | `packages/core/src/contextunity/core/testing/traces.py` | Canonical v1 terminal execution-trace wire factory (paired with [`terminal_trace_with_artifact_user`](../../packages/core/src/contextunity/core/testing/traces.py)). |
 
 ### Authoring Rules
 

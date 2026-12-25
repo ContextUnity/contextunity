@@ -1,4 +1,4 @@
-"""Canonical terminal trace wires shared by in-process Brain tests."""
+"""Canonical v1 terminal execution-trace factories for public Brain RPC tests."""
 
 from __future__ import annotations
 
@@ -11,32 +11,31 @@ from contextunity.core.sdk.types import TerminalTraceContentWire, TerminalTraceW
 from contextunity.core.search_cells import terminal_project_scope_path
 
 
-def terminal_trace(
+def _content(
     *,
     tenant_id: str,
     user_id: str,
     status: Literal["succeeded", "failed", "cancelled"],
-    agent_id: str = "inproc-trace-agent",
-    session_id: str = "inproc-trace-session",
-    graph_name: str = "inproc-trace",
-    project_id: str = "test-project",
-) -> TerminalTraceWire:
-    """Build one minimal valid v1 terminal trace for public Brain RPC tests."""
-    terminal_reason: Literal[
-        "verified_success",
-        "failed",
-        "cancelled",
-    ]
+    agent_id: str,
+    session_id: str,
+    graph_name: str,
+    project_id: str,
+    trace_id: str,
+    graph_run_id: str,
+    steps: list[TraceStepWire],
+    model_attempts: int,
+) -> TerminalTraceContentWire:
+    terminal_reason: Literal["verified_success", "failed", "cancelled"]
     if status == "succeeded":
         terminal_reason = "verified_success"
     elif status == "failed":
         terminal_reason = "failed"
     else:
         terminal_reason = "cancelled"
-    content: TerminalTraceContentWire = {
+    return {
         "schema_version": TERMINAL_TRACE_SCHEMA_V1,
-        "trace_id": str(uuid4()),
-        "graph_run_id": str(uuid4()),
+        "trace_id": trace_id,
+        "graph_run_id": graph_run_id,
         "tenant_id": tenant_id,
         "agent_id": agent_id,
         "session_id": session_id,
@@ -47,7 +46,7 @@ def terminal_trace(
         "terminal_status": status,
         "terminal_reason": terminal_reason,
         "duration_ms": 1,
-        "steps": [],
+        "steps": steps,
         "usage": {"input_tokens": 0, "output_tokens": 0, "cost_micros": 0},
         "prompt_evidence": [],
         "provenance": ["test:inproc-terminal-trace"],
@@ -55,7 +54,7 @@ def terminal_trace(
         "control_evidence": {
             "node_attempts": 0,
             "failed_node_attempts": 0,
-            "model_attempts": 0,
+            "model_attempts": model_attempts,
             "failed_model_attempts": 0,
             "tool_attempts": 0,
             "failed_tool_attempts": 0,
@@ -71,6 +70,32 @@ def terminal_trace(
             "brain_reads": [],
         },
     }
+
+
+def terminal_trace(
+    *,
+    tenant_id: str,
+    user_id: str,
+    status: Literal["succeeded", "failed", "cancelled"],
+    agent_id: str = "inproc-trace-agent",
+    session_id: str = "inproc-trace-session",
+    graph_name: str = "inproc-trace",
+    project_id: str = "test-project",
+) -> TerminalTraceWire:
+    """Build one minimal valid v1 terminal trace for public Brain RPC tests."""
+    content = _content(
+        tenant_id=tenant_id,
+        user_id=user_id,
+        status=status,
+        agent_id=agent_id,
+        session_id=session_id,
+        graph_name=graph_name,
+        project_id=project_id,
+        trace_id=str(uuid4()),
+        graph_run_id=str(uuid4()),
+        steps=[],
+        model_attempts=0,
+    )
     return terminal_trace_with_digest(content)
 
 
@@ -121,42 +146,17 @@ def terminal_trace_with_artifact_user(
             "response_bytes": 0,
         },
     }
-    content: TerminalTraceContentWire = {
-        "schema_version": TERMINAL_TRACE_SCHEMA_V1,
-        "trace_id": trace_id,
-        "graph_run_id": graph_run_id,
-        "tenant_id": tenant_id,
-        "agent_id": "inproc-trace-agent",
-        "session_id": "inproc-trace-session",
-        "user_id": trace_user_id,
-        "project_id": "test-project",
-        "graph_name": "inproc-trace",
-        "source_scope_path": terminal_project_scope_path(tenant_id=tenant_id, project_id="test-project"),
-        "terminal_status": "succeeded",
-        "terminal_reason": "verified_success",
-        "duration_ms": 1,
-        "steps": [model_step],
-        "usage": {"input_tokens": 0, "output_tokens": 0, "cost_micros": 0},
-        "prompt_evidence": [],
-        "provenance": ["test:inproc-terminal-trace"],
-        "security_flags": [],
-        "control_evidence": {
-            "node_attempts": 0,
-            "failed_node_attempts": 0,
-            "model_attempts": 1,
-            "failed_model_attempts": 0,
-            "tool_attempts": 0,
-            "failed_tool_attempts": 0,
-            "graph_cycles": 0,
-            "contribution_refs": [],
-            "invalid_contribution_refs": [],
-            "fault_refs": [],
-            "effect_receipt_refs": [],
-            "effect_receipts": [],
-            "fan_in_refs": [],
-            "graph_cycle_refs": [],
-            "chronos_decisions": [],
-            "brain_reads": [],
-        },
-    }
+    content = _content(
+        tenant_id=tenant_id,
+        user_id=trace_user_id,
+        status="succeeded",
+        agent_id="inproc-trace-agent",
+        session_id="inproc-trace-session",
+        graph_name="inproc-trace",
+        project_id="test-project",
+        trace_id=trace_id,
+        graph_run_id=graph_run_id,
+        steps=[model_step],
+        model_attempts=1,
+    )
     return terminal_trace_with_digest(content)

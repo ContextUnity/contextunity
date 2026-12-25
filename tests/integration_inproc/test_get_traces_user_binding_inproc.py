@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 import pytest
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.core import ContextToken, TokenBuilder
@@ -11,16 +9,9 @@ from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.sdk import BrainClient
 from contextunity.core.sdk.clients.brain.traces import GET_TRACES_MAX_LIMIT
 from contextunity.core.sdk.payload import get_str
+from contextunity.core.testing import terminal_trace, terminal_trace_with_artifact_user
 from contextunity.core.tokens import ProjectBound
 from contextunity.core.types import JsonDict
-
-if TYPE_CHECKING:
-    from integration_inproc.trace_terminal_harness import (
-        terminal_trace,
-        terminal_trace_with_artifact_user,
-    )
-else:
-    from .trace_terminal_harness import terminal_trace, terminal_trace_with_artifact_user
 
 pytestmark = pytest.mark.inproc
 

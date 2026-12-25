@@ -36,15 +36,11 @@ from contextunity.core import ContextToken, TokenBuilder, brain_pb2_grpc
 from contextunity.core.sdk import BrainClient
 from contextunity.core.sdk.types import GrpcMetadata
 from contextunity.core.signing import HmacBackend
+from contextunity.core.testing import terminal_trace as _build_terminal_trace
+from contextunity.core.testing import terminal_trace_with_artifact_user as _build_terminal_trace_with_artifact_user
 from contextunity.core.tokens import ProjectBound
 
 from tests.integration_inproc.loopback import open_channel
-from tests.integration_inproc.trace_terminal_harness import (
-    terminal_trace as _build_terminal_trace,
-)
-from tests.integration_inproc.trace_terminal_harness import (
-    terminal_trace_with_artifact_user as _build_terminal_trace_with_artifact_user,
-)
 
 if TYPE_CHECKING:
     from contextunity.core.brain_pb2_grpc import BrainServiceAsyncStub

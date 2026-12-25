@@ -4,20 +4,16 @@ from __future__ import annotations
 
 from hashlib import sha256
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 import pytest
 from contextunity.core import BrainClient, ContextToken, TokenBuilder
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.sdk.payload import get_float, get_json_dict
 from contextunity.core.sdk.types import TerminalTraceWire
+from contextunity.core.testing import terminal_trace
 from contextunity.core.tokens import ProjectBound
 from contextunity.core.trace_inspection import TraceInspectionPage
-
-if TYPE_CHECKING:
-    from integration_inproc.trace_terminal_harness import terminal_trace
-else:
-    from .trace_terminal_harness import terminal_trace
 
 pytestmark = pytest.mark.inproc
 

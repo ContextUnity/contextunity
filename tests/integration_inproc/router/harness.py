@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import copy
 import os
-from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field, replace
 from types import TracebackType
 from typing import TYPE_CHECKING, Literal, Self
 from uuid import UUID
@@ -27,7 +26,6 @@ from contextunity.core import (
 from contextunity.core.config import get_core_config
 from contextunity.core.engram_operations import EngramOperationReceipt, decode_engram_operation_receipt
 from contextunity.core.exceptions import ConfigurationError
-from contextunity.core.manifest.bundle_hash import compute_registration_bundle_hash
 from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.agentic_guidance import InvocationOrigin
 from contextunity.core.sdk.payload import get_str
@@ -35,8 +33,14 @@ from contextunity.core.sdk.responses import TraceFinalizationReceipt, TraceRecor
 from contextunity.core.sdk.types import GrpcMetadata
 from contextunity.core.signing import HmacBackend, reset_signing_backend, set_signing_backend
 from contextunity.core.signing.protocols import AuthBackend
+from contextunity.core.testing import (
+    DEFAULT_GRAPH_KEY,
+    DEFAULT_PROJECT_ID,
+    DEFAULT_TENANT_ID,
+    ManifestBundleBuilder,
+)
 from contextunity.core.tokens import ProjectBound
-from contextunity.core.types import ContextUnitPayload, JsonDict, JsonValue, is_json_dict
+from contextunity.core.types import ContextUnitPayload, JsonDict
 from contextunity.router.core.config import RouterConfig
 from contextunity.router.core.config import get_core_config as get_router_config
 from contextunity.router.core.context import get_current_access_token
@@ -88,9 +92,6 @@ EngramRpcMethod = Literal[
     "ExplainEngramConsolidation",
 ]
 
-DEFAULT_PROJECT_ID = "test-project"
-DEFAULT_TENANT_ID = "tenant-1"
-DEFAULT_GRAPH_KEY = "test_graph"
 DEFAULT_LIVE_REDIS_URL = os.environ.get("CU_TEST_REDIS_URL", "redis://127.0.0.1:6379/15")
 _DEFAULT_MEMORY_REDIS_URL = "redis://inproc-router-harness/0"
 _DEFAULT_PLATFORM_SECRET = "test-secret-1234"
@@ -142,122 +143,6 @@ def _extract_bundle_tenants(bundle: JsonDict, fallback: tuple[str, ...]) -> tupl
         return fallback
     tenants = tuple(item for item in raw_tenants if isinstance(item, str))
     return tenants or fallback
-
-
-def _default_graphs(default_graph: JsonValue) -> JsonDict:
-    graph_key = default_graph if isinstance(default_graph, str) else DEFAULT_GRAPH_KEY
-    return {graph_key: {"builtin": "dispatcher", "router_callbacks": ["allowed_node"]}}
-
-
-@dataclass(frozen=True)
-class ManifestBundleBuilder:
-    """Immutable fluent builder for valid Router registration bundles."""
-
-    project_id: str = DEFAULT_PROJECT_ID
-    allowed_tenants: tuple[str, ...] = (DEFAULT_TENANT_ID,)
-    default_graph: JsonValue = DEFAULT_GRAPH_KEY
-    include_default_graph: bool = True
-    graphs: JsonDict | None = None
-    policy: JsonDict = field(default_factory=dict)
-    services: JsonDict | None = None
-    extra_fields: JsonDict = field(default_factory=dict)
-
-    def _graphs_copy(self) -> JsonDict:
-        base = _default_graphs(self.default_graph) if self.graphs is None else self.graphs
-        return copy.deepcopy(base)
-
-    def with_project(self, project_id: str) -> Self:
-        return replace(self, project_id=project_id)
-
-    def with_tenants(self, *tenants: str) -> Self:
-        return replace(self, allowed_tenants=tenants)
-
-    def with_default_graph(self, default_graph: JsonValue) -> Self:
-        return replace(self, default_graph=copy.deepcopy(default_graph), include_default_graph=True)
-
-    def without_default_graph(self) -> Self:
-        return replace(self, include_default_graph=False)
-
-    def with_graph(
-        self,
-        key: str,
-        spec: JsonValue,
-        *,
-        set_default: bool = False,
-        replace_graphs: bool = False,
-    ) -> Self:
-        graphs: JsonDict = {} if replace_graphs else self._graphs_copy()
-        graphs[key] = copy.deepcopy(spec)
-        if set_default:
-            return replace(self, graphs=graphs, default_graph=key, include_default_graph=True)
-        return replace(self, graphs=graphs)
-
-    def with_graphs(self, graphs: JsonDict, *, default_graph: JsonValue | None = None) -> Self:
-        copied = copy.deepcopy(graphs)
-        if default_graph is not None:
-            return replace(self, graphs=copied, default_graph=copy.deepcopy(default_graph), include_default_graph=True)
-        return replace(self, graphs=copied)
-
-    def with_callbacks(self, graph_key: str, *callbacks: str) -> Self:
-        graphs = self._graphs_copy()
-        existing = graphs.get(graph_key)
-        entry: JsonDict = copy.deepcopy(existing) if is_json_dict(existing) else {"builtin": "dispatcher"}
-        entry["router_callbacks"] = list(callbacks)
-        graphs[graph_key] = entry
-        return replace(self, graphs=graphs)
-
-    def with_federated_tools(
-        self,
-        graph_key: str,
-        tools: Sequence[JsonDict],
-        *,
-        allowed_tools: Sequence[str] | None = None,
-    ) -> Self:
-        graphs = self._graphs_copy()
-        existing = graphs.get(graph_key)
-        entry: JsonDict = copy.deepcopy(existing) if is_json_dict(existing) else {"builtin": "dispatcher"}
-        existing_config = entry.get("config")
-        config: JsonDict = copy.deepcopy(existing_config) if is_json_dict(existing_config) else {}
-        config["federated_tools"] = [copy.deepcopy(tool) for tool in tools]
-        entry["config"] = config
-        graphs[graph_key] = entry
-        policy = copy.deepcopy(self.policy)
-        if allowed_tools is not None:
-            policy["allowed_tools"] = list(allowed_tools)
-        return replace(self, graphs=graphs, policy=policy)
-
-    def with_services(self, services: JsonDict) -> Self:
-        return replace(self, services=copy.deepcopy(services))
-
-    def with_extra_field(self, key: str, value: JsonValue) -> Self:
-        extra_fields = copy.deepcopy(self.extra_fields)
-        extra_fields[key] = copy.deepcopy(value)
-        return replace(self, extra_fields=extra_fields)
-
-    def build(self) -> JsonDict:
-        bundle: JsonDict = {
-            "project_id": self.project_id,
-            "allowed_tenants": list(self.allowed_tenants),
-            "graph": self._graphs_copy(),
-            "policy": copy.deepcopy(self.policy),
-        }
-        if self.include_default_graph:
-            bundle["default_graph"] = copy.deepcopy(self.default_graph)
-        if self.services is not None:
-            bundle["services"] = copy.deepcopy(self.services)
-        for key, value in self.extra_fields.items():
-            bundle[key] = copy.deepcopy(value)
-        return bundle
-
-    def content_hash(self) -> str:
-        payload: dict[str, object] = dict(self.build())
-        return compute_registration_bundle_hash(payload)
-
-    def to_context_unit(self, *, provenance: Sequence[str] | None = None) -> ContextUnit:
-        return ContextUnit(
-            payload={"bundle": self.build()},
-            provenance=list(provenance) if provenance is not None else ["inproc:register_manifest"],
-        )
 
 
 class _PromptEvidenceNode:

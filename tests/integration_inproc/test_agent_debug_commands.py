@@ -12,6 +12,7 @@ from contextunity.cli.client import CLIClient
 from contextunity.core.narrowing import as_json_dict, as_json_dict_list
 from contextunity.core.parsing import json_loads
 from contextunity.core.sdk.payload import get_str
+from contextunity.core.testing import terminal_trace
 from contextunity.core.types import JsonDict
 from contextunity.core.udb import FaultOccurrence, UdbComparisonKey
 from typer.testing import CliRunner
@@ -22,7 +23,6 @@ from tests.integration_inproc.cli_platform_support import (
     signed_local_token,
     stored_local_profile,
 )
-from tests.integration_inproc.trace_terminal_harness import terminal_trace
 
 runner = CliRunner()
 pytestmark = pytest.mark.inproc
