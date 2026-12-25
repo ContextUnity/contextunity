@@ -5,18 +5,6 @@ from __future__ import annotations
 from uuid import UUID, uuid4
 
 import pytest
-from contextunity.core.cell_source import (
-    CellSourceCommand,
-    CellSourceRecord,
-    CellSourceRef,
-    CellSourceSubject,
-    DeleteCellSourceCommand,
-    NormalizationProfile,
-    cell_source_command_hash,
-)
-from psycopg import sql
-from tests.integration.brain.postgres.support import restricted_schema_owner_connection
-
 from contextunity.brain.core.config import reset_core_config, set_core_config
 from contextunity.brain.core.config.main import BrainConfig, SourceLifecycleConfig
 from contextunity.brain.core.exceptions import (
@@ -29,6 +17,18 @@ from contextunity.brain.storage.contracts import BrainStorageProtocol
 from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.postgres.store.helpers import fetch_all
 from contextunity.brain.storage.sqlite import SqliteBrainStore
+from contextunity.core.cell_source import (
+    CellSourceCommand,
+    CellSourceRecord,
+    CellSourceRef,
+    CellSourceSubject,
+    DeleteCellSourceCommand,
+    NormalizationProfile,
+    cell_source_command_hash,
+)
+from psycopg import sql
+
+from tests.integration.brain.postgres.support import restricted_schema_owner_connection
 
 
 async def assert_source_lifecycle_contract(
@@ -37,9 +37,7 @@ async def assert_source_lifecycle_contract(
     tenant_id: str,
     postgres_dsn: str | None = None,
 ) -> None:
-    source = CellSourceRef(
-        source_key="parity-source", source_uri="source://parity-source", kind="knowledge"
-    )
+    source = CellSourceRef(source_key="parity-source", source_uri="source://parity-source", kind="knowledge")
     subject = CellSourceSubject(tenant_id=tenant_id)
     profile = NormalizationProfile(profile_id="knowledge", profile_version="1.0.0")
     created = await store.apply_cell_source_command(
@@ -280,12 +278,12 @@ async def assert_source_lifecycle_contract(
             producer_source_type="documentation",
             max_dependency_rows=100,
         )
-    assert [
-        row["id"] for row in await store.query_cells(tenant_id="_doc", scope_path="docs.managed")
-    ] == [managed_documentation["id"]]
-    assert [
-        row["id"] for row in await store.query_cells(tenant_id="_doc", scope_path="docs.other")
-    ] == [other_documentation["id"]]
+    assert [row["id"] for row in await store.query_cells(tenant_id="_doc", scope_path="docs.managed")] == [
+        managed_documentation["id"]
+    ]
+    assert [row["id"] for row in await store.query_cells(tenant_id="_doc", scope_path="docs.other")] == [
+        other_documentation["id"]
+    ]
     if isinstance(store, SqliteBrainStore):
         with store.get_sqlite_connection() as connection:
             # Deliberate corruption fixture: bypass the application DML guard
@@ -302,9 +300,7 @@ async def assert_source_lifecycle_contract(
         if postgres_dsn is None:
             raise AssertionError("PostgreSQL lifecycle corruption requires the test DSN")
         async with restricted_schema_owner_connection(postgres_dsn, store.schema) as connection:
-            await connection.execute(
-                "ALTER TABLE cell_source_revision_cells DISABLE ROW LEVEL SECURITY"
-            )
+            await connection.execute("ALTER TABLE cell_source_revision_cells DISABLE ROW LEVEL SECURITY")
             try:
                 deleted_manifest = await connection.execute(
                     "DELETE FROM cell_source_revision_cells WHERE revision_id = %(revision_id)s",
@@ -312,12 +308,8 @@ async def assert_source_lifecycle_contract(
                 )
                 assert deleted_manifest.rowcount == 1
             finally:
-                await connection.execute(
-                    "ALTER TABLE cell_source_revision_cells ENABLE ROW LEVEL SECURITY"
-                )
-                await connection.execute(
-                    "ALTER TABLE cell_source_revision_cells FORCE ROW LEVEL SECURITY"
-                )
+                await connection.execute("ALTER TABLE cell_source_revision_cells ENABLE ROW LEVEL SECURITY")
+                await connection.execute("ALTER TABLE cell_source_revision_cells FORCE ROW LEVEL SECURITY")
     else:
         raise AssertionError("Unsupported lifecycle storage backend")
     await store.ensure_schema()
@@ -399,11 +391,7 @@ async def assert_source_lifecycle_contract(
         expected_revision_id=reactivated.revision_id,
         purge=True,
     )
-    set_core_config(
-        BrainConfig(
-            source_lifecycle=SourceLifecycleConfig(purge_enabled=True, max_dependency_rows=50_000)
-        )
-    )
+    set_core_config(BrainConfig(source_lifecycle=SourceLifecycleConfig(purge_enabled=True, max_dependency_rows=50_000)))
     try:
         purged = await SourceLifecycleUseCase(store, purge_policy=AllowPurge()).delete(
             command=purge_command,
@@ -461,8 +449,7 @@ async def _assert_source_physically_absent(
                 (tenant_id, source_key),
             ).fetchone()
             manifests = connection.execute(
-                "SELECT COUNT(*) FROM cell_source_revision_cells "
-                "WHERE tenant_id = ? AND source_id = ?",
+                "SELECT COUNT(*) FROM cell_source_revision_cells WHERE tenant_id = ? AND source_id = ?",
                 (tenant_id, source_key),
             ).fetchone()
             cells = connection.execute(
@@ -596,9 +583,7 @@ async def assert_postgres_purge_fault_rolls_back_and_does_not_leak_authorization
         ),
         producer_source_type="manual",
     )
-    before = await _postgres_source_purge_inventory(
-        store, tenant_id=tenant_id, source_id=created.source_id
-    )
+    before = await _postgres_source_purge_inventory(store, tenant_id=tenant_id, source_id=created.source_id)
     assert before[0] == 1
     assert before[1] == str(created.revision_id)
     assert before[2:] == (1, 1, 1, 0)
@@ -645,24 +630,16 @@ async def assert_postgres_purge_fault_rolls_back_and_does_not_leak_authorization
     finally:
         async with restricted_schema_owner_connection(postgres_dsn, store.schema) as connection:
             await connection.execute(
-                sql.SQL("DROP TRIGGER IF EXISTS {} ON cell_source_revision_cells").format(
-                    sql.Identifier(trigger_name)
-                )
+                sql.SQL("DROP TRIGGER IF EXISTS {} ON cell_source_revision_cells").format(sql.Identifier(trigger_name))
             )
-            await connection.execute(
-                sql.SQL("DROP FUNCTION IF EXISTS {}()").format(sql.Identifier(function_name))
-            )
+            await connection.execute(sql.SQL("DROP FUNCTION IF EXISTS {}()").format(sql.Identifier(function_name)))
     await store.ensure_schema()
-    after = await _postgres_source_purge_inventory(
-        store, tenant_id=tenant_id, source_id=created.source_id
-    )
+    after = await _postgres_source_purge_inventory(store, tenant_id=tenant_id, source_id=created.source_id)
     assert after == before
     remaining = await store.query_cells(tenant_id=tenant_id, scope_path="parity.purge_fault")
     assert [row["content"] for row in remaining] == ["postgres purge fault-injection source"]
     async with await store.tenant_connection(tenant_id) as connection:
-        setting = await connection.execute(
-            "SELECT current_setting('app.source_purge_authorized', true)"
-        )
+        setting = await connection.execute("SELECT current_setting('app.source_purge_authorized', true)")
         assert await setting.fetchone() != ("allow",)
         unauthorized = await connection.execute(
             """
@@ -680,7 +657,5 @@ async def assert_postgres_purge_fault_rolls_back_and_does_not_leak_authorization
             {"tenant_id": tenant_id, "source_id": str(created.source_id)},
         )
         assert unauthorized_cells.rowcount == 0
-    leaked = await _postgres_source_purge_inventory(
-        store, tenant_id=tenant_id, source_id=created.source_id
-    )
+    leaked = await _postgres_source_purge_inventory(store, tenant_id=tenant_id, source_id=created.source_id)
     assert leaked == before

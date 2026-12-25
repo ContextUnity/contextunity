@@ -7,42 +7,22 @@ import json
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 import grpc
 import pytest
-
 from contextunity.router.modules.models.pricing import get_default_model
+
+from tests.integration_inproc.loopback import open_channel, serve_loopback
+from tests.integration_inproc.router_shield_client_grpc_support import (
+    ShieldGrpcHarness,
+    start_shield_grpc_harness,
+)
 
 if TYPE_CHECKING:
     from contextunity.core import ContextToken
     from contextunity.core.sdk.types import GrpcMetadata
     from contextunity.core.types import ContextUnitPayload
-
-    class _ShieldBackend(Protocol):
-        outage_message: str | None
-
-    class ShieldGrpcHarness(Protocol):
-        backend: _ShieldBackend
-        endpoint: str
-        hmac_secret: str
-
-        async def seed_secret(self, path: str, value: str, *, tenant_id: str) -> None: ...
-
-        def close(self) -> None: ...
-
-    def start_shield_grpc_harness(
-        tmp_path: Path,
-        *,
-        production_auth: bool = False,
-        project_permissions: tuple[str, ...] = (),
-        project_tenants: tuple[str, ...] = (),
-    ) -> ShieldGrpcHarness: ...
-else:
-    from tests.integration_inproc.router_shield_client_grpc_support import (
-        ShieldGrpcHarness,
-        start_shield_grpc_harness,
-    )
 
 _PROJECT_ID = "test-project"
 _SECOND_PROJECT_ID = "hidden-project"
@@ -103,9 +83,7 @@ def _registration_bundle(
                 },
             }
         },
-        "policy": {
-            "models": {"llm": {"default": get_default_model(), "fallback": ["inception/mercury-2"]}}
-        },
+        "policy": {"models": {"llm": {"default": get_default_model(), "fallback": ["inception/mercury-2"]}}},
         "services": services,
     }
 
@@ -130,9 +108,7 @@ def _token(
     )
 
 
-async def _shield_registration_token(
-    harness: ShieldGrpcHarness, *, project_id: str, tenant_id: str
-) -> str:
+async def _shield_registration_token(harness: ShieldGrpcHarness, *, project_id: str, tenant_id: str) -> str:
     from contextunity.core import TokenBuilder
     from contextunity.core.signing import HmacBackend
     from contextunity.core.signing.shield_client import request_session_token
@@ -170,7 +146,6 @@ def router_auth_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     from contextunity.core.config.models import SharedSecurityConfig
     from contextunity.core.sdk.identity import reset_project_identity, set_project_identity
     from contextunity.core.signing import reset_signing_backend, set_signing_backend
-
     from contextunity.router.core.config import get_core_config as get_router_config
     from contextunity.router.core.config import reset_core_config as reset_router_config
 
@@ -182,16 +157,12 @@ def router_auth_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(core_config, "local_mode", True)
     monkeypatch.setattr(core_config.redis, "enabled", False)
     monkeypatch.setattr(core_config.redis, "url", "")
-    monkeypatch.setattr(
-        core_config, "security", SharedSecurityConfig(platform_secret="test-secret-1234")
-    )
+    monkeypatch.setattr(core_config, "security", SharedSecurityConfig(platform_secret="test-secret-1234"))
     router_config = get_router_config()
     monkeypatch.setattr(router_config, "local_mode", True)
     monkeypatch.setattr(router_config.redis, "enabled", False)
     monkeypatch.setattr(router_config.redis, "url", "")
-    monkeypatch.setattr(
-        router_config, "security", SharedSecurityConfig(platform_secret="test-secret-1234")
-    )
+    monkeypatch.setattr(router_config, "security", SharedSecurityConfig(platform_secret="test-secret-1234"))
     set_project_identity(project_id=_PROJECT_ID, allowed_tenants=(_TENANT_ID,))
     from contextunity.core.signing import HmacBackend
 
@@ -257,27 +228,19 @@ def router_shield_env(
 @asynccontextmanager
 async def _router_addr() -> AsyncGenerator[str]:
     from contextunity.core import router_pb2_grpc
-
     from contextunity.router.core.config import get_core_config
     from contextunity.router.service.dispatcher_service import DispatcherService
     from contextunity.router.service.interceptors import RouterPermissionInterceptor
 
     config = get_core_config()
-    server = grpc.aio.server(
-        interceptors=[RouterPermissionInterceptor(shield_url=config.shield_url, config=config)]
-    )
-    router_pb2_grpc.add_RouterServiceServicer_to_server(DispatcherService(), server)
-    port = server.add_insecure_port("127.0.0.1:0")
-    await server.start()
-    try:
-        yield f"127.0.0.1:{port}"
-    finally:
-        await server.stop(5.0)
+    async with serve_loopback(
+        lambda server: router_pb2_grpc.add_RouterServiceServicer_to_server(DispatcherService(), server),
+        interceptors=[RouterPermissionInterceptor(shield_url=config.shield_url, config=config)],
+    ) as address:
+        yield address
 
 
-def _metadata(
-    token: ContextToken | str, *, project_id: str, secret: str = "test-secret-1234"
-) -> GrpcMetadata:
+def _metadata(token: ContextToken | str, *, project_id: str, secret: str = "test-secret-1234") -> GrpcMetadata:
     if isinstance(token, str):
         return (("authorization", f"Bearer {token}"),)
     from contextunity.core import create_grpc_metadata_with_token
@@ -345,19 +308,15 @@ async def test_introspection_projects_preserve_registered_projections(
         permissions=(Permissions.ROUTER_INTROSPECT, Permissions.introspect(_PROJECT_ID)),
     )
     async with _router_addr() as address:
-        async with grpc.aio.insecure_channel(address) as channel:
+        async with open_channel(address) as channel:
             assert (
                 get_str(
-                    await _register(
-                        channel, _registration_bundle(), registration_token, project_id=_PROJECT_ID
-                    ),
+                    await _register(channel, _registration_bundle(), registration_token, project_id=_PROJECT_ID),
                     "status",
                 )
                 == "ok"
             )
-            projects = get_json_dict_list(
-                await _introspect(channel, {}, introspection_token), "projects"
-            )
+            projects = get_json_dict_list(await _introspect(channel, {}, introspection_token), "projects")
 
     assert len(projects) == 1
     project = projects[0]
@@ -406,7 +365,7 @@ async def test_introspection_filters_to_requested_visible_project(
         permissions=(Permissions.ROUTER_INTROSPECT, Permissions.introspect(_PROJECT_ID)),
     )
     async with _router_addr() as address:
-        async with grpc.aio.insecure_channel(address) as channel:
+        async with open_channel(address) as channel:
             await _register(
                 channel,
                 _registration_bundle(),
@@ -419,9 +378,7 @@ async def test_introspection_filters_to_requested_visible_project(
                 invisible_registration_token,
                 project_id=_SECOND_PROJECT_ID,
             )
-            projects = get_json_dict_list(
-                await _introspect(channel, {}, introspection_token), "projects"
-            )
+            projects = get_json_dict_list(await _introspect(channel, {}, introspection_token), "projects")
 
     assert [get_str(project, "project_id") for project in projects] == [_PROJECT_ID]
 
@@ -438,11 +395,8 @@ async def test_introspection_empty_and_foreign_project_denial(
         permissions=(Permissions.ROUTER_INTROSPECT, Permissions.introspect(_PROJECT_ID)),
     )
     async with _router_addr() as address:
-        async with grpc.aio.insecure_channel(address) as channel:
-            assert (
-                get_json_dict_list(await _introspect(channel, {}, introspection_token), "projects")
-                == []
-            )
+        async with open_channel(address) as channel:
+            assert get_json_dict_list(await _introspect(channel, {}, introspection_token), "projects") == []
             with pytest.raises(grpc.aio.AioRpcError) as denied:
                 await _introspect(channel, {"project_id": _SECOND_PROJECT_ID}, introspection_token)
 
@@ -455,7 +409,6 @@ async def test_prompt_lookup_fails_closed_for_tenant_and_identity(
 ) -> None:
     from contextunity.core import compute_prompt_version
     from contextunity.core.sdk.payload import get_json_dict
-
     from contextunity.router.cortex.prompt_source import shield_prompt_path
 
     version = compute_prompt_version(_PROMPT_CONTENT)
@@ -467,12 +420,10 @@ async def test_prompt_lookup_fails_closed_for_tenant_and_identity(
     )
     await router_shield_env.seed_secret(prompt_path, _PROMPT_CONTENT, tenant_id=_SHIELD_TENANT_ID)
     async with _router_addr() as address:
-        async with grpc.aio.insecure_channel(address) as channel:
+        async with open_channel(address) as channel:
             await _register(
                 channel,
-                _registration_bundle(
-                    project_id="router", prompt_version=version, tenant_id=_SHIELD_TENANT_ID
-                ),
+                _registration_bundle(project_id="router", prompt_version=version, tenant_id=_SHIELD_TENANT_ID),
                 registration_token,
                 project_id="router",
             )

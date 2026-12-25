@@ -12,7 +12,7 @@ from contextunity.core.engrams import EngramCommand, EngramEvidenceUuidRef, Engr
 from contextunity.core.parsing import json_dumps
 from contextunity.core.search_cells import SearchScope, terminal_project_scope_path
 from services.brain.tests.conftest import EngramSubjectFactory
-from tests.integration.brain.engram_test_support import TENANT_ID, USER_ID, source_cell
+from services.brain.tests.engram_evidence_test_support import TENANT_ID, USER_ID, source_cell
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams import EngramCurator, EngramPolicySettings

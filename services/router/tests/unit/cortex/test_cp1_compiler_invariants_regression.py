@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Awaitable, Callable
 from operator import methodcaller
 from typing import Protocol, TypeGuard, runtime_checkable
 
-import grpc
 import pytest
-from contextunity.core import ContextUnit, contextunit_pb2, router_pb2_grpc
 from contextunity.core.exceptions import PlatformServiceError, SecurityError
 from contextunity.core.manifest.models import ContextUnityProject
 from contextunity.core.tokens import ContextToken
-from contextunity.core.types import ContextUnitPayload, is_object_dict
+from contextunity.core.types import is_object_dict
 from langchain_core.runnables import RunnableLambda
 from pydantic import ValidationError
 
@@ -27,7 +24,6 @@ from contextunity.router.cortex.compiler.types import (
 )
 from contextunity.router.cortex.events import BrainEvent
 from contextunity.router.cortex.types import GraphState
-from contextunity.router.modules.models.pricing import get_default_model
 
 
 @runtime_checkable
@@ -65,39 +61,6 @@ def _blackboard_nodes_and_edges() -> tuple[list[CompilerNodeSpec], list[Compiler
 
 def _brain_manifest() -> ProjectManifest:
     return {"services": {"brain": {"enabled": True}}}
-
-
-@asynccontextmanager
-async def _public_router_address() -> AsyncGenerator[str]:
-    """Run the production router service behind its public grpc method."""
-    from contextunity.router.service.dispatcher_service import DispatcherService
-
-    server = grpc.aio.server()
-    router_pb2_grpc.add_RouterServiceServicer_to_server(DispatcherService(), server)
-    port = server.add_insecure_port("127.0.0.1:0")
-    await server.start()
-    try:
-        yield f"127.0.0.1:{port}"
-    finally:
-        await server.stop(0)
-
-
-def _root_tools_bundle() -> ContextUnitPayload:
-    return {
-        "project_id": "tenant_a",
-        "allowed_tenants": ["tenant_a"],
-        "tools": [],
-        "default_graph": "main",
-        "graph": {
-            "main": {
-                "nodes": [{"name": "process", "type": "llm", "model": get_default_model()}],
-                "edges": [
-                    {"from_node": "__start__", "to_node": "process"},
-                    {"from_node": "process", "to_node": "__end__"},
-                ],
-            }
-        },
-    }
 
 
 def _graph_state() -> GraphState:
@@ -189,26 +152,6 @@ class TestBlackboardCompilerSecurity:
 
         with pytest.raises(RouterGraphBuilderError):
             build_local_graph(nodes, edges, _brain_manifest())
-
-    @pytest.mark.asyncio
-    @pytest.mark.inproc
-    async def test_public_register_manifest_rejects_root_tools_before_graph_compilation(
-        self,
-    ) -> None:
-        async with _public_router_address() as address:
-            async with grpc.aio.insecure_channel(address) as channel:
-                register = channel.unary_unary(
-                    "/contextunity.router.RouterService/RegisterManifest",
-                    request_serializer=contextunit_pb2.ContextUnit.SerializeToString,
-                    response_deserializer=contextunit_pb2.ContextUnit.FromString,
-                )
-                request = ContextUnit(payload={"bundle": _root_tools_bundle()}).to_protobuf(
-                    contextunit_pb2
-                )
-                with pytest.raises(grpc.aio.AioRpcError) as error:
-                    await register(request)
-
-        assert error.value.code() is grpc.StatusCode.PERMISSION_DENIED
 
 
 class TestToolResultTelemetryShape:

@@ -16,6 +16,8 @@ from contextunity.core.token_utils import verify_token_string
 from contextunity.core.tokens import ContextToken
 from contextunity.core.types import ContextUnitPayload
 
+from tests.integration_inproc.loopback import serve_loopback
+
 
 @dataclass(frozen=True)
 class OperatorClientRequest:
@@ -69,24 +71,16 @@ class OperatorClientGrpcServer:
         project_id = as_str(operator_request.payload.get("project_id"))
         tenant_id = as_str(operator_request.payload.get("tenant_id"))
         if not project_id or not tenant_id:
-            await context.abort(
-                grpc.StatusCode.INVALID_ARGUMENT, "prompt lookup requires project and tenant"
-            )
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "prompt lookup requires project and tenant")
         if not operator_request.token.has_permission(Permissions.ROUTER_INTROSPECT):
-            await context.abort(
-                grpc.StatusCode.PERMISSION_DENIED, "prompt lookup requires introspection"
-            )
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, "prompt lookup requires introspection")
         if not has_introspection_access(operator_request.token.permissions, project_id):
-            await context.abort(
-                grpc.StatusCode.PERMISSION_DENIED, "prompt lookup requires project introspection"
-            )
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, "prompt lookup requires project introspection")
         if not operator_request.token.can_access_tenant(tenant_id):
-            await context.abort(
-                grpc.StatusCode.PERMISSION_DENIED, "prompt lookup tenant is outside scope"
-            )
-        response: contextunit_pb2.ContextUnit = ContextUnit(
-            payload={"prompt_lookup": self._prompt_lookup}
-        ).to_protobuf(contextunit_pb2)
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, "prompt lookup tenant is outside scope")
+        response: contextunit_pb2.ContextUnit = ContextUnit(payload={"prompt_lookup": self._prompt_lookup}).to_protobuf(
+            contextunit_pb2
+        )
         return response
 
     async def QueryCells(
@@ -110,7 +104,6 @@ async def operator_client_grpc_server(
         platform_secret=platform_secret,
         prompt_lookup=prompt_lookup,
     )
-    server = grpc.aio.server()
     router_handler = grpc.method_handlers_generic_handler(
         "contextunity.router.RouterService",
         {
@@ -131,12 +124,9 @@ async def operator_client_grpc_server(
             )
         },
     )
-    server.add_generic_rpc_handlers((router_handler, brain_handler))
-    port = server.add_insecure_port("127.0.0.1:0")
-    if not port:
-        raise RuntimeError("operator client gRPC server did not bind a port")
-    await server.start()
-    try:
-        yield f"127.0.0.1:{port}", servicer
-    finally:
-        await server.stop(0)
+    async with serve_loopback(
+        lambda server: server.add_generic_rpc_handlers((router_handler, brain_handler))
+    ) as address:
+        if address.endswith(":0"):
+            raise RuntimeError("operator client gRPC server did not bind a port")
+        yield address, servicer

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 import grpc.aio
 from contextunity.core import contextunit_pb2
+from contextunity.core.grpc_utils import create_channel as _production_create_channel
 from contextunity.core.sdk import ContextUnit
 
 from contextunity.router.core.config.main import RouterConfig
@@ -22,7 +23,7 @@ class UnavailableShieldClient:
 
 @dataclass
 class ShieldChannelRecorder:
-    """Record concrete gRPC channel creation without starting a server."""
+    """Record channels built by Core ``create_channel`` without starting a server."""
 
     targets: list[str] = field(default_factory=list)
     channels: list[grpc.aio.Channel] = field(default_factory=list)
@@ -34,9 +35,10 @@ class ShieldChannelRecorder:
         *,
         tls_server_name_override: str | None = None,
     ) -> grpc.aio.Channel:
-        _ = config, tls_server_name_override
         self.targets.append(target)
-        channel = grpc.aio.insecure_channel(target)
+        channel = _production_create_channel(
+            target, config, tls_server_name_override=tls_server_name_override
+        )
         self.channels.append(channel)
         return channel
 

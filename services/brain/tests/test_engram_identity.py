@@ -16,7 +16,7 @@ from contextunity.core.engrams import (
     RejectEngramInput,
 )
 from services.brain.tests.conftest import EngramSubjectFactory
-from tests.integration.brain.engram_test_support import (
+from services.brain.tests.engram_evidence_test_support import (
     TENANT_ID,
     USER_ID,
     advance_source_cell,

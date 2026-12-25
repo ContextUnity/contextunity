@@ -18,16 +18,14 @@ from contextunity.core.permissions import Permissions
 from contextunity.core.search_cells import SearchCellsItem
 from pydantic import TypeAdapter
 
+from services.brain.tests.engram_evidence_test_support import TENANT_ID, engram_command, source_cell_id
 from tests.integration.brain.engram_test_support import (
     PLATFORM_SECRET,
-    TENANT_ID,
     brain_client,
     brain_server,
     brain_service,
-    engram_command,
     engram_config,
     serialized_test_token,
-    source_cell_id,
 )
 
 pytestmark = pytest.mark.integration

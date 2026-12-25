@@ -22,7 +22,7 @@ from contextunity.core.engrams import (
     EngramKind,
     ProposeEngramInput,
 )
-from tests.integration.brain.engram_test_support import TENANT_ID, USER_ID
+from services.brain.tests.engram_evidence_test_support import TENANT_ID, USER_ID
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject

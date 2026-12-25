@@ -13,7 +13,7 @@ from contextunity.core.engrams import (
     EngramKind,
     ProposeEngramInput,
 )
-from tests.integration.brain.engram_test_support import (
+from services.brain.tests.engram_evidence_test_support import (
     TENANT_ID,
     UNAVAILABLE_EVIDENCE_KINDS,
     USER_ID,

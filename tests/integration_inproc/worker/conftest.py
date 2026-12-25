@@ -18,8 +18,8 @@ from tests.integration_inproc.worker.recording_engine import SECRET
 def hmac_tokens(monkeypatch: pytest.MonkeyPatch) -> Iterator[TokenBuilder]:
     reset_auth_context()
     reset_core_config()
-    monkeypatch.setenv("CU_PLATFORMSECRET", SECRET)
-    monkeypatch.setenv("CU_PROJECTSECRET", "")
+    monkeypatch.setenv("CU_PLATFORM_SECRET", SECRET)
+    monkeypatch.setenv("CU_PROJECT_SECRET", "")
     monkeypatch.setenv("CU_SHIELD_GRPC_URL", "")
     config = get_core_config()
     monkeypatch.setattr(config.security, "platform_secret", SECRET)

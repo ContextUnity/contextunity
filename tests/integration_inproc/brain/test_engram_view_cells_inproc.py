@@ -17,15 +17,12 @@ from contextunity.core.narrowing import as_json_dict, as_json_dict_list, json_di
 from contextunity.core.parsing import json_dumps
 from contextunity.core.permissions import Permissions
 
+from services.brain.tests.engram_evidence_test_support import TENANT_ID, USER_ID, engram_command, source_cell_id
 from tests.integration.brain.engram_test_support import (
-    TENANT_ID,
-    USER_ID,
     brain_client,
     brain_server,
     brain_service,
-    engram_command,
     engram_verified_subject,
-    source_cell_id,
 )
 from tests.integration.brain.engram_test_support import engram_config as make_engram_config
 

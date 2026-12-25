@@ -45,13 +45,8 @@ from contextunity.router.toon_evaluation import (
     evaluate_paired_scenarios,
 )
 
-from tests.integration.brain.engram_test_support import (
-    brain_server,
-    brain_service,
-    engram_command,
-    engram_config,
-    source_cell_id,
-)
+from services.brain.tests.engram_evidence_test_support import engram_command, source_cell_id
+from tests.integration.brain.engram_test_support import brain_server, brain_service, engram_config
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 

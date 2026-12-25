@@ -20,10 +20,9 @@ from contextunity.core.signing import (
 )
 from contextunity.router.service.shield_client import shield_get_secret, shield_verify_secret
 
+from services.router.tests.unit.cortex.prompt_source_test_support import PROJECT_ID, TENANT_ID
 from tests.integration_inproc.router_shield_client_grpc_support import (
-    PROJECT_ID,
     PROMPT_PATH,
-    TENANT_ID,
     ShieldGrpcHarness,
     start_shield_grpc_harness,
 )

@@ -17,7 +17,7 @@ from contextunity.core.context_retrieval import RetrieveContextBudget, RetrieveC
 from contextunity.core.engrams import EngramRecord
 from contextunity.core.search_cells import SearchCellsRequest, SearchCellsResult
 
-from tests.integration.brain.engram_test_support import TENANT_ID
+from services.brain.tests.engram_evidence_test_support import TENANT_ID
 from tests.integration_inproc.brain.retrieve_context_support import (
     context_request,
     retrieval_harness,

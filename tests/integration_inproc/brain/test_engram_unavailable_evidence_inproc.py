@@ -14,16 +14,14 @@ from contextunity.core.engrams import EngramCommand, EngramKind, ProposeEngramIn
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.permissions import Permissions
 
-from tests.integration.brain.engram_test_support import (
+from services.brain.tests.engram_evidence_test_support import (
     TENANT_ID,
     UNAVAILABLE_EVIDENCE_KINDS,
     UnavailableEvidenceKind,
-    brain_client,
-    brain_server,
-    brain_service,
     source_cell_id,
     unavailable_evidence,
 )
+from tests.integration.brain.engram_test_support import brain_client, brain_server, brain_service
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 Operation = Literal["command", "proposal"]

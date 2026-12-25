@@ -14,7 +14,7 @@ from contextunity.router.core.context import (
     reset_provenance_accumulator,
     set_current_access_token,
 )
-from contextunity.router.cortex.types import GraphState, StateUpdate
+from contextunity.router.cortex.types import GraphState, StateUpdate, require_graph_state
 
 # ── Fixtures ──────────────────────────────────────────────────────────────
 
@@ -124,12 +124,54 @@ class RecordingBrainClient:
         return object()
 
 
+def _state(
+    *,
+    prompt: str | None = None,
+    signature: str | None = None,
+    shield_enabled: bool = False,
+    alternate_prompt: str | None = None,
+    prompt_version: str | None = None,
+    graph_scoped: bool = False,
+    project_id: str = "test-project",
+    tenant_id: str = "default",
+) -> GraphState:
+    node: dict[str, object] = {"name": "planner"}
+    if signature is not None:
+        node["prompt_signature"] = signature
+    if prompt_version is not None:
+        node["prompt_version"] = prompt_version
+    graphs: dict[str, object] = {
+        "default": {
+            "config": {"planner_prompt": prompt} if prompt is not None else {},
+            "nodes": [node] if graph_scoped else [],
+        }
+    }
+    if alternate_prompt is not None:
+        graphs["other"] = {
+            "config": {"planner_prompt": alternate_prompt},
+            "nodes": [],
+        }
+    project_config: dict[str, object] = {
+        "project_id": project_id,
+        "allowed_tenants": [tenant_id],
+        "nodes": [node],
+        "graph": graphs,
+    }
+    if shield_enabled:
+        project_config["services"] = {"shield": {"enabled": True}}
+    metadata: dict[str, object] = {"project_config": project_config}
+    if graph_scoped:
+        metadata["graph_name"] = f"project:{project_id}:default"
+    return require_graph_state({"state": "init", "metadata": metadata})
+
+
 __all__ = [
     "_async_node",
     "_attenuation_entries",
     "_enable_post_node_recording",
     "_set_multi_tenant_token",
     "_set_token",
+    "_state",
     "_sync_node",
     "_tenant_scope_default",
     "RecordingBrainClient",

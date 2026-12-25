@@ -30,12 +30,8 @@ from contextunity.router.cortex.compiler.platform_tools.brain.executors import b
 from contextunity.router.cortex.compiler.platform_tools.brain.schemas import BrainGetEngramConfig
 from contextunity.router.cortex.types import GraphState
 
-from tests.integration.brain.engram_test_support import (
-    brain_server,
-    brain_service,
-    engram_command,
-    source_cell_id,
-)
+from services.brain.tests.engram_evidence_test_support import engram_command, source_cell_id
+from tests.integration.brain.engram_test_support import brain_server, brain_service
 from tests.integration.brain.engram_test_support import engram_config as make_engram_config
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]

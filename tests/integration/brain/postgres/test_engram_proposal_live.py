@@ -25,7 +25,7 @@ from contextunity.core.permissions import Permissions
 from contextunity.core.tokens import ProjectBound, TokenBuilder
 from psycopg import AsyncConnection, errors, sql
 
-from tests.integration.brain.engram_test_support import (
+from services.brain.tests.engram_evidence_test_support import (
     TENANT_ID,
     USER_ID,
     advance_edge,

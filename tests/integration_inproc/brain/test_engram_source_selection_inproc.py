@@ -7,12 +7,7 @@ from datetime import timedelta
 import pytest
 from contextunity.core.engram_sources import SelectEngramSourcesReceipt, SelectEngramSourcesRequest
 
-from tests.integration.brain.engram_test_support import (
-    TENANT_ID,
-    EdgeFixture,
-    SourceCellFixture,
-    create_edge,
-)
+from services.brain.tests.engram_evidence_test_support import TENANT_ID, EdgeFixture, SourceCellFixture, create_edge
 from tests.integration_inproc.brain.engram_operation_support import (
     TENANT_AUDIENCE,
     engram_operation_harness,

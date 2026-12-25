@@ -10,7 +10,7 @@ import pytest
 from contextunity.core.cell_edges import CellEdgeRevisionRef, UuidCellEdgeEvidenceRef
 from contextunity.core.engrams import EngramCommand, EngramKind
 from services.brain.tests.conftest import EngramSubjectFactory
-from tests.integration.brain.engram_test_support import create_edge, source_cell
+from services.brain.tests.engram_evidence_test_support import create_edge, source_cell
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.dependency_index import EngramCellEdgeSubjectReceipt

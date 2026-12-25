@@ -24,7 +24,7 @@ from contextunity.core.engrams import (
 from contextunity.core.permissions import Permissions
 from contextunity.core.tokens import ProjectBound, TokenBuilder
 
-from tests.integration.brain.engram_test_support import USER_ID, engram_command, source_cell
+from services.brain.tests.engram_evidence_test_support import USER_ID, engram_command, source_cell
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
 

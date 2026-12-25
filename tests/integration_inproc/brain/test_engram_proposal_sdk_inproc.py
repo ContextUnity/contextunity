@@ -25,17 +25,19 @@ from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.permissions import Permissions
 from contextunity.core.search_cells import SearchScope
 
-from tests.integration.brain.engram_test_support import (
+from services.brain.tests.engram_evidence_test_support import (
     TENANT_ID,
     USER_ID,
     advance_source_cell,
+    delete_source_cell,
+    source_cell,
+    source_cell_id,
+)
+from tests.integration.brain.engram_test_support import (
     brain_client,
     brain_server,
     brain_service,
-    delete_source_cell,
     engram_verified_subject,
-    source_cell,
-    source_cell_id,
 )
 from tests.integration.brain.engram_test_support import (
     engram_config as make_engram_config,

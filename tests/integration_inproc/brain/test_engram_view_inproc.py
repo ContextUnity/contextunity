@@ -20,15 +20,14 @@ from contextunity.core.engrams import EngramCommand, EngramEvidenceUuidRef, Engr
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.permissions import Permissions
 
-from tests.integration.brain.engram_test_support import (
+from services.brain.tests.engram_evidence_test_support import (
     advance_source_cell,
-    brain_service,
     create_edge,
     engram_command,
-    engram_verified_subject,
     source_cell,
     source_cell_id,
 )
+from tests.integration.brain.engram_test_support import brain_service, engram_verified_subject
 from tests.integration_inproc.brain.harness import BrainHarness
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]

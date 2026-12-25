@@ -20,7 +20,7 @@ from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.contextunit import ContextUnit
 from contextunity.core.search_cells import SearchScope
 
-from tests.integration.brain.engram_test_support import TENANT_ID
+from services.brain.tests.engram_evidence_test_support import TENANT_ID
 from tests.integration_inproc.brain.engram_operation_support import (
     PROJECT_AUDIENCE,
     PROJECT_ID,

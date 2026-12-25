@@ -27,9 +27,9 @@ from contextunity.core.engrams import (
 from contextunity.core.parsing import json_dumps, json_loads
 from contextunity.core.search_cells import SearchScope
 from contextunity.core.types import is_object_dict
+from services.brain.tests.engram_evidence_test_support import create_edge, source_cell
 from services.brain.tests.engram_sqlite_test_support import command as engram_command
 from services.brain.tests.engram_sqlite_test_support import source_managed_cell
-from tests.integration.brain.engram_test_support import create_edge, source_cell
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.curator import EngramCurator, EngramPolicySettings

@@ -20,8 +20,8 @@ from contextunity.core.engram_sources import (
     SetTenantEngramAuthorityInput,
 )
 
+from services.brain.tests.engram_evidence_test_support import create_edge
 from services.brain.tests.engram_source_purge_support import advance_source, apply_source
-from tests.integration.brain.engram_test_support import create_edge
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
 

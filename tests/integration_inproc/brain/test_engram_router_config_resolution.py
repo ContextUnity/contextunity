@@ -26,13 +26,8 @@ from contextunity.router.cortex.compiler.node_executors.platform import make_pla
 from contextunity.router.cortex.compiler.types import coerce_compiler_node_spec
 from contextunity.router.cortex.types import GraphState, NodeFunc, require_graph_state
 
-from tests.integration.brain.engram_test_support import (
-    TENANT_ID,
-    USER_ID,
-    engram_command,
-    engram_verified_subject,
-    source_cell_id,
-)
+from services.brain.tests.engram_evidence_test_support import TENANT_ID, USER_ID, engram_command, source_cell_id
+from tests.integration.brain.engram_test_support import engram_verified_subject
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 

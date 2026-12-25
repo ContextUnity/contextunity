@@ -16,10 +16,10 @@ from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.permissions import Permissions
 from contextunity.core.tokens import ProjectBound, TokenBuilder
 
+from services.brain.tests.engram_evidence_test_support import create_edge
 from services.brain.tests.engram_source_purge_support import apply_source as apply_source_for_audit
 from services.brain.tests.engram_source_purge_support import command as command_for_audit
 from services.brain.tests.engram_source_purge_support import purge as purge_for_audit
-from tests.integration.brain.engram_test_support import create_edge
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
 

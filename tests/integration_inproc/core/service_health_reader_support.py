@@ -80,7 +80,14 @@ def degradation_signal() -> ServiceDegradationSignal:
 
 
 def patch_discover(monkeypatch: pytest.MonkeyPatch, rows: list[ServiceInfo]) -> None:
-    def discover(**_kwargs: object) -> list[ServiceInfo]:
+    def discover(
+        service_type: str | None = None,
+        tenant_id: str | None = None,
+        redis_url: str | None = None,
+        *,
+        max_results: int | None = None,
+    ) -> list[ServiceInfo]:
+        _ = service_type, tenant_id, redis_url, max_results
         return list(rows)
 
     monkeypatch.setattr(reader_module, "discover_services", discover)

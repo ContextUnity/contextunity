@@ -14,13 +14,8 @@ from contextunity.core.engrams import EngramCommand, EngramQuery, EngramRecord
 from contextunity.core.permissions import Permissions
 from contextunity.core.search_cells import SearchScope
 
-from tests.integration.brain.engram_test_support import (
-    TENANT_ID,
-    USER_ID,
-    engram_command,
-    engram_verified_subject,
-    source_cell,
-)
+from services.brain.tests.engram_evidence_test_support import TENANT_ID, USER_ID, engram_command, source_cell
+from tests.integration.brain.engram_test_support import engram_verified_subject
 from tests.integration_inproc.brain.harness import BrainHarness
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]

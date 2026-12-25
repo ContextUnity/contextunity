@@ -32,13 +32,8 @@ from contextunity.core.sdk.clients.brain import BrainClient
 from contextunity.core.search_cells import terminal_project_scope_path
 from contextunity.core.signing import HmacBackend
 
-from tests.integration.brain.engram_test_support import (
-    TENANT_ID,
-    EdgeFixture,
-    SourceCellFixture,
-    engram_config,
-    source_cell,
-)
+from services.brain.tests.engram_evidence_test_support import TENANT_ID, EdgeFixture, SourceCellFixture, source_cell
+from tests.integration.brain.engram_test_support import engram_config
 from tests.integration_inproc.brain.harness import BrainHarness
 
 type EngramAudience = ProjectEngramAudience | TenantEngramAudience

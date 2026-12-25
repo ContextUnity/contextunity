@@ -9,7 +9,7 @@ from contextunity.core.token_utils import serialize_token
 from contextunity.core.tokens import PlatformBound, TokenBuilder
 from contextunity.forge.data import prompt_owner_client
 
-from services.forge.tests.support.operator_client_grpc import operator_client_grpc_server
+from tests.integration_inproc.forge.operator_client_grpc import operator_client_grpc_server
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 

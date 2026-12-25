@@ -30,9 +30,8 @@ from contextunity.shield.secrets.models import SecretMeta, SecretValue
 from contextunity.shield.service.handlers.secrets import SecretsHandler
 from contextunity.shield.service.interceptors import RPC_PERMISSION_MAP, ShieldPermissionInterceptor
 from contextunity.shield.service.shield_service import ShieldService
+from services.router.tests.unit.cortex.prompt_source_test_support import PROJECT_ID, TENANT_ID
 
-PROJECT_ID = "router"
-TENANT_ID = "tenant-a"
 PROMPT_PATH = f"{PROJECT_ID}/prompts/planner"
 
 

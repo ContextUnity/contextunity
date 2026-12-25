@@ -13,7 +13,7 @@ from uuid import uuid4
 import pytest
 from contextunity.brain.storage.postgres import PostgresBrainStore
 
-from services.brain.tests.backend_contract_source_lifecycle_support import (
+from .backend_contract_source_lifecycle_support import (
     assert_postgres_purge_fault_rolls_back_and_does_not_leak_authorization,
     assert_source_lifecycle_contract,
 )

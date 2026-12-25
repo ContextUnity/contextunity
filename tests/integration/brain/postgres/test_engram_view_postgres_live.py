@@ -28,8 +28,8 @@ from contextunity.core.tokens import ProjectBound, TokenBuilder
 from psycopg import AsyncConnection, errors, sql
 from psycopg.types.json import Jsonb
 
+from services.brain.tests.engram_evidence_test_support import create_edge
 from services.brain.tests.engram_source_purge_support import apply_source, command
-from tests.integration.brain.engram_test_support import create_edge
 from tests.integration.brain.postgres.support import disposable_postgres_database, migrated_postgres_store
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]

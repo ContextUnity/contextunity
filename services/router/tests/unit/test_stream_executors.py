@@ -7,12 +7,10 @@ from hashlib import sha256
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
-import grpc
 import pytest
 from contextunity.core import (
     ContextUnit,
     contextunit_pb2,
-    router_pb2_grpc,
 )
 from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.exceptions import SecurityError
@@ -34,6 +32,8 @@ from contextunity.router.core.context import reset_current_access_token, set_cur
 from contextunity.router.modules.observability.tool_effects import ToolAdapterTerminalError
 from contextunity.router.service.dispatcher_service import DispatcherService
 from contextunity.router.service.stream_executors import DeliveryUnknownError, StreamExecutorManager
+
+from .stream_iterator_test_support import _AsyncIterator
 
 
 @pytest.fixture
@@ -387,39 +387,6 @@ async def test_pending_budget_fails_closed_via_config(caller_token: ContextToken
     first.cancel()
     with pytest.raises(asyncio.CancelledError):
         await first
-
-
-class _AsyncIterator:
-    def __init__(self, messages: list[contextunit_pb2.ContextUnit]) -> None:
-        self._messages = messages
-
-    def __aiter__(self) -> _AsyncIterator:
-        return self
-
-    async def __anext__(self) -> contextunit_pb2.ContextUnit:
-        if not self._messages:
-            raise StopAsyncIteration
-        return self._messages.pop(0)
-
-
-@pytest.mark.asyncio
-@pytest.mark.inproc
-async def test_tool_executor_stream_aborts_unauthenticated_over_generated_grpc_service() -> None:
-    server = grpc.aio.server()
-    router_pb2_grpc.add_RouterServiceServicer_to_server(DispatcherService(), server)
-    port = server.add_insecure_port("127.0.0.1:0")
-    assert port != 0
-    await server.start()
-    channel = grpc.aio.insecure_channel(f"127.0.0.1:{port}")
-    try:
-        stream = router_pb2_grpc.RouterServiceStub(channel).ToolExecutorStream(_AsyncIterator([]))
-        with pytest.raises(grpc.aio.AioRpcError) as raised:
-            async for _response in stream:
-                raise AssertionError("unauthenticated stream yielded a response")
-        assert raised.value.code() is grpc.StatusCode.UNAUTHENTICATED
-    finally:
-        await channel.close()
-        await server.stop(0)
 
 
 @pytest.mark.asyncio

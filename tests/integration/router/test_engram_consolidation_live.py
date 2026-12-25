@@ -41,14 +41,13 @@ from contextunity.router.service.server import (
     start_consolidation_timer_if_enabled,
 )
 
+from services.brain.tests.engram_evidence_test_support import TENANT_ID, source_cell
 from tests.integration.brain.engram_test_support import (
     PLATFORM_SECRET,
-    TENANT_ID,
     brain_client,
     brain_server,
     brain_service,
     engram_config,
-    source_cell,
 )
 from tests.integration_inproc.router_registration_push_support import RegistrationClient
 

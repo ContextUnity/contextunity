@@ -14,6 +14,7 @@ from contextunity.core.engrams import (
     EngramKind,
     EngramRecord,
 )
+from services.brain.tests.engram_evidence_test_support import create_edge
 from services.brain.tests.engram_source_purge_support import advance_source as _advance_source
 from services.brain.tests.engram_source_purge_support import apply_source as _apply_source
 from services.brain.tests.engram_source_purge_support import command as _command
@@ -21,7 +22,6 @@ from services.brain.tests.engram_source_purge_support import purge as _purge
 from services.brain.tests.engram_source_purge_support import (
     sqlite_purge_reconciliation_snapshot as _purge_reconciliation_snapshot,
 )
-from tests.integration.brain.engram_test_support import create_edge
 
 from contextunity.brain.core.exceptions import BrainValidationError, SourceLifecycleStateError
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject

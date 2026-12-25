@@ -31,11 +31,11 @@ from contextunity.core.engrams import (
 from contextunity.core.permissions import Permissions
 from contextunity.core.tokens import ProjectBound, TokenBuilder
 
+from services.brain.tests.engram_evidence_test_support import create_edge
 from services.brain.tests.engram_source_purge_support import advance_source as _advance_source
 from services.brain.tests.engram_source_purge_support import apply_source as _apply_source
 from services.brain.tests.engram_source_purge_support import command as _command
 from services.brain.tests.engram_source_purge_support import purge as _purge
-from tests.integration.brain.engram_test_support import create_edge
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
 

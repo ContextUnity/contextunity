@@ -23,7 +23,7 @@ from contextunity.core.permissions import Permissions
 from contextunity.core.tokens import ProjectBound, TokenBuilder
 from psycopg import AsyncConnection, errors, sql
 
-from ..engram_test_support import TENANT_ID, USER_ID, engram_command, source_cell_id
+from services.brain.tests.engram_evidence_test_support import TENANT_ID, USER_ID, engram_command, source_cell_id
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
 

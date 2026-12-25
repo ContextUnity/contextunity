@@ -869,27 +869,10 @@ rules:
     invariant: INV-TEST-UNIT-NO-INTEGRATION-IMPORT
     severity: error
     kind: forbid_dependency
+    include_tests: true
+    edge_kinds: [imports]
     from:
       zones: [tests_service_suites]
-      exclude_paths:
-        - "services/brain/tests/backend_contract_source_lifecycle_support.py"
-        - "services/brain/tests/test_braincell_hash_preflight.py"
-        - "services/brain/tests/test_engram_cell_edge_scope_ceiling.py"
-        - "services/brain/tests/test_engram_edge_subject_receipts.py"
-        - "services/brain/tests/test_engram_identity.py"
-        - "services/brain/tests/test_engram_proposals.py"
-        - "services/brain/tests/test_engram_redaction.py"
-        - "services/brain/tests/test_engram_reverse_index_rollback.py"
-        - "services/brain/tests/test_engram_scope_ceiling.py"
-        - "services/brain/tests/test_engram_source_purge.py"
-        - "services/brain/tests/test_engram_source_purge_audit.py"
-        - "services/brain/tests/test_engram_udb_reporter.py"
-        - "services/brain/tests/test_engram_unavailable_evidence.py"
-        - "services/brain/tests/test_engram_view.py"
-        - "services/brain/tests/test_synapse_row_contract.py"
-        - "services/router/tests/manifest/test_introspect_registrations.py"
-        - "services/router/tests/unit/cortex/test_prompt_source.py"
-        - "services/router/tests/unit/cortex/test_secure_node_prompt_integrity.py"
     to:
       zones: [tests_inproc, tests_integration]
     message: "Service and package unit suites must not import tests/integration* directly; keep shared fixtures in the owning service suite"
@@ -898,29 +881,23 @@ rules:
     invariant: INV-TEST-UNIT-NO-RAW-GRPC
     severity: error
     kind: ast_pattern
+    include_tests: true
     from:
-      zones: [tests_unit]
+      zones: [tests_service_suites]
       languages: ["python"]
-      exclude_paths:
-        - "services/router/tests/unit/cortex/test_cp1_compiler_invariants_regression.py"
-        - "services/router/tests/unit/shield_check_test_support.py"
-        - "services/router/tests/unit/test_stream_executors.py"
     ast_pattern: "grpc.aio.server($$$ARGS)"
-    message: "Unit tests must not construct grpc.aio.server; move transport tests to tests/integration_inproc/ behind domain harnesses"
+    message: "Service and package suites must not construct grpc.aio.server; move transport tests to tests/integration_inproc/ behind domain harnesses"
 
   - id: ARCH-TEST-UNIT-NO-RAW-GRPC-CHANNEL
     invariant: INV-TEST-UNIT-NO-RAW-GRPC
     severity: error
     kind: ast_pattern
+    include_tests: true
     from:
-      zones: [tests_unit]
+      zones: [tests_service_suites]
       languages: ["python"]
-      exclude_paths:
-        - "services/router/tests/unit/cortex/test_cp1_compiler_invariants_regression.py"
-        - "services/router/tests/unit/shield_check_test_support.py"
-        - "services/router/tests/unit/test_stream_executors.py"
     ast_pattern: "grpc.aio.insecure_channel($$$ARGS)"
-    message: "Unit tests must not construct grpc.aio.insecure_channel; move transport tests to tests/integration_inproc/ behind domain harnesses"
+    message: "Service and package suites must not construct grpc.aio.insecure_channel; move transport tests to tests/integration_inproc/ behind domain harnesses"
 
   - id: INV-TEST-EXTENSION-SDK-BOUNDARY
     invariant: INV-TEST-EXTENSION-SDK-BOUNDARY

@@ -37,16 +37,13 @@ from contextunity.router.cortex.compiler.platform_tools.brain import read_engram
 from contextunity.router.cortex.compiler.types import coerce_compiler_node_spec
 from contextunity.router.cortex.types import GraphState, require_graph_state
 
+from services.brain.tests.engram_evidence_test_support import TENANT_ID, USER_ID, engram_command, source_cell
 from tests.integration.brain.engram_test_support import (
     PLATFORM_SECRET,
-    TENANT_ID,
-    USER_ID,
     brain_server,
     brain_service,
-    engram_command,
     engram_config,
     serialized_test_token,
-    source_cell,
 )
 from tests.integration.brain.engram_test_support import (
     build_test_token as make_test_token,

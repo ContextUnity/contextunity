@@ -16,17 +16,14 @@ from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.core.engrams import EngramEvidenceUuidRef, EngramKind, EngramQuery, ProposeEngramInput
 from contextunity.core.permissions import Permissions
 
+from services.brain.tests.engram_evidence_test_support import TENANT_ID, USER_ID, engram_command, source_cell_id
 from tests.integration.brain.engram_test_support import (
     PLATFORM_SECRET,
-    TENANT_ID,
-    USER_ID,
     brain_server,
     brain_service,
-    engram_command,
     engram_config,
     engram_verified_subject,
     serialized_test_token,
-    source_cell_id,
 )
 
 pytestmark = pytest.mark.integration

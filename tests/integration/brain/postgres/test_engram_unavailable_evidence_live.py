@@ -18,7 +18,7 @@ from contextunity.core.engrams import EngramCommand, EngramKind, ProposeEngramIn
 from contextunity.core.permissions import Permissions
 from contextunity.core.tokens import ProjectBound, TokenBuilder
 
-from tests.integration.brain.engram_test_support import (
+from services.brain.tests.engram_evidence_test_support import (
     TENANT_ID,
     UNAVAILABLE_EVIDENCE_KINDS,
     USER_ID,

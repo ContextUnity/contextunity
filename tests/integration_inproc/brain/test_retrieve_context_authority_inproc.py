@@ -8,7 +8,7 @@ from contextunity.brain.service.interceptors import RPC_PERMISSION_MAP
 from contextunity.core import ContextUnit, SearchScope, contextunit_pb2
 from contextunity.core.permissions import Permissions
 
-from tests.integration.brain.engram_test_support import advance_source_cell, source_cell
+from services.brain.tests.engram_evidence_test_support import advance_source_cell, source_cell
 from tests.integration_inproc.brain.retrieve_context_support import (
     context_request,
     curate_parent,

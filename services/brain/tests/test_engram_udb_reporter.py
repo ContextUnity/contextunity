@@ -23,7 +23,7 @@ from contextunity.core.engrams import (
 )
 from contextunity.core.search_cells import SearchScope
 from contextunity.core.udb import DebugCase, FaultOccurrence
-from tests.integration.brain.engram_test_support import TENANT_ID, USER_ID, source_cell_id
+from services.brain.tests.engram_evidence_test_support import TENANT_ID, USER_ID, source_cell_id
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams import EngramCurator, EngramPolicySettings

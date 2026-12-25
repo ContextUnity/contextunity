@@ -15,7 +15,7 @@ from contextunity.core.engram_view import EngramViewIndex
 from contextunity.core.engrams import EngramRecord
 from contextunity.core.permissions import Permissions
 
-from tests.integration.brain.engram_test_support import TENANT_ID, USER_ID, engram_command, source_cell
+from services.brain.tests.engram_evidence_test_support import TENANT_ID, USER_ID, engram_command, source_cell
 from tests.integration_inproc.brain.harness import BrainHarness
 
 _PROJECT_ID = "platform"

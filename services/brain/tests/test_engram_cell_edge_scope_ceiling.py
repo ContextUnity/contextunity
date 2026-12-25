@@ -10,7 +10,7 @@ from contextunity.core.cell_edges import CellEdgeRevisionRef, UuidCellEdgeEviden
 from contextunity.core.engrams import EngramCommand, EngramKind
 from contextunity.core.search_cells import SearchScope
 from services.brain.tests.conftest import EngramSubjectFactory
-from tests.integration.brain.engram_test_support import (
+from services.brain.tests.engram_evidence_test_support import (
     TENANT_ID,
     USER_ID,
     create_edge,

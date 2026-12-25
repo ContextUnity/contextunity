@@ -42,9 +42,6 @@ zones:
     - "services/worker/src/**"
   forge:
     - "services/forge/src/**"
-  tests_unit:
-    - "services/*/tests/unit/**"
-    - "packages/*/tests/**"
   tests_service_suites:
     - "services/*/tests/**"
     - "packages/*/tests/**"
