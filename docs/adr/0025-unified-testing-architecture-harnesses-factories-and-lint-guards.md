@@ -19,7 +19,7 @@ suites onto the harnesses,
 
 In-process suites under `tests/integration_inproc/` enter through `RouterHarness`, `BrainHarness`, service fixtures, or a shared loopback context. Two structural gaps remain:
 
-1. **No installable testing kit for extensions**: Because `tests/` is excluded from built wheels, external extensions (`contextunity-ext-commerce`, `contextunity-ext-kb`, `traverse-pim`) cannot import `ManifestBundleBuilder`, `RouterHarness`, or `BrainHarness`.
+1. **No installable testing kit for extensions**: Because `tests/` is excluded from built wheels, external extensions (`contextunity-ext-commerce`, `contextunity-ext-kb`, `traverse-pim`) cannot import `ManifestBundleBuilder`, isolated project signing/identity fixtures, or a protocol-level loopback Router stub without copying private `tests/` helpers or pulling platform server packages (`services/router`, `services/brain`) into extension dev dependencies.
 2. **Unit-test duplication**: Across 812 test files (~179k LOC), repeated inline payloads, local `_Fake*` classes, and copy-pasted scenarios accumulate in large unit suites.
 
 ## Decision
@@ -40,13 +40,14 @@ In-process suites under `tests/integration_inproc/` enter through `RouterHarness
    - Homogeneous input/error/limit variations consolidate into `@pytest.mark.parametrize` matrices with immutable base state built once outside the loop.
    - Decompose test modules by **domain cohesion and duplication pain**, never by arbitrary LOC quotas (do not apply production 600–800 LOC rules to unit matrices).
 
-4. **Extension inheritance via co-located `*.testing` subpackages**
-   - `contextunity.core.testing` provides transport-free builders: `ManifestBundleBuilder`, `terminal_trace`, and `terminal_trace_with_artifact_user`. It has zero upward dependencies (`ARCH-CORE-LEAF`) and adds no Core dependency.
-   - `contextunity.router.testing` provides `RouterHarness`, its role types, and `live_registration_store`. It requires the optional `testing` extra (`pytest`, `fakeredis`); the runtime dependency list excludes both, and an import without the extra fails with an error that names it.
-   - `contextunity.brain.testing` provides `BrainHarness`, `BrainRole`, `InMemorySqliteBrainStore`, and `RecordingBoundaryInterceptor`.
-   - Doubles that replace service internals stay in the monorepo `tests/` tree and out of the published interface.
-   - `tests/integration_inproc/{router,brain}/harness.py` re-export the packaged classes, so each harness has one implementation.
-   - External extensions consume these packages as development dependencies and never copy private `tests/` helpers.
+4. **Extension inheritance via `contextunity.core.testing` (Core-only boundary)**
+   - External extensions connect only to ContextRouter through Core manifests and SDK contracts, never directly to Brain or Shield and never by importing platform service implementations (`services/router`, `services/brain`).
+   - `contextunity.core.testing` is the sole published testing subpackage. It has zero upward dependencies (`ARCH-CORE-LEAF`) and adds no new Core dependency. It provides:
+     - Transport-free builders: `ManifestBundleBuilder`, `terminal_trace`, and `terminal_trace_with_artifact_user`.
+     - An isolated project auth/signing test context managing `HmacBackend`, project identity, allowed tenants, and `TokenBuilder` with exception-safe teardown.
+     - A protocol-level `LoopbackRouterHarness` built strictly on Core's `router_pb2_grpc.RouterServiceServicer`, `ContextUnit`, and token/tenant verification over `127.0.0.1:0`, supporting `RegisterManifest` bundle validation plus caller-supplied `ExecuteTool`, `ExecuteAgent`, and `StreamAgent` handlers.
+   - Service-internal full harnesses (`RouterHarness` backed by `DispatcherService`, `BrainHarness` backed by `BrainService`) remain private under `tests/integration_inproc/` inside the platform monorepo so service internals never become an extension compatibility surface.
+   - External extensions consume `contextunity.core.testing` from their existing `contextunity-core` dependency and never copy private `tests/` helpers or install platform services into dev dependencies.
    - Production modules outside `**/testing/**` never import `*.testing`.
 
 5. **Guard ownership**
