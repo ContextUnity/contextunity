@@ -51,8 +51,10 @@ service harnesses (`RouterHarness`, `BrainHarness`) internal to the platform mon
   production functions of Core. A rule that production keeps inline or in a service moves
   to one Core function that production and the harness both call, without a change in behavior.
 - The harness replaces only what lies outside the process under test: the Shield server with its
-  key, policy, and revocation stores, and the handlers behind the Router RPCs. The rules by which
-  Shield authenticates a caller and grants a session token are Core functions that Shield calls too.
+  key, policy, and revocation stores, and the handlers behind the Router RPCs. The flow of
+  `IssueSessionToken` and `GetProjectPublicKey`, from request to answer, is one Core function each
+  over a key, policy, and revocation store interface. Shield supplies its database stores and the
+  harness supplies in-memory stores; the harness reads no request payload and builds no answer.
 - `contextunity.core.testing` owns:
   - Transport-free builders: `ManifestBundleBuilder`, `terminal_trace`, and
     `terminal_trace_with_artifact_user`.
@@ -118,7 +120,7 @@ acceptance_criteria:
 ```yaml
 task_ref: core-testing-project-auth
 target: "Add the isolated project auth/signing test context to contextunity.core.testing, covering platform HMAC and Shield session signing through Core's bootstrap, signing, and interceptor functions, with a loopback Shield as the only substitute"
-contract_revision: 4
+contract_revision: 5
 depends_on:
   - core-testing-builders
 tags: [default]
@@ -126,6 +128,8 @@ scope:
   - packages/core/src/contextunity/core/testing/
   - packages/core/src/contextunity/core/sdk/bootstrap/
   - packages/core/src/contextunity/core/security/
+  - packages/core/src/contextunity/core/config/
+  - packages/core/src/contextunity/core/ed25519.py
   - services/shield/src/contextunity/shield/service/handlers/
   - services/shield/tests/
   - packages/core/tests/
@@ -136,9 +140,9 @@ invariants:
   - "INV-TEST-HARNESS-ASSERTION-INTEGRITY"
 acceptance_criteria:
   - "GIVEN the project auth context for a project with Shield enabled, disabled, or absent WHEN it mints a token and Core's interceptor verifies it over real gRPC THEN the token family of that posture is accepted, and the other family, forged, and expired tokens fail closed."
-  - "GIVEN the project auth context WHEN it installs a project THEN identity, worker bindings, required services, posture, and signing backend come from the Core functions that register_and_start calls, and the testing package defines no second rule for them."
-  - "GIVEN one table of session token requests WHEN services/shield and the loopback Shield answer them for the same project policy THEN both return the same grant or the same error."
-  - "GIVEN a test that raises inside the auth context WHEN the context exits THEN the global signing backend, project identity, and verifier server resources are restored to their exact earlier state."
+  - "GIVEN the project auth context WHEN it installs a project THEN identity, worker bindings, required services, posture, and signing backend come from the Core functions that register_and_start and its bootstrap loops call, a Shield session carries the manifest's allowed tenants, and the testing package defines no second rule for them."
+  - "GIVEN one table of IssueSessionToken and GetProjectPublicKey requests, including padded, blank, non-string, unknown, and missing project ids, WHEN services/shield and the loopback Shield answer them for the same project policy THEN both return the same grant, key answer, or error, and both answers come from the same Core function."
+  - "GIVEN a test that raises inside the auth context WHEN the context exits THEN the global signing backend, project identity, the cached Core config object, and verifier server resources are restored to their exact earlier state."
   - "GIVEN the packaged modules under packages/core/src/contextunity/core/testing/ WHEN basedpyright --warnings and acdd lint --categories arch,syntax --severity error run THEN both pass, zero services.* imports exist, and no packaged module exceeds 600 lines."
 ```
 
