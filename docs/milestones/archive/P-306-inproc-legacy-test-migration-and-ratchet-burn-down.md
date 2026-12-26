@@ -270,7 +270,7 @@ root `tests/integration*` modules, and both ratchets reach zero:
   importers and 3 raw-gRPC unit files).
 
 The milestone uses the harnesses where they live today, `tests/integration_inproc/{router,brain}/harness.py`.
-It requires no installable package; [P-305](../P-305-testing-sdk-and-acdd-lint-guards.md) packages the
+It requires no installable package; [P-305](P-305-testing-sdk-and-acdd-lint-guards.md) packages the
 settled harnesses afterwards.
 
 ## Boundaries
