@@ -7,8 +7,10 @@ services:
   - core
 release: "0.14"
 owners:
-  - packages/core/src/contextunity/core/testing/
+  - packages/core/src/contextunity/core/
   - packages/core/tests/
+  - services/router/src/contextunity/router/service/
+  - services/router/tests/
   - tests/integration_inproc/
   - tests/contracts/
   - docs/adr/
@@ -42,11 +44,17 @@ service harnesses (`RouterHarness`, `BrainHarness`) internal to the platform mon
   `contextunity.core` and existing Core dependencies (`grpcio`, `protobuf`, `pydantic`,
   `cryptography`, `PyYAML`) — zero new Core dependencies, zero optional extras, and zero upward
   imports (`ARCH-CORE-LEAF`).
+- The testing package simplifies test setup and holds no runtime decisions. Project identity, auth
+  posture, signing, token verification, bundle validation, and registration rules run through the
+  production functions of Core. A rule that production keeps inline or in `services/router` moves
+  to one Core function that production and the harness both call, without a change in behavior.
+- The harness replaces only what lies outside the process under test: the Shield server, the
+  handlers behind the Router RPCs, and stores such as token revocation.
 - `contextunity.core.testing` owns:
   - Transport-free builders: `ManifestBundleBuilder`, `terminal_trace`, and
     `terminal_trace_with_artifact_user`.
-  - Isolated project auth/signing test context managing `HmacBackend`, project identity, allowed
-    tenants, and `TokenBuilder` with exception-safe `try/finally` restoration.
+  - Isolated project auth test context that starts a loopback Shield for a Shield project, installs
+    the project through Core's bootstrap functions, and restores the earlier state in `try/finally`.
   - Protocol-level `LoopbackRouterHarness` built purely on Core's
     `router_pb2_grpc.RouterServiceServicer`, `ContextUnit`, `compute_registration_bundle_hash`,
     and token/tenant verification over `127.0.0.1:0` (supporting `RegisterManifest`, `ExecuteTool`,
@@ -72,7 +80,8 @@ service harnesses (`RouterHarness`, `BrainHarness`) internal to the platform mon
 | Caller mutates a built bundle from `ManifestBundleBuilder` | The builder and later builds are unaffected |
 | Caller invokes `LoopbackRouterHarness` with missing, expired, unprivileged, or cross-tenant token | Fails closed at gRPC status `UNAUTHENTICATED` / `PERMISSION_DENIED` before invoking handler |
 | Token of an execution call lacks only `trace:write` | As in the Router, the handler runs and the call then fails closed with `INTERNAL` / `TRACE_PERSISTENCE_UNAVAILABLE` |
-| Extension registers its live manifest with Shield enabled, disabled, or absent | Registration succeeds unchanged; the auth posture follows the bundle, and a Shield project accepts session tokens and refuses platform HMAC tokens |
+| Extension registers its live manifest with Shield enabled, disabled, or absent | Registration succeeds unchanged; the auth posture is the one Core resolves, and a Shield project accepts session tokens and refuses platform HMAC tokens |
+| Manifest that `register_and_start` refuses, such as one without a `router` section | The harness raises the same error from the same Core function |
 | Test raises inside auth context or `LoopbackRouterHarness` | Signing backend, project identity, and gRPC server/channel state are restored cleanly (`BEFORE == AFTER`) |
 
 ---
@@ -105,13 +114,14 @@ acceptance_criteria:
 
 ```yaml
 task_ref: core-testing-project-auth
-target: "Add the isolated project auth/signing test context to contextunity.core.testing, covering platform HMAC and Shield session signing, with a loopback server that verifies both through Core's own interceptor"
-contract_revision: 3
+target: "Add the isolated project auth/signing test context to contextunity.core.testing, covering platform HMAC and Shield session signing through Core's bootstrap, signing, and interceptor functions, with a loopback Shield as the only substitute"
+contract_revision: 4
 depends_on:
   - core-testing-builders
 tags: [default]
 scope:
   - packages/core/src/contextunity/core/testing/
+  - packages/core/src/contextunity/core/sdk/bootstrap/
   - packages/core/tests/
   - tests/integration_inproc/
 status: planned
@@ -120,6 +130,7 @@ invariants:
   - "INV-TEST-HARNESS-ASSERTION-INTEGRITY"
 acceptance_criteria:
   - "GIVEN the project auth context for a project with Shield enabled, disabled, or absent WHEN it mints a token and Core's interceptor verifies it over real gRPC THEN the token family of that posture is accepted, and the other family, forged, and expired tokens fail closed."
+  - "GIVEN the project auth context WHEN it installs a project THEN identity, worker bindings, required services, posture, and signing backend come from the Core functions that register_and_start calls, and the testing package defines no second rule for them."
   - "GIVEN a test that raises inside the auth context WHEN the context exits THEN the global signing backend, project identity, and verifier server resources are restored to their exact earlier state."
   - "GIVEN the packaged modules under packages/core/src/contextunity/core/testing/ WHEN basedpyright --warnings and acdd lint --categories arch,syntax --severity error run THEN both pass, zero services.* imports exist, and no packaged module exceeds 600 lines."
 ```
@@ -129,13 +140,15 @@ acceptance_criteria:
 ```yaml
 task_ref: core-testing-loopback-router
 target: "Add protocol-level LoopbackRouterHarness (pure Core router_pb2_grpc + token/tenant checks + RegisterManifest/ExecuteTool/ExecuteAgent/StreamAgent) to contextunity.core.testing on top of the project auth context"
-contract_revision: 3
+contract_revision: 4
 depends_on:
   - core-testing-project-auth
 tags: [default]
 scope:
-  - packages/core/src/contextunity/core/testing/
+  - packages/core/src/contextunity/core/
   - packages/core/tests/
+  - services/router/src/contextunity/router/service/
+  - services/router/tests/
   - tests/integration_inproc/
 status: planned
 invariants:
@@ -144,6 +157,7 @@ invariants:
 acceptance_criteria:
   - "GIVEN LoopbackRouterHarness and the project auth context imported from contextunity.core.testing WHEN an extension-style test compiles a manifest bundle via ArtifactGenerator, with Shield enabled, disabled, or absent, registers it via RouterClient/RegisterManifest, and calls ExecuteTool, ExecuteAgent, and StreamAgent THEN authorized calls round-trip over real gRPC protobuf wire contracts and unprivileged, expired, or cross-tenant tokens fail closed."
   - "GIVEN one scenario table WHEN it runs against RouterHarness and LoopbackRouterHarness THEN gRPC status and error code match, except for differences that the harness documentation names."
+  - "GIVEN RegisterManifest and the execution RPCs on LoopbackRouterHarness WHEN they validate a bundle, a token, or a tenant THEN they call the Core functions that services/router calls."
   - "GIVEN a test that raises inside LoopbackRouterHarness WHEN the context exits THEN global signing backend, project identity, and gRPC server resources are restored cleanly."
   - "GIVEN the packaged modules under packages/core/src/contextunity/core/testing/ WHEN basedpyright --warnings and acdd lint --categories arch,syntax --severity error run THEN both pass, zero services.* imports exist, and no packaged module exceeds 600 lines."
 ```
