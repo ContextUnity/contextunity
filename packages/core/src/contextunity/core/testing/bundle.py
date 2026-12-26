@@ -8,7 +8,6 @@ from dataclasses import dataclass, field, replace
 from typing import Self
 
 from contextunity.core.manifest.bundle_hash import compute_registration_bundle_hash
-from contextunity.core.sdk.contextunit import ContextUnit
 from contextunity.core.types import JsonDict, JsonValue, is_json_dict
 
 DEFAULT_PROJECT_ID = "test-project"
@@ -49,32 +48,18 @@ class ManifestBundleBuilder:
     def with_project(self, project_id: str) -> Self:
         return replace(self, project_id=project_id)
 
-    def with_tenants(self, *tenants: str) -> Self:
-        return replace(self, allowed_tenants=tenants)
-
     def with_default_graph(self, default_graph: JsonValue) -> Self:
         return replace(self, default_graph=default_graph, include_default_graph=True)
 
     def without_default_graph(self) -> Self:
         return replace(self, include_default_graph=False)
 
-    def with_graph(
-        self,
-        key: str,
-        spec: JsonValue,
-        *,
-        set_default: bool = False,
-        replace_graphs: bool = False,
-    ) -> Self:
+    def with_graph(self, key: str, spec: JsonValue, *, replace_graphs: bool = False) -> Self:
         graphs: JsonDict = {} if replace_graphs else self._graphs_copy()
         graphs[key] = spec
-        if set_default:
-            return replace(self, graphs=graphs, default_graph=key, include_default_graph=True)
         return replace(self, graphs=graphs)
 
-    def with_graphs(self, graphs: JsonDict, *, default_graph: JsonValue | None = None) -> Self:
-        if default_graph is not None:
-            return replace(self, graphs=graphs, default_graph=default_graph, include_default_graph=True)
+    def with_graphs(self, graphs: JsonDict) -> Self:
         return replace(self, graphs=graphs)
 
     def with_callbacks(self, graph_key: str, *callbacks: str) -> Self:
@@ -129,9 +114,3 @@ class ManifestBundleBuilder:
     def content_hash(self) -> str:
         payload: dict[str, object] = dict(self.build())
         return compute_registration_bundle_hash(payload)
-
-    def to_context_unit(self, *, provenance: Sequence[str] | None = None) -> ContextUnit:
-        return ContextUnit(
-            payload={"bundle": self.build()},
-            provenance=list(provenance) if provenance is not None else ["inproc:register_manifest"],
-        )

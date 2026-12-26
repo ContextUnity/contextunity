@@ -14,7 +14,7 @@ from contextunity.core.testing import (
     terminal_trace,
     terminal_trace_with_artifact_user,
 )
-from contextunity.core.types import JsonValue, is_json_dict
+from contextunity.core.types import JsonValue
 
 pytestmark = pytest.mark.unit
 
@@ -72,27 +72,34 @@ def test_built_outputs_are_detached_and_hash_stably() -> None:
 
     for value in builder.build().values():
         _poison(value)
-    bundle = builder.to_context_unit().payload["bundle"]
-    assert is_json_dict(bundle)
-    _poison(bundle)
 
     assert builder.content_hash() == before
 
 
-_DERIVATIONS: dict[str, Callable[[ManifestBundleBuilder], ManifestBundleBuilder]] = {
-    "project": lambda base: base.with_project("other"),
-    "tenants": lambda base: base.with_tenants("other"),
-    "callbacks": lambda base: base.with_callbacks("g", "other"),
-    "graph": lambda base: base.with_graph("h", {"builtin": "dispatcher"}),
-    "federated-tools": lambda base: base.with_federated_tools("g", [{"name": "t"}], allowed_tools=["t"]),
-    "extra-field": lambda base: base.with_extra_field("added", 1),
-    "no-default-graph": lambda base: base.without_default_graph(),
+_DERIVATIONS: dict[str, tuple[Callable[[ManifestBundleBuilder], ManifestBundleBuilder], str | None, JsonValue]] = {
+    "project": (lambda base: base.with_project("other"), "project_id", "other"),
+    "callbacks": (lambda base: base.with_callbacks("g", "other"), None, None),
+    "graph": (lambda base: base.with_graph("h", {"builtin": "dispatcher"}), None, None),
+    "federated-tools": (
+        lambda base: base.with_federated_tools("g", [{"name": "t"}], allowed_tools=["t"]),
+        None,
+        None,
+    ),
+    "shield-enabled": (
+        lambda base: base.with_services({"shield": {"enabled": True}}),
+        "services",
+        {"shield": {"enabled": True}},
+    ),
+    "extra-field": (lambda base: base.with_extra_field("added", 1), "added", 1),
+    "no-default-graph": (lambda base: base.without_default_graph(), None, None),
 }
 
 
-@pytest.mark.parametrize("derive", _DERIVATIONS.values(), ids=_DERIVATIONS.keys())
+@pytest.mark.parametrize(("derive", "key", "expected"), _DERIVATIONS.values(), ids=_DERIVATIONS.keys())
 def test_derivation_changes_the_copy_and_keeps_the_source(
     derive: Callable[[ManifestBundleBuilder], ManifestBundleBuilder],
+    key: str | None,
+    expected: JsonValue,
 ) -> None:
     base = ManifestBundleBuilder(graphs={"g": {"builtin": "dispatcher"}}, default_graph="g")
     before = base.content_hash()
@@ -101,6 +108,8 @@ def test_derivation_changes_the_copy_and_keeps_the_source(
 
     assert derived.content_hash() != before
     assert base.content_hash() == before
+    if key is not None:
+        assert derived.build()[key] == expected
 
 
 @pytest.mark.parametrize(

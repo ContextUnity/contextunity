@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Callable, Iterator
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 
 import grpc
 import pytest
 from contextunity.core import (
-    ContextToken,
     ContextUnit,
     TokenBuilder,
     contextunit_pb2,
@@ -16,14 +15,8 @@ from contextunity.core import (
     get_signing_backend,
     router_pb2_grpc,
 )
-from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.sdk.payload import get_str
-from contextunity.core.signing import (
-    HmacBackend,
-    reset_signing_backend,
-    set_signing_backend,
-)
-from contextunity.core.tokens import ProjectBound
+from contextunity.core.testing import mint_project_token, project_auth
 from contextunity.core.types import ContextUnitPayload, JsonDict
 from contextunity.router.core.config import RouterConfig
 from contextunity.router.service.dispatcher_service import DispatcherService
@@ -71,21 +64,14 @@ def token_builder() -> TokenBuilder:
 def registration_signing_backend(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], None]]:
     """Bind a registration project while restoring the caller's backend."""
     monkeypatch.setenv("CU_PLATFORM_SECRET", _PLATFORM_SECRET)
-    try:
-        previous_backend = get_signing_backend()
-    except ConfigurationError:
-        previous_backend = None
+    with ExitStack() as stack:
 
-    def configure(project_id: str) -> None:
-        set_signing_backend(HmacBackend(project_id, _PLATFORM_SECRET))
+        def configure(project_id: str) -> None:
+            stack.enter_context(
+                project_auth(project_id=project_id, secret=_PLATFORM_SECRET, allowed_tenants=(_TENANT_ID,))
+            )
 
-    try:
         yield configure
-    finally:
-        if previous_backend is None:
-            reset_signing_backend()
-        else:
-            set_signing_backend(previous_backend)
 
 
 @pytest.fixture
@@ -136,9 +122,14 @@ class RegistrationClient:
         tenant_ids = _tenant_ids(bundle)
         request = ContextUnit(payload={"bundle": bundle}, provenance=["test:public-register-manifest"])
         if include_token:
-            token = self._token(
-                project_id=token_project_id or project_id,
-                tenant_ids=tenant_ids,
+            target_project = token_project_id or project_id
+            token = mint_project_token(
+                permissions=(f"tools:register:{target_project}",),
+                project_id=target_project,
+                allowed_tenants=tenant_ids,
+                user_id="registration-test-user",
+                ttl_s=60.0,
+                builder=self._token_builder,
             )
             response = await self._stub.RegisterManifest(
                 request.to_protobuf(contextunit_pb2),
@@ -147,16 +138,6 @@ class RegistrationClient:
         else:
             response = await self._stub.RegisterManifest(request.to_protobuf(contextunit_pb2))
         return ContextUnit.from_protobuf(response).payload
-
-    def _token(self, *, project_id: str, tenant_ids: tuple[str, ...]) -> ContextToken:
-        return self._token_builder.mint_root(
-            user_ctx={},
-            permissions=(f"tools:register:{project_id}",),
-            project_binding=ProjectBound(project_id),
-            allowed_tenants=tenant_ids,
-            user_id="registration-test-user",
-            ttl_s=60.0,
-        )
 
 
 def _tenant_ids(bundle: JsonDict) -> tuple[str, ...]:

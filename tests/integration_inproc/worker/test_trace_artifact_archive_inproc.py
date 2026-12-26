@@ -10,8 +10,7 @@ from contextunity.core import TokenBuilder, WorkerClient
 from contextunity.core.authz.context import reset_auth_context
 from contextunity.core.config import reset_core_config
 from contextunity.core.exceptions import PlatformServiceError
-from contextunity.core.sdk.identity import reset_project_identity, set_project_identity
-from contextunity.core.signing import HmacBackend, reset_signing_backend, set_signing_backend
+from contextunity.core.testing import project_auth
 from contextunity.worker.config import WorkerConfig, reset_config
 
 from services.worker.tests.trace_artifact_archive_support import (
@@ -33,14 +32,11 @@ def archive_token_builder(monkeypatch: pytest.MonkeyPatch) -> Iterator[TokenBuil
     reset_core_config()
     monkeypatch.setenv("CU_PLATFORM_SECRET", _PLATFORM_SECRET)
     monkeypatch.setenv("CU_PROJECT_SECRET", "")
-    set_project_identity(project_id="project-a", allowed_tenants=("tenant-a",))
-    set_signing_backend(HmacBackend("project-a", _PLATFORM_SECRET))
     try:
-        yield TokenBuilder()
+        with project_auth(project_id="project-a", secret=_PLATFORM_SECRET, allowed_tenants=("tenant-a",)) as tokens:
+            yield tokens
     finally:
         reset_auth_context()
-        reset_signing_backend()
-        reset_project_identity()
         reset_config()
         reset_core_config()
 
