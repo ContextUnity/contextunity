@@ -122,6 +122,7 @@ infrastructure/certs/
 .acdd/.acdd-stage-*
 .acdd/run/
 .acdd/tmp/
+.acdd/overlays/
 **/.acdd/*.sqlite*
 **/.acdd/*.lock
 **/.acdd/*.json

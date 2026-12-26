@@ -108,3 +108,27 @@ Central registry for out-of-scope defects, technical debt, and architectural fin
 - **Failure condition**: 11 in-process tests leave graphs registered, and 4 leave a cached `BrainClient` per tenant. The cache is keyed by tenant and token id, so a later test that repeats both receives a client for a stopped server. No run has failed because of this.
 - **Discovering source**: P-306 `polish`, from a comparison of process state before and after each test.
 - **Owner action**: clear both in `RouterHarness` teardown or an autouse fixture of the in-process suite.
+
+### DEF-016: a manifest with a resolved `prompt_ref` fails Core bootstrap validation
+
+- **Domain**: `core` (`packages/core`).
+- **Location**: `resolve_prompt_refs` in `packages/core/src/contextunity/core/sdk/bootstrap/manifest.py`; `_register_and_start_impl` and `register_and_start` in `packages/core/src/contextunity/core/sdk/bootstrap/api.py`; `RouterGraphConfig` in `packages/core/src/contextunity/core/manifest/router.py`.
+- **Failure condition**: bootstrap writes resolved text into the graph `config` as `<node>_prompt` (and `<node>_sub_prompts` for `prompt_variants_ref`), then validates the manifest against `RouterGraphConfig`, which forbids unknown keys: `router.graph.<graph>.config.<node>_prompt: Extra inputs are not permitted`. With the default `graceful_fallback=True`, `register_and_start` logs the error and returns `None`, so the project runs without a Router registration. With Shield enabled the failure comes before `extract_node_prompts` and `put_prompts_to_shield`, so the startup copy of prompts to Shield does not happen either. `extract_node_prompts` and `sanitize_router_registration_bundle` handle only `<node>_prompt`: variant prompts are not copied to Shield and stay in the Router bundle. The packaged example manifest, the KB extension, and several sibling host projects declare `prompt_ref`.
+- **Discovering source**: P-305 blueprint; reproduced with the live KB manifest and substituted prompt text.
+- **Owner action**: carry resolved prompt text outside the typed graph `config` until the bundle is generated, or admit it through a typed field. With Shield enabled, bootstrap copies every prompt, variants included, to Shield and the Router bundle carries only references and versions. Without Shield, Router reads `<node>_prompt` and `<node>_sub_prompts` from the bundle `config`. Prove it with `register_and_start` on the packaged example, with Shield enabled and disabled, for both `prompt_ref` and `prompt_variants_ref`. Decide whether a failed bootstrap stays a log line. Close it before `BS-006`.
+
+### DEF-017: `StreamAgent` fails when runtime evidence is enabled
+
+- **Domain**: `router` (`services/router`).
+- **Location**: `replay_astream_event_to_tracer` in `services/router/src/contextunity/router/modules/observability/astream_tracer_replay.py`; its call in `services/router/src/contextunity/router/service/mixins/execution/agent.py`.
+- **Failure condition**: with `runtime_evidence_v1` enabled, LangGraph already delivers node events to the recorder through callbacks, and the replay delivers them again. The replay skips a start event whose run id is known, but not an end event, so the first node end raises `attempt was not started or is already terminal` and the stream ends with `INVALID_ARGUMENT`. `ExecuteAgent` on the same graph succeeds, and `StreamAgent` succeeds with the setting off. No in-process test streams a compiled graph.
+- **Discovering source**: P-305 blueprint; reproduced through `RouterHarness` on a one-node graph.
+- **Owner action**: feed each event to the recorder once, for end and error events as well as start events, and add an in-process `StreamAgent` test on a compiled graph with runtime evidence on and off.
+
+### DEF-018: the `contextunity-core` wheel ships no `py.typed` marker
+
+- **Domain**: `core` (`packages/core`).
+- **Location**: `packages/core/pyproject.toml` (`package-data` and the `Typing :: Typed` classifier); the missing file belongs in `packages/core/src/contextunity/core/`.
+- **Failure condition**: the package declares the marker, but the file does not exist, so type checkers in extensions treat Core and `contextunity.core.testing` as untyped.
+- **Discovering source**: P-305 review of `core-testing-builders`, from the contents of a built wheel.
+- **Owner action**: add the marker, assert its presence in a built wheel, and check the extensions for newly visible type errors.
