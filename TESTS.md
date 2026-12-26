@@ -88,7 +88,26 @@ metadata-only test is not transport proof.
 
 Load `test-suite-rules` before authoring, modifying, or refactoring tests:
 - Assert observable behavior through real production callers and stores; isolate only external boundaries and clean up temporary resources (`BEFORE == AFTER`).
-- Enter in-process Router and Brain transport tests through [`RouterHarness`](tests/integration_inproc/router/harness.py) (with [`ManifestBundleBuilder`](tests/integration_inproc/router/harness.py)) and [`BrainHarness`](tests/integration_inproc/brain/harness.py) (with [`InMemorySqliteBrainStore`](tests/integration_inproc/brain/harness.py) and [`RecordingBoundaryInterceptor`](tests/integration_inproc/brain/harness.py)), documented in [`docs/architecture/testing-standards.md`](docs/architecture/testing-standards.md). Serve handlers or interceptors that no domain harness owns through [`serve_loopback` and `open_channel`](tests/integration_inproc/loopback.py). Direct or aliased `grpc.aio.server` and `grpc.aio.insecure_channel` calls in `tests/integration_inproc/` outside the harness owners are rejected by [`test_inproc_tests_do_not_bypass_domain_harnesses`](tests/contracts/test_architecture_testing_boundaries.py).
+- Enter in-process Router and Brain transport tests through [`RouterHarness`](tests/integration_inproc/router/harness.py) (re-exporting `ManifestBundleBuilder`) and [`BrainHarness`](tests/integration_inproc/brain/harness.py) (with [`InMemorySqliteBrainStore`](tests/integration_inproc/brain/harness.py) and [`RecordingBoundaryInterceptor`](tests/integration_inproc/brain/harness.py)), documented in [`docs/architecture/testing-standards.md`](docs/architecture/testing-standards.md). Serve handlers or interceptors that no domain harness owns through [`serve_loopback` and `open_channel`](tests/integration_inproc/loopback.py). Direct or aliased `grpc.aio.server` and `grpc.aio.insecure_channel` calls in `tests/integration_inproc/` outside the harness owners are rejected by [`test_inproc_tests_do_not_bypass_domain_harnesses`](tests/contracts/test_architecture_testing_boundaries.py).
+- Import shared Core test setup helpers from `contextunity.core.testing`: [`ManifestBundleBuilder`](packages/core/src/contextunity/core/testing/bundle.py), [`terminal_trace`](packages/core/src/contextunity/core/testing/traces.py), [`terminal_trace_with_artifact_user`](packages/core/src/contextunity/core/testing/traces.py), [`project_auth`](packages/core/src/contextunity/core/testing/auth.py), and [`mint_project_token`](packages/core/src/contextunity/core/testing/auth.py):
+
+```python
+from contextunity.core.testing import (
+    ManifestBundleBuilder,
+    mint_project_token,
+    project_auth,
+    terminal_trace,
+    terminal_trace_with_artifact_user,
+)
+
+bundle = ManifestBundleBuilder().with_project("ext-proj").build()
+trace = terminal_trace(tenant_id="tenant-1", user_id="user-1", status="succeeded")
+artifact_trace = terminal_trace_with_artifact_user(
+    tenant_id="tenant-1", trace_user_id="user-1", artifact_user_id="user-2"
+)
+with project_auth(project_id="ext-proj", secret="test-secret") as tokens:
+    token = mint_project_token(permissions=("tools:execute",), builder=tokens)
+```
 - Put static dependency, cycle, single-owner, and AST pattern boundaries in `.acdd/lint/rules.yaml` + `.acdd/lint/zones.yaml` (or inline `` ```acdd-rule `` blocks in `docs/architecture/*.md`), not Python regex/grep test scripts.
 - Service and package suites import nothing from `tests/integration*` and construct no raw `grpc.aio` server or channel. The lint rules have [detection limits](docs/architecture/testing-standards.md#lint-coverage-limits).
 - Reserve `tests/contracts/` and owner unit guards strictly for checks requiring Python AST dataflow/alias tracking, call cardinality, Pydantic/manifest introspection, lockfiles, deployment YAML, or runtime imports.

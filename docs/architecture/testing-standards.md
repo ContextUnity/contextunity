@@ -81,6 +81,37 @@ domain harnesses rather than inline server or channel boilerplate. See
 | [`InMemorySqliteBrainStore`](../../tests/integration_inproc/brain/harness.py) | `tests/integration_inproc/brain/harness.py` | Zero-disk SQLite store backed by a unique shared-cache memory URI with deterministic anchor-connection teardown. |
 | [`RecordingBoundaryInterceptor`](../../tests/integration_inproc/brain/harness.py) | `tests/integration_inproc/brain/harness.py` | Pass-through gRPC server interceptor recording invoked RPC method paths for public transport-boundary proofs. |
 | [`terminal_trace`](../../packages/core/src/contextunity/core/testing/traces.py) | `packages/core/src/contextunity/core/testing/traces.py` | Canonical v1 terminal execution-trace wire factory (paired with [`terminal_trace_with_artifact_user`](../../packages/core/src/contextunity/core/testing/traces.py)). |
+| [`project_auth`](../../packages/core/src/contextunity/core/testing/auth.py) | `packages/core/src/contextunity/core/testing/auth.py` | Context manager binding project identity and `HmacBackend` with exception-safe restoration on exit. |
+| [`mint_project_token`](../../packages/core/src/contextunity/core/testing/auth.py) | `packages/core/src/contextunity/core/testing/auth.py` | Mints a project-bound `ContextToken` through `TokenBuilder`. |
+
+### Published Extension Helpers (`contextunity.core.testing`)
+
+Platform and extension test suites import shared Core setup helpers from
+`contextunity.core.testing`:
+[`ManifestBundleBuilder`](../../packages/core/src/contextunity/core/testing/bundle.py),
+[`terminal_trace`](../../packages/core/src/contextunity/core/testing/traces.py),
+[`terminal_trace_with_artifact_user`](../../packages/core/src/contextunity/core/testing/traces.py),
+[`project_auth`](../../packages/core/src/contextunity/core/testing/auth.py), and
+[`mint_project_token`](../../packages/core/src/contextunity/core/testing/auth.py).
+The subpackage ships inside `contextunity-core` with no service dependencies, servers, or fakes.
+
+```python
+from contextunity.core.testing import (
+    ManifestBundleBuilder,
+    mint_project_token,
+    project_auth,
+    terminal_trace,
+    terminal_trace_with_artifact_user,
+)
+
+bundle = ManifestBundleBuilder().with_project("ext-proj").build()
+trace = terminal_trace(tenant_id="tenant-1", user_id="user-1", status="succeeded")
+artifact_trace = terminal_trace_with_artifact_user(
+    tenant_id="tenant-1", trace_user_id="user-1", artifact_user_id="user-2"
+)
+with project_auth(project_id="ext-proj", secret="test-secret") as tokens:
+    token = mint_project_token(permissions=("tools:execute",), builder=tokens)
+```
 
 ### Authoring Rules
 
@@ -92,7 +123,7 @@ domain harnesses rather than inline server or channel boilerplate. See
 
 ## 6. Testing Layers & Service-Suite Boundaries
 
-See [ADR-0025: Unified Testing Architecture — Harnesses, Unit Factories, Extension Inheritance, and ACDD Lint Guards](../adr/0025-unified-testing-architecture-harnesses-factories-and-lint-guards.md) (proposed) for the four-tier taxonomy (`unit`, `contract`, `integration_inproc`, `integration_live`) and planned delivery. The first two rules live in `.acdd/lint/rules.yaml`, cover `services/*/tests/**` and `packages/*/tests/**`, set `include_tests: true`, and carry no exclusions.
+See [ADR-0025: Unified Testing Architecture — Harnesses, Unit Factories, Extension Inheritance, and ACDD Lint Guards](../adr/0025-unified-testing-architecture-harnesses-factories-and-lint-guards.md) for the four-tier taxonomy (`unit`, `contract`, `integration_inproc`, `integration_live`). All three rules live in `.acdd/lint/rules.yaml`: the first two cover `services/*/tests/**` and `packages/*/tests/**` with `include_tests: true` and no exclusions, and `INV-TEST-EXTENSION-SDK-BOUNDARY` covers production zones outside `**/testing/**`.
 
 > [!IMPORTANT]
 > - INV-TEST-UNIT-NO-INTEGRATION-IMPORT: Package and service suites (`services/*/tests/**`, `packages/*/tests/**`) never import root `tests/integration/**` or `tests/integration_inproc/**` modules; shared fixtures live in support modules of the owning service suite.
@@ -101,7 +132,7 @@ See [ADR-0025: Unified Testing Architecture — Harnesses, Unit Factories, Exten
 
 ### Lint Coverage Limits
 
-The two suite rules do not detect the following; review covers it:
+The lint rules do not detect the following; review covers it:
 
-- The import rule checks static `import` edges. It does not see `importlib.import_module` strings, `pytest_plugins` strings, or targets the index cannot resolve.
+- The import rules (`INV-TEST-UNIT-NO-INTEGRATION-IMPORT` and `INV-TEST-EXTENSION-SDK-BOUNDARY`) check static `import` edges. They do not see `importlib.import_module` strings, `pytest_plugins` strings, or targets the index cannot resolve.
 - The raw gRPC rules match the literal calls `grpc.aio.server(...)` and `grpc.aio.insecure_channel(...)`. They do not match module or name aliases, bare imported names, or a stored reference called later. Alias resolution applies only to `tests/integration_inproc/`.

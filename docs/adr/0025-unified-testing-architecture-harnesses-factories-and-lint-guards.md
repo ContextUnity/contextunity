@@ -1,7 +1,7 @@
 ---
 title: "ADR-0025: Unified Testing Architecture — Harnesses, Unit Factories, Extension Inheritance, and ACDD Lint Guards"
 doc_type: adr
-status: proposed
+status: accepted
 date: 2026-12-19
 ---
 
@@ -9,17 +9,15 @@ date: 2026-12-19
 
 ## Status
 
-Proposed. Delivery runs in this order:
-[P-306](../milestones/archive/P-306-inproc-legacy-test-migration-and-ratchet-burn-down.md) migrates the
-suites onto the harnesses,
-[P-305](../milestones/P-305-testing-sdk-and-acdd-lint-guards.md) packages the settled harnesses, and
-[P-307](../milestones/P-307-unit-test-factories-builders-and-matrices.md) consolidates unit tests.
+Accepted. In-process suites enter through domain harnesses, `contextunity.core.testing`
+publishes Core testing helpers for platform and extension suites, and ACDD lint rules
+enforce service-suite and testing-SDK boundaries.
 
 ## Context
 
 In-process suites under `tests/integration_inproc/` enter through `RouterHarness`, `BrainHarness`, service fixtures, or a shared loopback context. Two structural gaps remain:
 
-1. **No installable testing kit for extensions**: Because `tests/` is excluded from built wheels, external extensions (`contextunity-ext-commerce`, `contextunity-ext-kb`, `traverse-pim`) cannot import `ManifestBundleBuilder`, isolated project signing/identity fixtures, or a protocol-level loopback Router stub without copying private `tests/` helpers or pulling platform server packages (`services/router`, `services/brain`) into extension dev dependencies.
+1. **No installable testing helpers for extensions**: Because `tests/` is excluded from built wheels, external extensions (`contextunity-ext-commerce`, `contextunity-ext-kb`, `traverse-pim`) cannot import `ManifestBundleBuilder`, terminal trace factories, or HMAC project-auth setup helpers without copying private `tests/` code or pulling platform server packages (`services/router`, `services/brain`) into extension dev dependencies.
 2. **Unit-test duplication**: Across 812 test files (~179k LOC), repeated inline payloads, local `_Fake*` classes, and copy-pasted scenarios accumulate in large unit suites.
 
 ## Decision
@@ -42,10 +40,9 @@ In-process suites under `tests/integration_inproc/` enter through `RouterHarness
 
 4. **Extension inheritance via `contextunity.core.testing` (Core-only boundary)**
    - External extensions connect only to ContextRouter through Core manifests and SDK contracts, never directly to Brain or Shield and never by importing platform service implementations (`services/router`, `services/brain`).
-   - `contextunity.core.testing` is the sole published testing subpackage. It has zero upward dependencies (`ARCH-CORE-LEAF`) and adds no new Core dependency. It provides:
-     - Transport-free builders: `ManifestBundleBuilder`, `terminal_trace`, and `terminal_trace_with_artifact_user`.
-     - An isolated project auth/signing test context managing `HmacBackend`, project identity, allowed tenants, and `TokenBuilder` with exception-safe teardown.
-     - A protocol-level `LoopbackRouterHarness` built strictly on Core's `router_pb2_grpc.RouterServiceServicer`, `ContextUnit`, and token/tenant verification over `127.0.0.1:0`, supporting `RegisterManifest` bundle validation plus caller-supplied `ExecuteTool`, `ExecuteAgent`, and `StreamAgent` handlers.
+   - `contextunity.core.testing` is the sole published testing subpackage. It has zero upward dependencies (`ARCH-CORE-LEAF`), adds no new Core dependency, and contains no servers, fakes, or runtime rules of its own. It provides:
+     - Transport-free builders: [`ManifestBundleBuilder`](../../packages/core/src/contextunity/core/testing/bundle.py), [`terminal_trace`](../../packages/core/src/contextunity/core/testing/traces.py), and [`terminal_trace_with_artifact_user`](../../packages/core/src/contextunity/core/testing/traces.py).
+     - Project auth setup helpers: [`project_auth`](../../packages/core/src/contextunity/core/testing/auth.py) (context manager binding project identity and `HmacBackend` with exception-safe restoration) and [`mint_project_token`](../../packages/core/src/contextunity/core/testing/auth.py) (project-bound token minting through `TokenBuilder`).
    - Service-internal full harnesses (`RouterHarness` backed by `DispatcherService`, `BrainHarness` backed by `BrainService`) remain private under `tests/integration_inproc/` inside the platform monorepo so service internals never become an extension compatibility surface.
    - External extensions consume `contextunity.core.testing` from their existing `contextunity-core` dependency and never copy private `tests/` helpers or install platform services into dev dependencies.
    - Production modules outside `**/testing/**` never import `*.testing`.
@@ -56,6 +53,6 @@ In-process suites under `tests/integration_inproc/` enter through `RouterHarness
 
 ## Consequences
 
-- Extensions share the harness, bundle, and trace primitives of the core platform. The published harness interface becomes a compatibility surface released in lockstep.
+- Extensions share the published bundle, trace, and project-auth setup helpers of the core platform. The published helper interface becomes a compatibility surface released in lockstep.
 - Static cross-layer test imports, literal raw gRPC calls in service and package suites, and production imports of `*.testing` fail closed under `acdd lint --categories arch,docs --severity error`.
 - `P-307` consolidates unit duplication.
