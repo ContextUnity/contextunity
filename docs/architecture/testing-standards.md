@@ -76,7 +76,7 @@ domain harnesses rather than inline server or channel boilerplate. See
 | Component | Coordinate | Responsibility |
 | --- | --- | --- |
 | [`RouterHarness`](../../tests/integration_inproc/router/harness.py) | `tests/integration_inproc/router/harness.py` | Boots real `DispatcherService` and `RouterPermissionInterceptor` on `127.0.0.1:0`, wires `redis_mode` (`"memory"`, `"live"`, or `"disabled"`), and exposes typed role token/client presets (`executor`, `admin`, `read_only`, `registrar`, `denied`). |
-| [`ManifestBundleBuilder`](../../packages/core/src/contextunity/core/testing/bundle.py) | `packages/core/src/contextunity/core/testing/bundle.py` | Immutable fluent builder for valid Router registration bundles, automatic content hashes, and `ContextUnit` envelopes. |
+| [`ManifestBundleBuilder`](../../packages/core/src/contextunity/core/testing/bundle.py) | `packages/core/src/contextunity/core/testing/bundle.py` | Immutable fluent builder for valid Router registration bundles with automatic content hashes. |
 | [`BrainHarness`](../../tests/integration_inproc/brain/harness.py) | `tests/integration_inproc/brain/harness.py` | Boots real `BrainService` and `BrainPermissionInterceptor` on `127.0.0.1:0` with tenant-scoped `BrainClient` presets and role tokens. |
 | [`InMemorySqliteBrainStore`](../../tests/integration_inproc/brain/harness.py) | `tests/integration_inproc/brain/harness.py` | Zero-disk SQLite store backed by a unique shared-cache memory URI with deterministic anchor-connection teardown. |
 | [`RecordingBoundaryInterceptor`](../../tests/integration_inproc/brain/harness.py) | `tests/integration_inproc/brain/harness.py` | Pass-through gRPC server interceptor recording invoked RPC method paths for public transport-boundary proofs. |

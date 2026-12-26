@@ -34,7 +34,7 @@ In-process suites under `tests/integration_inproc/` enter through `RouterHarness
    - Harnesses own lifecycle, transport, token minting, and exception-safe nested `try/finally` teardown; test bodies own all assertions. Existing invariants `INV-TEST-INPROC-HARNESS`, `INV-TEST-HARNESS-ASSERTION-INTEGRITY`, and `INV-TEST-CANONICAL-FIXTURES` remain canonically declared in [`docs/architecture/testing-standards.md`](../architecture/testing-standards.md).
 
 3. **Unit test factories, payload builders, fakes, and matrices**
-   - Canonical domain payload builders and protocol fakes live in `contextunity.core.testing` (cross-service) or `<pkg>/tests/` support modules (service-local, only when ≥2 test modules share them). Root integration suites may import service-local support; service suites never import root integration modules.
+   - Cross-service payload builders live in `contextunity.core.testing`. Service-local builders and protocol fakes live in `<pkg>/tests/` support modules, only when ≥2 test modules share them. Root integration suites may import service-local support; service suites never import root integration modules.
    - Homogeneous input/error/limit variations consolidate into `@pytest.mark.parametrize` matrices with immutable base state built once outside the loop.
    - Decompose test modules by **domain cohesion and duplication pain**, never by arbitrary LOC quotas (do not apply production 600–800 LOC rules to unit matrices).
 
