@@ -11,6 +11,8 @@ owners:
   - packages/core/tests/
   - services/router/src/contextunity/router/service/
   - services/router/tests/
+  - services/shield/src/contextunity/shield/service/handlers/
+  - services/shield/tests/
   - tests/integration_inproc/
   - tests/contracts/
   - docs/adr/
@@ -46,10 +48,11 @@ service harnesses (`RouterHarness`, `BrainHarness`) internal to the platform mon
   imports (`ARCH-CORE-LEAF`).
 - The testing package simplifies test setup and holds no runtime decisions. Project identity, auth
   posture, signing, token verification, bundle validation, and registration rules run through the
-  production functions of Core. A rule that production keeps inline or in `services/router` moves
+  production functions of Core. A rule that production keeps inline or in a service moves
   to one Core function that production and the harness both call, without a change in behavior.
-- The harness replaces only what lies outside the process under test: the Shield server, the
-  handlers behind the Router RPCs, and stores such as token revocation.
+- The harness replaces only what lies outside the process under test: the Shield server with its
+  key, policy, and revocation stores, and the handlers behind the Router RPCs. The rules by which
+  Shield authenticates a caller and grants a session token are Core functions that Shield calls too.
 - `contextunity.core.testing` owns:
   - Transport-free builders: `ManifestBundleBuilder`, `terminal_trace`, and
     `terminal_trace_with_artifact_user`.
@@ -122,6 +125,9 @@ tags: [default]
 scope:
   - packages/core/src/contextunity/core/testing/
   - packages/core/src/contextunity/core/sdk/bootstrap/
+  - packages/core/src/contextunity/core/security/
+  - services/shield/src/contextunity/shield/service/handlers/
+  - services/shield/tests/
   - packages/core/tests/
   - tests/integration_inproc/
 status: planned
@@ -131,6 +137,7 @@ invariants:
 acceptance_criteria:
   - "GIVEN the project auth context for a project with Shield enabled, disabled, or absent WHEN it mints a token and Core's interceptor verifies it over real gRPC THEN the token family of that posture is accepted, and the other family, forged, and expired tokens fail closed."
   - "GIVEN the project auth context WHEN it installs a project THEN identity, worker bindings, required services, posture, and signing backend come from the Core functions that register_and_start calls, and the testing package defines no second rule for them."
+  - "GIVEN one table of session token requests WHEN services/shield and the loopback Shield answer them for the same project policy THEN both return the same grant or the same error."
   - "GIVEN a test that raises inside the auth context WHEN the context exits THEN the global signing backend, project identity, and verifier server resources are restored to their exact earlier state."
   - "GIVEN the packaged modules under packages/core/src/contextunity/core/testing/ WHEN basedpyright --warnings and acdd lint --categories arch,syntax --severity error run THEN both pass, zero services.* imports exist, and no packaged module exceeds 600 lines."
 ```
