@@ -42,7 +42,6 @@ from contextunity.forge.dashboard.pages.specs import (
     build_traces_spec,
     filter_agent_rows,
 )
-from contextunity.forge.dashboard.prefs import save_grid_prefs
 from contextunity.forge.dashboard.render import render_dashboard_page
 
 
@@ -322,7 +321,6 @@ async def chart_data(request: Request) -> JSONResponse:
 
 
 routes: list[Route] = [
-    Route("/grid/preferences/", save_grid_prefs, methods=["POST"], name="api_grid_preferences"),
     Route("/", dashboard_index, name="dashboard_index"),
     Route("/agents/", agents_list, name="agents_list"),
     Route("/agents/hierarchy/", agent_hierarchy, name="agent_hierarchy"),

@@ -3,35 +3,39 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from functools import partial
-from typing import TypedDict
 
-from grid_view_spec.backends.jinja2.renderer import render_html
-from grid_view_spec.i18n import get_js_i18n_catalog_json
+from grid_view_spec.backends.starlette import GridView
+from grid_view_spec.types.host import GridViewHostConfig
 from grid_view_spec.types.json import RowDict
 from grid_view_spec.types.spec import GridViewSpec
-from starlette.concurrency import run_in_threadpool
+from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import Response
-from starlette.templating import Jinja2Templates
 
-from contextunity.forge.auth.web_security import csp_nonce
-from contextunity.forge.dashboard.assets import grid_asset_flags, grid_css_tags, grid_js_tags
-from contextunity.forge.dashboard.host import ForgeGridViewHost
-from contextunity.forge.dashboard.jinja_env import dashboard_templates, make_jinja_env
+from contextunity.forge.dashboard.grid_i18n import forge_grid_translate
+from contextunity.forge.dashboard.host import DefaultPrefs, current_subject_id
+from contextunity.forge.dashboard.jinja_env import dashboard_templates
 
-_templates: Jinja2Templates = dashboard_templates()
-_jinja_env = make_jinja_env()
+# The Content-Security-Policy of ForgeWebSecurityMiddleware allows exactly this ECharts URL.
+_GRID_CONFIG = GridViewHostConfig(
+    echarts_cdn_url="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"
+)
 
 
-class _GridShellContext(TypedDict):
-    request: Request
-    page_title: str
-    active_nav: str
-    page_layout: str
-    grid_html: str
-    grid_css: str
-    grid_js: str
+def install_grid_view(app: Starlette) -> None:
+    """Give ``app`` the GridViewSpec pages, bundles, and saved views of the operator.
+
+    Without a guard the package refuses its data routes; Forge registers no export or lazy block.
+    """
+    app.state.grid_view = GridView(
+        app,
+        prefix="/grid",
+        config=_GRID_CONFIG,
+        jinja_env=dashboard_templates().env,
+        translate=lambda _request, key: forge_grid_translate(key),
+        preferences=DefaultPrefs(),
+        current_user=current_subject_id,
+    )
 
 
 async def render_dashboard_page(
@@ -43,30 +47,18 @@ async def render_dashboard_page(
     active_nav: str,
     page_layout: str = "dashboard",
 ) -> Response:
-    """Build a base-wrapped HTML page from a GridViewSpec."""
-    host = ForgeGridViewHost(request, jinja_env=_jinja_env)
-    grid_html = await run_in_threadpool(partial(render_html, spec, rows, host=host))
-    flags = grid_asset_flags(spec)
-    context: _GridShellContext = {
-        "request": request,
-        "page_title": page_title,
-        "active_nav": active_nav,
-        "page_layout": page_layout,
-        "grid_html": grid_html,
-        "grid_css": grid_css_tags(load_ag_grid=flags["load_ag_grid"]),
-        "grid_js": grid_js_tags(
-            nonce=csp_nonce(request),
-            load_charts=flags["load_charts"],
-            load_ag_grid=flags["load_ag_grid"],
-            preferences_url=host.url_for("grid_prefs"),
-            i18n_catalog_json=get_js_i18n_catalog_json(host),
-        ),
-    }
-    return _templates.TemplateResponse(
+    """Build a base-wrapped HTML page from a GridViewSpec; it renders off the event loop."""
+    grid: object = request.app.state.grid_view
+    if not isinstance(grid, GridView):
+        raise RuntimeError("install_grid_view was not called for this application")
+    return grid.page(
         request,
-        "dashboard/_grid_shell.html",
-        dict(context),
+        spec=spec,
+        rows=rows,
+        title=page_title,
+        template="dashboard/_grid_shell.html",
+        context={"page_title": page_title, "active_nav": active_nav, "page_layout": page_layout},
     )
 
 
-__all__ = ["render_dashboard_page"]
+__all__ = ["install_grid_view", "render_dashboard_page"]

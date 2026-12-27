@@ -59,10 +59,14 @@ def configured_forge_auth(
 
 
 def test_sqlite_prefs_roundtrip(prefs_db: SqlitePrefs) -> None:
-    prefs = GridPrefs(col_presets={"default": {"order": ["a", "b"]}}, searches=("q1",))
-    prefs_db.save("subject-1", "forge_traces", prefs)
+    prefs = GridPrefs(
+        col_presets={"default": [{"colId": "a", "width": 300}], "page": {"order": ["a", "b"]}},
+        searches=("q1",),
+    )
+    prefs_db.save("subject-1", "forge_traces", col_presets=prefs.col_presets)
+    prefs_db.save("subject-1", "forge_traces", searches=prefs.searches)
     loaded = prefs_db.get("subject-1", "forge_traces")
-    assert loaded.col_presets == {"default": {"order": ("a", "b")}}
+    assert loaded.col_presets == prefs.col_presets
     assert loaded.searches == prefs.searches
 
 
@@ -166,9 +170,18 @@ def test_production_app_grid_preferences_require_admin_read_and_persist(
     )
     preexisting_store = SqlitePrefs(configured_forge_auth.state_db_path("grid_prefs.sqlite"))
     try:
-        preexisting_store.save("user-42", "forge_traces", preexisting_prefs)
+        preexisting_store.save(
+            "user-42",
+            "forge_traces",
+            col_presets=preexisting_prefs.col_presets,
+            searches=preexisting_prefs.searches,
+        )
     finally:
         preexisting_store.close()
+
+    for route in ("export/pdf", "export/xlsx", "lazy", "filter-dictionary"):
+        refused = authorized_client.get(f"/grid/{route}/", headers=authorized_headers)
+        assert refused.status_code == 403, route  # Forge registers no guard for data routes
 
     malformed_json = authorized_client.post(
         "/grid/preferences/",
@@ -189,18 +202,12 @@ def test_production_app_grid_preferences_require_admin_read_and_persist(
         "message": "Missing grid_id parameter",
     }
 
-    invalid_payloads: tuple[dict[str, object], ...] = (
-        {"grid_id": "forge_traces", "colPresets": [], "searches": []},
-        {"grid_id": "forge_traces", "colPresets": {}, "searches": [{"bad": True}]},
+    wrong_shape = authorized_client.post(
+        "/grid/preferences/",
+        json={"grid_id": "forge_traces", "colPresets": [], "searches": "text"},
+        headers=authorized_headers,
     )
-    for invalid_payload in invalid_payloads:
-        invalid_response = authorized_client.post(
-            "/grid/preferences/",
-            json=invalid_payload,
-            headers=authorized_headers,
-        )
-        assert invalid_response.status_code == 400
-        assert invalid_response.json() == {"status": "error", "message": "Invalid JSON"}
+    assert wrong_shape.status_code == 200  # a part of a wrong shape keeps its stored value
 
     store_before_success = SqlitePrefs(configured_forge_auth.state_db_path("grid_prefs.sqlite"))
     try:

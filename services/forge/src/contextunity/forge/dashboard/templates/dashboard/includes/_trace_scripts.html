@@ -21,10 +21,10 @@
 
     /* ── Messages Flow Modal ── */
     var roleColors = {
-        system: { bg: 'rgba(100,116,139,0.12)', border: '#64748b', icon: '🔧' },
-        user: { bg: 'rgba(129,140,248,0.12)', border: '#818cf8', icon: '👤' },
-        assistant: { bg: 'rgba(34,211,238,0.12)', border: '#22d3ee', icon: '🤖' },
-        tool: { bg: 'rgba(251,191,36,0.12)', border: '#fbbf24', icon: '⚙️' },
+        system: { bg: 'color-mix(in srgb, var(--cm-muted) 12%, transparent)', border: 'var(--cm-muted)', icon: '🔧' },
+        user: { bg: 'color-mix(in srgb, var(--cm-primary) 12%, transparent)', border: 'var(--cm-primary)', icon: '👤' },
+        assistant: { bg: 'color-mix(in srgb, var(--cm-info) 12%, transparent)', border: 'var(--cm-info)', icon: '🤖' },
+        tool: { bg: 'color-mix(in srgb, var(--cm-warning) 12%, transparent)', border: 'var(--cm-warning)', icon: '⚙️' },
     };
 
     function openMessagesModal() {
@@ -43,7 +43,7 @@
             if (!isLast) h += '<div style="width:2px; flex:1; background:var(--cm-border); min-height:8px"></div>';
             h += '</div>';
             h += '<div style="flex:1; padding-bottom:' + (isLast ? '0' : '0.75rem') + '">';
-            h += '<div style="font-size:0.72rem; font-weight:700; color:' + c.border + '; text-transform:uppercase; margin-bottom:0.2rem">' + msg.label + '</div>';
+            h += '<div style="font-size:0.72rem; font-weight:700; color:' + c.border + '; text-transform:uppercase; margin-bottom:0.2rem">' + escapeHtml(msg.label) + '</div>';
             if (msg.prompt_ref || msg.prompt_version || msg.lookup_status) {
                 h += '<div class="mono" style="font-size:0.68rem; color:var(--cm-muted); margin-bottom:0.25rem">';
                 if (msg.prompt_ref) h += 'ref=' + escapeHtml(msg.prompt_ref) + ' ';

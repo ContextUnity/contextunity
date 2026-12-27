@@ -243,7 +243,7 @@ def test_session_traces_enriched_with_short_id_and_current() -> None:
 
 
 def test_trace_detail_template_renders_trace_derived_journey_and_links() -> None:
-    from contextunity.forge.dashboard.jinja_env import make_jinja_env
+    from contextunity.forge.dashboard.jinja_env import dashboard_templates
     from contextunity.forge.dashboard.json_convert import to_json_object
 
     trace = _make_trace()
@@ -265,7 +265,7 @@ def test_trace_detail_template_renders_trace_derived_journey_and_links() -> None
                 "traces_search": "/traces/",
             }[name]
 
-    env = make_jinja_env()
+    env = dashboard_templates().env
     tpl = env.get_template("dashboard/grid_templates/trace_detail_body.html")
     html = tpl.render(request=_Req(), **template_ctx)
 

@@ -20,7 +20,6 @@ from contextunity.core.service_health.runtime import (
     install_service_runtime_handle,
     remove_service_runtime_handle,
 )
-from grid_view_spec.backends.starlette.static import grid_static_mount
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -34,6 +33,7 @@ from contextunity.forge.auth.middleware import ForgeAuthMiddleware
 from contextunity.forge.auth.web_security import ForgeWebSecurityMiddleware
 from contextunity.forge.config import get_config, resolve_http_posture
 from contextunity.forge.dashboard.host import close_default_sqlite_prefs
+from contextunity.forge.dashboard.render import install_grid_view
 from contextunity.forge.dashboard.routes import routes as dashboard_routes
 
 logger = get_contextunit_logger(__name__)
@@ -142,14 +142,10 @@ def create_app() -> Starlette:
     routes: list[Route | Mount] = [Route("/healthz", healthz)]
     routes.extend(login_routes())
     routes.extend(dashboard_routes)
-    try:
-        routes.append(grid_static_mount())
-    except FileNotFoundError as exc:
-        logger.warning("GridViewSpec static assets unavailable: %s", exc)
     static_dir = Path(__file__).parent / "dashboard" / "static"
     if static_dir.is_dir() and any(static_dir.iterdir()):
         routes.append(Mount("/static", StaticFiles(directory=str(static_dir)), name="static"))
-    return Starlette(
+    forge_app = Starlette(
         routes=routes,
         middleware=[
             Middleware(
@@ -163,6 +159,8 @@ def create_app() -> Starlette:
         ],
         lifespan=lifespan,
     )
+    install_grid_view(forge_app)
+    return forge_app
 
 
 app = create_app()

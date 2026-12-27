@@ -99,7 +99,7 @@ async def test_agent_hierarchy_context_reads_exact_trace_with_tenant_scope() -> 
 
 
 def test_hierarchy_template_embeds_a_safe_directed_graph() -> None:
-    from contextunity.forge.dashboard.jinja_env import make_jinja_env
+    from contextunity.forge.dashboard.jinja_env import dashboard_templates
 
     class Request:
         state = SimpleNamespace(csp_nonce="test-nonce")
@@ -111,7 +111,9 @@ def test_hierarchy_template_embeds_a_safe_directed_graph() -> None:
     hierarchy = build_agent_hierarchy(
         [{"provenance": ["router:parent", "router:child</script><script>evil()"]}]
     )
-    template = make_jinja_env().get_template("dashboard/grid_templates/agent_hierarchy_body.html")
+    template = dashboard_templates().env.get_template(
+        "dashboard/grid_templates/agent_hierarchy_body.html"
+    )
 
     html = template.render(
         request=Request(), trace_id="trace-1", total_events=1, hierarchy=hierarchy

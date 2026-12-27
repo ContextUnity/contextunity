@@ -2,15 +2,15 @@
 {% block title %}{{ page_title }} — ContextForge{% endblock %}
 
 {% block extra_css %}
-{{ grid_css | safe }}
+{{ grid_view_assets("css") }}
 {% endblock %}
 
 {% block content %}
 <div class="cm-dashboard-page{% if page_layout == 'table' %} cm-page-table-layout{% endif %}" id="forge-grid-page">
-{{ grid_html | safe }}
+{{ grid_view(spec, rows) }}
 </div>
 {% endblock %}
 
 {% block extra_js %}
-{{ grid_js | safe }}
+{{ grid_view_assets("js") }}
 {% endblock %}

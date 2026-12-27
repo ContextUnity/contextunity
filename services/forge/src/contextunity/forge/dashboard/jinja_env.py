@@ -6,7 +6,7 @@ from collections.abc import MutableMapping
 from pathlib import Path
 from typing import cast
 
-from jinja2 import Environment, FileSystemLoader, pass_context, select_autoescape
+from jinja2 import Environment, pass_context
 from jinja2.runtime import Context
 from starlette.templating import Jinja2Templates
 
@@ -49,21 +49,12 @@ def _install_dashboard_filters(env: Environment) -> None:
     env.filters["json_script"] = json_script
 
 
-def make_jinja_env() -> Environment:
-    env = Environment(
-        loader=FileSystemLoader(str(_TEMPLATES_DIR)),
-        autoescape=select_autoescape(["html", "xml"]),
-    )
-    _install_dashboard_filters(env)
-    return env
-
-
 def dashboard_templates() -> Jinja2Templates:
     templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
     _install_dashboard_filters(templates.env)
     return templates
 
 
-__all__ = ["make_jinja_env", "dashboard_templates", "TEMPLATES_DIR"]
+__all__ = ["dashboard_templates", "TEMPLATES_DIR"]
 
 TEMPLATES_DIR = _TEMPLATES_DIR

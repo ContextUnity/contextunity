@@ -19,8 +19,9 @@ dependencies = [
     "starlette>=0.40",
     "uvicorn>=0.30",
     "jinja2>=3.1.0",
-    "grid-view-spec[starlette]>=2.0.0",
+    "grid-view-spec[starlette]>=2.3.0",
     "itsdangerous>=2.2.0",
+    "python-multipart>=0.0.20",
     "typer>=0.12.0",
     "rich>=13.7.0",
 ]

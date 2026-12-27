@@ -29,11 +29,11 @@
         {% endif %}
 
         {% if step.is_federated %}
-            <span class="cu-badge" style="background:rgba(147,51,234,0.15); color:rgb(168,85,247); border:1px solid rgba(168,85,247,0.3); font-size:0.55rem; padding:0.1rem 0.3rem" title="Federated remote tool execution">⚡ federated</span>
+            <span class="cu-badge" style="background:color-mix(in srgb, var(--cm-violet) 15%, transparent); color:var(--cm-violet); border:1px solid color-mix(in srgb, var(--cm-violet) 30%, transparent); font-size:0.55rem; padding:0.1rem 0.3rem" title="Federated remote tool execution">⚡ federated</span>
         {% endif %}
 
         {% if step.prompt_version %}
-            <span class="cu-badge" style="background:rgba(20,184,166,0.12); color:#2dd4bf; font-size:0.55rem; padding:0.1rem 0.3rem" title="Prompt version (content-addressable hash)">📝 prompt_version: {{ step.prompt_version }}</span>
+            <span class="cu-badge" style="background:color-mix(in srgb, var(--cm-success) 12%, transparent); color:var(--cm-success); font-size:0.55rem; padding:0.1rem 0.3rem" title="Prompt version (content-addressable hash)">📝 prompt_version: {{ step.prompt_version }}</span>
         {% endif %}
 
         <div class="cu-tl-meta">
@@ -75,7 +75,7 @@
             {% endif %}
         </div>
         {% elif not step.children %}
-        <div class="cu-tl-content" style="padding: 1rem; color: var(--cm-muted); font-size: 0.8rem; font-style: italic; text-align: center; background: rgba(0,0,0,0.1); border-radius: 4px;">
+        <div class="cu-tl-content" style="padding: 1rem; color: var(--cm-muted); font-size: 0.8rem; font-style: italic; text-align: center; background:var(--cu-surface-code); border-radius: 4px;">
             Graph state mutation or internal routing step (no visible I/O).
         </div>
         {% endif %}

@@ -61,10 +61,10 @@
     /* Main steps have stronger visual weight */
     .cu-tl-step--main > .cu-tl-header {
         padding: 0.55rem 0.85rem;
-        background: rgba(99, 102, 241, 0.05);
+        background: color-mix(in srgb, var(--cm-primary) 5%, transparent);
     }
     .cu-tl-step--main > .cu-tl-header:hover {
-        background: rgba(99, 102, 241, 0.1);
+        background: color-mix(in srgb, var(--cm-primary) 10%, transparent);
     }
     .cu-tl-step--main > .cu-tl-header .cu-tl-name {
         font-size: 0.88rem;
@@ -76,7 +76,7 @@
         font-size: 0.75rem;
         left: -30px;
         top: 8px;
-        box-shadow: 0 0 12px rgba(var(--dot-glow, 99, 102, 241), 0.3);
+        box-shadow: 0 0 12px color-mix(in srgb, var(--dot, var(--cm-primary)) 30%, transparent);
     }
 
     /* Sub-steps are smaller, indented */
@@ -131,14 +131,14 @@
         transform: scale(1.12);
     }
 
-    .cu-tl-dot-pii { background: #8b5cf6; --dot-glow: 139, 92, 246; }
-    .cu-tl-dot-llm { background: #22d3ee; --dot-glow: 34, 211, 238; }
-    .cu-tl-dot-tool { background: #fbbf24; --dot-glow: 251, 191, 36; }
-    .cu-tl-dot-merge { background: #6366f1; --dot-glow: 99, 102, 241; }
-    .cu-tl-dot-error { background: var(--cm-danger); --dot-glow: 239, 68, 68; }
-    .cu-tl-dot-user { background: #818cf8; --dot-glow: 129, 140, 248; }
-    .cu-tl-dot-system { background: #64748b; --dot-glow: 100, 116, 139; }
-    .cu-tl-dot-sql { background: #22c55e; --dot-glow: 34, 197, 94; }
+    .cu-tl-dot-pii { --dot: var(--cm-violet); background: var(--dot); }
+    .cu-tl-dot-llm { --dot: var(--cm-info); background: var(--dot); }
+    .cu-tl-dot-tool { --dot: var(--cm-warning); background: var(--dot); }
+    .cu-tl-dot-merge { --dot: var(--cm-primary); background: var(--dot); }
+    .cu-tl-dot-error { --dot: var(--cm-danger); background: var(--dot); }
+    .cu-tl-dot-user { --dot: var(--cm-primary); background: var(--dot); }
+    .cu-tl-dot-system { --dot: var(--cm-muted); background: var(--dot); }
+    .cu-tl-dot-sql { --dot: var(--cm-success); background: var(--dot); }
 
     /* Clickable step header */
     .cu-tl-header {
@@ -241,9 +241,9 @@
     }
 
     /* Timing speed colors: ≤5s green, ≤15s amber, >15s red */
-    .cu-timing-fast  { color: #22c55e !important; }
-    .cu-timing-mid   { color: #f59e0b !important; }
-    .cu-timing-slow  { color: #ef4444 !important; }
+    .cu-timing-fast  { color: var(--cm-success) !important; }
+    .cu-timing-mid   { color: var(--cm-warning) !important; }
+    .cu-timing-slow  { color: var(--cm-danger) !important; }
 </style>
 
 <div class="cu-card animate-in animate-in-delay-3" style="margin-bottom:1rem">
@@ -252,7 +252,7 @@
         <div style="margin-left:auto; display:flex; gap:0.5rem; align-items:center">
             {% if trace.pii_masking_enabled %}
             <span class="cu-badge"
-                style="background:rgba(16,185,129,0.12); color:#10b981; border:1px solid rgba(16,185,129,0.3); font-size:0.75rem; padding:0.35rem 0.6rem"
+                style="background:color-mix(in srgb, var(--cm-success) 12%, transparent); color:var(--cm-success); border:1px solid color-mix(in srgb, var(--cm-success) 30%, transparent); font-size:0.75rem; padding:0.35rem 0.6rem"
                 title="PII Masking active — data was masked before LLM">🎭 Masking</span>
             {% endif %}
             {% if trace.iterations %}<span class="cu-badge cu-badge-indigo" style="font-size:0.75rem; padding:0.35rem 0.6rem">{{ trace.iterations }} iterations</span>{% endif %}
@@ -260,10 +260,10 @@
             {% if trace.message_count %}<span class="cu-badge cu-badge-cyan" style="font-size:0.75rem; padding:0.35rem 0.6rem">{{ trace.message_count }} msgs</span>{% endif %}
             {% if trace.total_tokens %}
             {% if trace.token_usage and (trace.token_usage.input_tokens or trace.token_usage.output_tokens) %}
-            <span class="cu-badge" style="background:rgba(129,140,248,0.12); color:#818cf8; border:1px solid rgba(129,140,248,0.3); font-size:0.75rem; padding:0.35rem 0.6rem" title="Input Tokens">⬡ ↑{{ trace.token_usage.input_tokens }}</span>
-            <span class="cu-badge" style="background:rgba(167,139,250,0.12); color:#a78bfa; border:1px solid rgba(167,139,250,0.3); font-size:0.75rem; padding:0.35rem 0.6rem" title="Output Tokens">⬡ ↓{{ trace.token_usage.output_tokens }}</span>
+            <span class="cu-badge" style="background:color-mix(in srgb, var(--cm-primary) 12%, transparent); color:var(--cm-primary); border:1px solid color-mix(in srgb, var(--cm-primary) 30%, transparent); font-size:0.75rem; padding:0.35rem 0.6rem" title="Input Tokens">⬡ ↑{{ trace.token_usage.input_tokens }}</span>
+            <span class="cu-badge" style="background:color-mix(in srgb, var(--cm-violet) 12%, transparent); color:var(--cm-violet); border:1px solid color-mix(in srgb, var(--cm-violet) 30%, transparent); font-size:0.75rem; padding:0.35rem 0.6rem" title="Output Tokens">⬡ ↓{{ trace.token_usage.output_tokens }}</span>
             {% endif %}
-            <span class="cu-badge" style="background:rgba(168,85,247,0.12); color:#a855f7; border:1px solid rgba(168,85,247,0.3); font-size:0.75rem; padding:0.35rem 0.6rem" title="Total Tokens">⬡ Σ{{ trace.total_tokens }}</span>
+            <span class="cu-badge" style="background:color-mix(in srgb, var(--cm-violet) 12%, transparent); color:var(--cm-violet); border:1px solid color-mix(in srgb, var(--cm-violet) 30%, transparent); font-size:0.75rem; padding:0.35rem 0.6rem" title="Total Tokens">⬡ Σ{{ trace.total_tokens }}</span>
             {% endif %}
             {% if trace.total_usd %}<span class="cu-badge cu-badge-emerald" style="font-size:0.75rem; padding:0.35rem 0.6rem; font-weight:700">Σ ${{ trace.total_usd|format_fixed(6) }}</span>{% endif %}
         </div>

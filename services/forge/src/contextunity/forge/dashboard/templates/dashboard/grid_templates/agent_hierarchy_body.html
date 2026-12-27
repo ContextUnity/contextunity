@@ -14,13 +14,13 @@
 
 <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:0.6rem; margin-bottom:1rem"
   class="animate-in animate-in-delay-2">
-  <div class="cu-kpi" style="border-left:3px solid #818cf8">
+  <div class="cu-kpi" style="border-left:3px solid var(--cm-primary)">
     <div><div class="cu-kpi-value">{{ total_events }}</div><div class="cu-kpi-label">Total Events</div></div>
   </div>
-  <div class="cu-kpi" style="border-left:3px solid #a78bfa">
+  <div class="cu-kpi" style="border-left:3px solid var(--cm-violet)">
     <div><div class="cu-kpi-value">{{ hierarchy.roots | length }}</div><div class="cu-kpi-label">Root Nodes</div></div>
   </div>
-  <div class="cu-kpi" style="border-left:3px solid #34d399">
+  <div class="cu-kpi" style="border-left:3px solid var(--cm-success)">
     <div><div class="cu-kpi-value">{{ hierarchy.nodes | length }}</div><div class="cu-kpi-label">Total Nodes</div></div>
   </div>
 </div>
@@ -36,22 +36,31 @@
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
 <script nonce="{{ csp_nonce() }}">
   const hierarchyData = JSON.parse(document.getElementById("hierarchy-data").textContent);
-  const colors = {router:"#818cf8",worker:"#22d3ee",brain:"#34d399",subagent:"#fbbf24"};
-  const chart = echarts.init(document.getElementById("hierarchy-chart"), 'dark');
-  chart.setOption({
+  const chart = echarts.init(document.getElementById("hierarchy-chart"));
+  // The chart draws on a canvas, which cannot resolve CSS variables.
+  const themeColor = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const draw = () => {
+    const colors = {
+      router: themeColor("--cu-primary"), worker: themeColor("--cu-info"),
+      brain: themeColor("--cu-success"), subagent: themeColor("--cm-violet"),
+    };
+    chart.setOption({
     tooltip: { trigger: "item" },
     series: [{
       type: "graph", layout: "force", roam: true, symbolSize: 28,
       data: (hierarchyData.nodes || []).map((node) => ({
         id: node.id, name: node.label, value: node.id,
-        itemStyle: { color: colors[node.type] || "#6b7080" },
+        itemStyle: { color: colors[node.type] || themeColor("--cu-text-muted") },
       })),
       links: (hierarchyData.edges || []).map((edge) => ({ source: edge.from, target: edge.to })),
       edgeSymbol: ["none", "arrow"], edgeSymbolSize: [0, 8],
-      label: { show: true, position: "right", color: "#e8eaf0" },
+      label: { show: true, position: "right", color: themeColor("--cu-text") },
       force: { repulsion: 180, edgeLength: 100 },
       emphasis: { focus: "adjacency" },
     }],
-  });
+    });
+  };
+  draw();
+  new MutationObserver(draw).observe(document.documentElement, { attributeFilter: ["data-color-scheme"] });
   window.addEventListener("resize", () => chart.resize());
 </script>

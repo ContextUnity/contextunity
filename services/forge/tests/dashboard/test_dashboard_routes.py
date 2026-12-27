@@ -240,14 +240,17 @@ async def test_trace_search_paginates_brain_total_with_scoped_navigation(
     assert f"trace-{expected_offset}-a" in response.text
     assert f"trace-{expected_offset}-b" in response.text
     assert "tenant_id=acme" in response.text
+    # The label catalog of the page has a "Next" of its own.
+    navigation = response.text.partition('aria-label="Trace pagination"')[2].partition("</nav>")[0]
+    assert f"Page {expected_page}" in navigation
     if previous_page is None:
-        assert "Previous" not in response.text
+        assert "Previous" not in navigation
     else:
-        assert f"page={previous_page}" in response.text
+        assert f"page={previous_page}" in navigation
     if next_page is None:
-        assert "Next" not in response.text
+        assert "Next" not in navigation
     else:
-        assert f"page={next_page}" in response.text
+        assert f"page={next_page}" in navigation
 
 
 async def test_trace_search_asgi_renders_tenant_scoped_canonical_sqlite_row(

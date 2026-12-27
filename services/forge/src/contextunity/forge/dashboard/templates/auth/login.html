@@ -11,7 +11,7 @@
         </p>
 
             {% if error %}
-            <div style="margin-bottom: 1rem; padding: 0.75rem 1rem; border-radius: 0.5rem; background: rgba(239, 68, 68, 0.12); color: #fca5a5;">
+            <div style="margin-bottom: 1rem; padding: 0.75rem 1rem; border-radius: 0.5rem; background: color-mix(in srgb, var(--cm-danger) 12%, transparent); color: var(--cm-danger);">
                 {{ error }}
             </div>
             {% endif %}
@@ -23,7 +23,7 @@
                     <span style="font-size: 0.85rem; color: var(--cm-muted);">Access token</span>
                     <textarea name="token" rows="4" required autofocus
                         placeholder="Paste operator bearer (contextunity local auth login)"
-                        style="padding: 0.65rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--cm-border); background: var(--cm-surface); color: var(--cm-text); font-family: var(--cm-font-mono, monospace); font-size: 0.8rem;"></textarea>
+                        style="padding: 0.65rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--cm-border); background: var(--cm-surface); color: var(--cm-text); font-family: var(--cu-font-mono); font-size: 0.8rem;"></textarea>
                 </label>
 
             <button type="submit" class="cu-btn cu-btn-primary" style="width: 100%;">

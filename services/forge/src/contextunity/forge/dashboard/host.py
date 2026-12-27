@@ -1,42 +1,29 @@
-"""Forge GridViewHost — Starlette request adapter with SQLite prefs."""
+"""Saved grid views of Forge operators: their SQLite store and their owner."""
 
 from __future__ import annotations
 
 import json
 import sqlite3
 import threading
+from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from contextunity.core.types import is_object_list
-from grid_view_spec.backends.starlette.host import StarletteGridViewHost
-from grid_view_spec.types.host import GridPrefs, GridViewHostConfig
-from grid_view_spec.types.json import JsonObject, JsonScalar, empty_json_map
-from grid_view_spec.types.wire import is_wire_mapping
-from grid_view_spec.validate.wire import wire_json_object
+from grid_view_spec.types.host import GridPrefs
+from grid_view_spec.types.json import JsonObject, JsonScalar, is_json_object
 from starlette.requests import Request
 
 from contextunity.forge.auth.middleware import get_token_from_request
 from contextunity.forge.config import get_config
-from contextunity.forge.dashboard.grid_i18n import forge_grid_translate
-
-if TYPE_CHECKING:
-    from jinja2 import Environment
-
-_LOGICAL_GRID_ROUTES = frozenset({"export_pdf", "export_xlsx", "lazy"})
 
 
 def _parse_col_presets(raw: str) -> JsonObject:
+    """The stored presets as the browser wrote them; each is a list of columns or an object."""
     try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError:
-        return empty_json_map()
-    if not is_wire_mapping(parsed):
-        return empty_json_map()
-    presets: JsonObject = empty_json_map()
-    for key, value in parsed.items():
-        presets[str(key)] = wire_json_object(value)
-    return presets
+        parsed: object = json.loads(raw)
+    except ValueError:
+        return {}
+    return parsed if is_json_object(parsed) else {}
 
 
 def _parse_searches(raw: str) -> tuple[JsonScalar, ...]:
@@ -92,22 +79,28 @@ class SqlitePrefs:
             searches=_parse_searches(searches_raw),
         )
 
-    def save(self, subject_id: str, grid_id: str, prefs: GridPrefs) -> None:
+    def save(
+        self,
+        subject_id: str,
+        grid_id: str,
+        /,
+        *,
+        col_presets: JsonObject | None = None,
+        searches: Sequence[JsonScalar] | None = None,
+    ) -> None:
+        """Write only the given parts in one statement; ``None`` keeps the stored value."""
+        presets_text = None if col_presets is None else json.dumps(col_presets, ensure_ascii=False)
+        searches_text = None if searches is None else json.dumps(list(searches), ensure_ascii=False)
         with self._lock:
             self._conn.execute(
                 """
                 INSERT INTO grid_prefs (subject_id, grid_id, col_presets, searches)
-                VALUES (?, ?, ?, ?)
+                VALUES (?1, ?2, coalesce(?3, '{}'), coalesce(?4, '[]'))
                 ON CONFLICT(subject_id, grid_id) DO UPDATE SET
-                    col_presets = excluded.col_presets,
-                    searches = excluded.searches
+                    col_presets = coalesce(?3, col_presets),
+                    searches = coalesce(?4, searches)
                 """,
-                (
-                    subject_id,
-                    grid_id,
-                    json.dumps(prefs.col_presets, ensure_ascii=False),
-                    json.dumps(list(prefs.searches), ensure_ascii=False),
-                ),
+                (subject_id, grid_id, presets_text, searches_text),
             )
             self._conn.commit()
 
@@ -143,76 +136,36 @@ def close_default_sqlite_prefs() -> None:
         prefs.close()
 
 
-class ForgeGridViewHost(StarletteGridViewHost):
-    """Starlette host with SQLite prefs and Jinja2 host-template rendering."""
+class DefaultPrefs:
+    """The process store as a GridView preference store; it opens when a request first needs it."""
 
-    def __init__(
+    def get(self, subject_id: str, grid_id: str, /) -> GridPrefs:
+        return default_sqlite_prefs().get(subject_id, grid_id)
+
+    def save(
         self,
-        request: Request,
+        subject_id: str,
+        grid_id: str,
+        /,
         *,
-        prefs: SqlitePrefs | None = None,
-        jinja_env: Environment | None = None,
-        config: GridViewHostConfig | None = None,
+        col_presets: JsonObject | None,
+        searches: Sequence[JsonScalar] | None,
     ) -> None:
-        super().__init__(request, config=config)
-        self._forge_request: Request = request
-        self.prefs = prefs or default_sqlite_prefs()
-        self._jinja_env = jinja_env
+        default_sqlite_prefs().save(subject_id, grid_id, col_presets=col_presets, searches=searches)
 
-    def translate(self, key: str, /) -> str:
-        return forge_grid_translate(key)
 
-    def template_exists(self, name: str, /) -> bool:
-        if self._jinja_env is None:
-            return False
-        try:
-            self._jinja_env.get_template(name)
-            return True
-        except Exception:
-            return False
-
-    def render_host_template(self, name: str, context: JsonObject, /) -> str:
-        if self._jinja_env is None:
-            return ""
-        template = self._jinja_env.get_template(name)
-        return template.render(request=self._forge_request, **context)
-
-    def url_for(self, route: str, /, **params: str) -> str:
-        """Map grid-view logical routes to Forge Starlette named routes."""
-        if route == "grid_prefs":
-            url_for_fn = getattr(self._forge_request, "url_for", None)
-            if url_for_fn is not None:
-                try:
-                    return str(url_for_fn("api_grid_preferences"))
-                except Exception:
-                    return "/grid/preferences/"
-            return "/grid/preferences/"
-        if route in _LOGICAL_GRID_ROUTES:
-            return ""
-        url_for_fn = getattr(self._forge_request, "url_for", None)
-        if url_for_fn is None:
-            return super().url_for(route, **params)
-        try:
-            return str(url_for_fn(route, **params))
-        except Exception:
-            from urllib.parse import urlencode
-
-            base = f"/{route}"
-            if not params:
-                return base
-            return f"{base}?{urlencode(sorted(params.items()))}"
-
-    def current_subject_id(self) -> str | None:
-        token = get_token_from_request(self._forge_request)
-        if token is None:
-            return None
-        if token.user_id:
-            return str(token.user_id)
-        return str(token.token_id)
+def current_subject_id(request: Request) -> str | None:
+    """Return the owner of the saved views: the user of the verified token, or the token itself."""
+    token = get_token_from_request(request)
+    if token is None:
+        return None
+    return str(token.user_id or token.token_id)
 
 
 __all__ = [
-    "ForgeGridViewHost",
+    "DefaultPrefs",
     "SqlitePrefs",
+    "close_default_sqlite_prefs",
+    "current_subject_id",
     "default_sqlite_prefs",
 ]

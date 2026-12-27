@@ -70,7 +70,7 @@
             {% for key, val in md.items() %}
             <div style="display:flex; flex-direction:column; gap:0.25rem;">
                 <span style="color:var(--cm-muted); font-weight:600; font-size:0.75rem;">{{key}}:</span>
-                <pre style="font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size:0.75rem; white-space:pre-wrap; word-break:break-all; background:rgba(0,0,0,0.15); padding:0.5rem 0.75rem; border-radius:6px; border:1px solid rgba(255,255,255,0.05); color:var(--cm-text); margin:0;">{% if key == "project_config" or key == "_inner_provenance" %}{{ val|pprint_json }}{% else %}{{ val|truncatechars(300) }}{% endif %}</pre>
+                <pre style="font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size:0.75rem; white-space:pre-wrap; word-break:break-all; background:var(--cu-surface-code); padding:0.5rem 0.75rem; border-radius:6px; border:1px solid var(--cm-border); color:var(--cm-text); margin:0;">{% if key == "project_config" or key == "_inner_provenance" %}{{ val|pprint_json }}{% else %}{{ val|truncatechars(300) }}{% endif %}</pre>
             </div>
             {% endfor %}
         </div>

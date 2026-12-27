@@ -78,7 +78,7 @@
             {% if related_conversation_records %}
             {% for ep in related_conversation_records %}
             <div
-                style="padding:0.75rem 1rem; margin-bottom:0.5rem; background:var(--cm-surface-elevated); border-radius:10px; border-left:3px solid #a78bfa">
+                style="padding:0.75rem 1rem; margin-bottom:0.5rem; background:var(--cm-surface-elevated); border-radius:10px; border-left:3px solid var(--cm-violet)">
                 <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.35rem; flex-wrap:wrap">
                     <span class="cu-badge cu-badge-violet">{{ep.kind}}</span>
                     {% if ep.role %}<span class="cu-badge cu-badge-indigo"
@@ -106,7 +106,7 @@
                 style="font-size:0.72rem; background:var(--cm-surface-elevated); padding:1rem; border-radius:10px; overflow-x:auto">
                 {% for key, value in redis_state.items() %}
                 <div
-                    style="margin-bottom:0.75rem; border-bottom:1px solid rgba(255,255,255,0.05); padding-bottom:0.5rem">
+                    style="margin-bottom:0.75rem; border-bottom:1px solid var(--cm-border); padding-bottom:0.5rem">
                     <div
                         style="color:var(--cm-accent); margin-bottom:0.25rem; display:flex; align-items:center; gap:0.5rem">
                         <span>{{key}}</span>
@@ -120,7 +120,7 @@
                             style="display:flex; flex-direction:column; gap:0.4rem; max-height:300px; overflow-y:auto; padding-right:0.5rem">
                             {% for msg in value %}
                             <div
-                                style="font-size:0.68rem; background:rgba(0,0,0,0.1); padding:0.4rem; border-radius:6px">
+                                style="font-size:0.68rem; background:var(--cu-surface-code); padding:0.4rem; border-radius:6px">
                                 <div style="display:flex; justify-content:space-between; margin-bottom:0.2rem">
                                     <strong
                                         style="color:var(--cm-muted); text-transform:uppercase; font-size:0.6rem">{{msg.type|default("msg")}}</strong>

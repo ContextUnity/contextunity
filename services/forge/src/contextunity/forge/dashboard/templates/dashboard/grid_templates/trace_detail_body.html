@@ -3,7 +3,7 @@
 <div class="animate-in" style="margin-bottom:1.5rem; display:flex; align-items:center;">
     <a href="{{ request.url_for('traces_search') }}" style="color:var(--cm-muted); font-size:0.85rem; text-decoration:none; margin-right:1.25rem; font-weight:500">← Back</a>
 
-    <code style="font-size:0.95rem; font-weight:600; padding:0.3rem 0.6rem; background:rgba(255,255,255,0.05); border-radius:6px; color:var(--cm-text)">trace_id:{{trace_id}}</code>
+    <code style="font-size:0.95rem; font-weight:600; padding:0.3rem 0.6rem; background:var(--cm-surface-elevated); border-radius:6px; color:var(--cm-text)">trace_id:{{trace_id}}</code>
     {% if trace and trace.tenant_id %}
     <a href="{{ request.url_for('debug_cases') }}?tenant_id={{ trace.tenant_id | urlencode }}&trace_id={{ trace_id | urlencode }}"
        style="margin-left:0.75rem; color:var(--cm-accent); text-decoration:none">Related DebugCases</a>
@@ -83,11 +83,11 @@
                     <span class="cu-badge cu-badge-amber" title="Redis — unencrypted transport (use rediss:// to enable TLS)">📡 Redis (plain)</span>
                     {% endif %}
                 {% else %}
-                <span class="cu-badge" style="background:rgba(128,128,128,0.08); color:#888; border:1px dashed rgba(128,128,128,0.3); padding:0.1rem 0.3rem; font-size:0.7rem" title="Ephemeral state — secrets and checkpoints stored unencrypted in process memory. Lost on restart.">💾 In-Memory (unencrypted)</span>
+                <span class="cu-badge" style="background:color-mix(in srgb, var(--cm-muted) 8%, transparent); color:var(--cm-muted); border:1px dashed color-mix(in srgb, var(--cm-muted) 30%, transparent); padding:0.1rem 0.3rem; font-size:0.7rem" title="Ephemeral state — secrets and checkpoints stored unencrypted in process memory. Lost on restart.">💾 In-Memory (unencrypted)</span>
                 {% endif %}
                 
                 {% if trace.provenances or trace.provenance %}
-                <button type="button" data-provenance-action="open" class="cu-btn" style="background:#334155; color:#e2e8f0; border:1px solid #475569; margin-left:0.5rem; padding:0.15rem 0.5rem; font-size:0.75rem; display:flex; gap:0.3rem; align-items:center;">
+                <button type="button" data-provenance-action="open" class="cu-btn" style="background:var(--cm-surface-elevated); color:var(--cm-text); border:1px solid var(--cm-border); margin-left:0.5rem; padding:0.15rem 0.5rem; font-size:0.75rem; display:flex; gap:0.3rem; align-items:center;">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
                     Provenance
                 </button>
@@ -110,12 +110,12 @@
         {# Provenance chain Dialog #}
         {% if trace.provenances or trace.provenance %}
         {{ (trace.provenances or trace.provenance) | json_script('provenance-data') }}
-        <dialog id="provenanceModal" class="cu-modal-dialog" style="top:50%; left:50%; transform:translate(-50%, -50%); margin:0; border:1px solid #475569; border-radius:10px; padding:1.5rem; width:90vw; height:fit-content; max-height:85vh; max-width:1600px; background:var(--cm-bg); color:var(--cm-fg); box-shadow:0 10px 30px rgba(0,0,0,0.6); overflow:hidden;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; border-bottom:1px solid #475569; padding-bottom:0.75rem;">
-                <h3 style="margin:0; font-size:1.1rem; color:var(--cm-fg-strong)">Cryptographic Provenance Tree</h3>
+        <dialog id="provenanceModal" class="cu-modal-dialog" style="top:50%; left:50%; transform:translate(-50%, -50%); margin:0; border:1px solid var(--cm-border); border-radius:10px; padding:1.5rem; width:90vw; height:fit-content; max-height:85vh; max-width:1600px; background:var(--cm-bg); color:var(--cm-text); box-shadow:0 10px 30px rgba(0,0,0,0.6); overflow:hidden;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; border-bottom:1px solid var(--cm-border); padding-bottom:0.75rem;">
+                <h3 style="margin:0; font-size:1.1rem; color:var(--cm-text)">Cryptographic Provenance Tree</h3>
                 <div style="display:flex; gap:0.5rem;">
-                    <button type="button" data-provenance-action="export" class="cu-btn cu-btn-secondary" style="padding:0.25rem 0.75rem; font-size:0.8rem; border-color:#475569;">Export JSON</button>
-                    <button type="button" data-provenance-action="close" class="cu-btn cu-btn-secondary" style="padding:0.25rem 0.75rem; font-size:0.8rem; border-color:#475569;">Close</button>
+                    <button type="button" data-provenance-action="export" class="cu-btn cu-btn-secondary" style="padding:0.25rem 0.75rem; font-size:0.8rem; border-color:var(--cm-border);">Export JSON</button>
+                    <button type="button" data-provenance-action="close" class="cu-btn cu-btn-secondary" style="padding:0.25rem 0.75rem; font-size:0.8rem; border-color:var(--cm-border);">Close</button>
                 </div>
             </div>
             
@@ -221,7 +221,7 @@
                                 icon = '🔑 ';
                                 displayStep = step.replace('scope:', '');
                             }
-                            html += `<span class="cu-badge ${bClass}" style="padding:0.15rem 0.4rem; font-size:0.6rem; border:1px solid rgba(255,255,255,0.05); border-radius:4px; white-space:nowrap;">${icon}${escapeHtml(displayStep)}</span>`;
+                            html += `<span class="cu-badge ${bClass}" style="padding:0.15rem 0.4rem; font-size:0.6rem; border:1px solid var(--cm-border); border-radius:4px; white-space:nowrap;">${icon}${escapeHtml(displayStep)}</span>`;
                         });
                         container.innerHTML = html;
                     });
@@ -230,7 +230,7 @@
                     const container = document.getElementById('provenanceTreeContainer');
                     if (container) {
                         const rawJsonHtml = escapeHtml(JSON.stringify(root, null, 4));
-                        container.innerHTML = `<pre style="margin:0; padding:1.5rem; font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size:0.85rem; background:rgba(0,0,0,0.25); border-radius:8px; color:#a5b4fc; overflow-x:auto;">${rawJsonHtml}</pre>`;
+                        container.innerHTML = `<pre style="margin:0; padding:1.5rem; font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size:0.85rem; background:var(--cu-surface-code); border-radius:8px; color:var(--cm-text); overflow-x:auto;">${rawJsonHtml}</pre>`;
                     }
                 } catch(e) {
                     console.error('Failed to parse provenance tree', e);

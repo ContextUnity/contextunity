@@ -35,7 +35,9 @@ def _open_default_stores() -> Path:
     """Open both Forge stores through their production factories; return the agents path."""
     with default_store() as agents:
         agents_path = agents.db_path
-    default_sqlite_prefs().save("operator", "agents", _PREFS)
+    default_sqlite_prefs().save(
+        "operator", "agents", col_presets=_PREFS.col_presets, searches=_PREFS.searches
+    )
     return agents_path
 
 

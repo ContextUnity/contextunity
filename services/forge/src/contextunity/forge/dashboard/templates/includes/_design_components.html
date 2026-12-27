@@ -14,38 +14,38 @@
     }
 
     .cu-badge-indigo {
-        background: rgba(99, 102, 241, 0.12);
-        color: #818cf8;
+        background: color-mix(in srgb, var(--cm-primary) 12%, transparent);
+        color: var(--cm-primary);
     }
 
     .cu-badge-violet {
-        background: rgba(139, 92, 246, 0.12);
-        color: #a78bfa;
+        background: color-mix(in srgb, var(--cm-violet) 12%, transparent);
+        color: var(--cm-violet);
     }
 
     .cu-badge-emerald {
-        background: rgba(16, 185, 129, 0.12);
-        color: #34d399;
+        background: color-mix(in srgb, var(--cm-success) 12%, transparent);
+        color: var(--cm-success);
     }
 
     .cu-badge-amber {
-        background: rgba(245, 158, 11, 0.12);
-        color: #fbbf24;
+        background: color-mix(in srgb, var(--cm-warning) 12%, transparent);
+        color: var(--cm-warning);
     }
 
     .cu-badge-rose {
-        background: rgba(244, 63, 94, 0.12);
-        color: #fb7185;
+        background: color-mix(in srgb, var(--cm-danger) 12%, transparent);
+        color: var(--cm-danger);
     }
 
     .cu-badge-cyan {
-        background: rgba(6, 182, 212, 0.12);
-        color: #22d3ee;
+        background: color-mix(in srgb, var(--cm-info) 12%, transparent);
+        color: var(--cm-info);
     }
 
     .cu-badge-slate {
-        background: rgba(100, 116, 139, 0.12);
-        color: #94a3b8;
+        background: color-mix(in srgb, var(--cm-muted) 12%, transparent);
+        color: var(--cm-muted);
     }
 
     /* ── Buttons ── */
@@ -65,12 +65,12 @@
 
     .cu-btn-primary {
         background: linear-gradient(135deg, var(--cm-gradient-start), var(--cm-gradient-end));
-        color: white;
-        box-shadow: 0 2px 8px rgba(99, 102, 241, 0.25);
+        color: var(--cu-primary-fg);
+        box-shadow: 0 2px 8px color-mix(in srgb, var(--cm-primary) 25%, transparent);
     }
 
     .cu-btn-primary:hover {
-        box-shadow: 0 4px 16px rgba(99, 102, 241, 0.35);
+        box-shadow: 0 4px 16px color-mix(in srgb, var(--cm-primary) 35%, transparent);
         transform: translateY(-1px);
     }
 

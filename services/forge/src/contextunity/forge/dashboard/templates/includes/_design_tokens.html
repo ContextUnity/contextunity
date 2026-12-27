@@ -185,6 +185,8 @@
         --cm-muted: var(--cu-text-muted);
         --cm-primary: var(--cu-primary);
         --cm-primary-hover: var(--cu-primary-hover);
+        --cm-primary-contrast: var(--cu-primary-fg);
+        --cm-violet: #b69bec;
         --cm-accent: var(--cu-primary);
         --cm-accent-hover: var(--cu-primary-hover);
         --cm-accent-glow: var(--cu-accent-subtle);
@@ -201,6 +203,10 @@
         --cm-shadow-glow: var(--cu-shadow-sm);
         --cm-radius: var(--cu-radius-md);
         --cm-radius-lg: var(--cu-radius-lg);
+    }
+
+    :root[data-color-scheme="light"] {
+        --cm-violet: #6944b5;
     }
 
     /* ── Reset ── */
