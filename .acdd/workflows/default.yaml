@@ -111,6 +111,7 @@ gates_patch:
   - id: integration_review
     guidance: [milestone.review, core.review, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
   - id: polish
+    allow_protected_paths: []
     scope:
       - ".acdd/workflows/**"
       - ".acdd/specs/**"
