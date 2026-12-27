@@ -1,0 +1,45 @@
+name = "contextunity"
+description = "Shared header, documentation layout, search, and styles of the ContextUnity sites"
+license = "Apache-2.0"
+min_version = "0.23.0"
+
+[extra]
+search_hint = "Type to search the documentation…"
+brand_accent = ""
+nav = []
+footer_links = []
+
+# Links between the sites. Every site shows this list; `project_id` in its config.toml marks its own entry.
+[[extra.projects]]
+id = "contextunity"
+name = "ContextUnity"
+url = "https://contextunity.com"
+summary = "Service mesh for AI agents (alpha): orchestration, memory, durable work, and security."
+
+[[extra.projects]]
+id = "acdd"
+name = "ACDD"
+url = "https://acdd.contextunity.com"
+summary = "Verified gates, a code index, and architecture rules for AI coding agents."
+
+[[extra.projects]]
+id = "gridview"
+name = "GridViewSpec"
+url = "https://gridviewspec.contextunity.com"
+summary = "Dashboard pages described in Python or JSON: tables, filters, charts, and exports."
+
+[extra.creator]
+name = "Oleksii Pylypchuk"
+philosophy = "In a world of chat-driven AI, clear boundaries, explicit rules, and verified results are the only way to stay in control."
+email = "hello@contextunity.com"
+linkedin = "https://www.linkedin.com/in/oleksii-pylypchuk-ua"
+github = "https://github.com/alpiua"
+
+[extra.ukraine]
+text = "Made in Ukraine under shelling. Support Ukraine's fight for freedom:"
+link_label = "Come Back Alive (savelife.in.ua)"
+link_url = "https://savelife.in.ua/en/"
+
+[author]
+name = "ContextUnity"
+homepage = "https://contextunity.com"

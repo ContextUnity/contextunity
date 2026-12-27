@@ -1,0 +1,23 @@
+# Roadmap & Testing
+
+Incremental lockstep release slices from **`0.6` through `0.14`** (`0.15+` evolutionary horizon) and repository-wide verification standards.
+
+- **[Platform Roadmap (`0.6 → 0.14`)](/docs/roadmap/platform-roadmap/)** — Dependency-ordered lockstep iterations across all services.
+- **[Release & Packaging Guide](/docs/roadmap/release/)** — Lockstep `v0.X.Y` versioning and PyPI package releases.
+- **[Testing Standards (`TESTS.md`)](/docs/roadmap/tests/)** — Test taxonomy, markers, and `pre-push` gates.
+- **[Independent Review](/docs/roadmap/independent-review/)** — Review contours and evidence standards.
+
+## Reading milestone ids
+
+Each roadmap item has an id such as `S-001` or `W-102`. The letter says which part of the platform owns the work; the number groups related work inside that part. The number is not a date or a priority: a milestone ships in the release named next to it on the roadmap.
+
+| Prefix | Owner | What it covers |
+|---|---|---|
+| `P-` | Platform | Shared core types, the `contextunity` CLI, and the SDK / Django client |
+| `R-` | ContextRouter | Manifests, graph execution, planning, and model routing |
+| `B-` | ContextBrain | Memory, documents, backups, and knowledge packages |
+| `S-` | ContextShield | Secrets, signing, authorization, and security audit |
+| `W-` | ContextWorker | Durable workflows, heavy jobs, sandboxes, and evaluation |
+| `F-` | ContextForge | Operator views, documentation sync, review queues, and Lab Mode |
+
+The hundreds digit marks a sub-area within the owner (`W-0xx` is the execution kernel, `W-1xx` heavy jobs and sandboxes, `W-2xx` evaluation and audit). The last digit numbers successive pieces of work in that sub-area.

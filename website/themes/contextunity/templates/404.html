@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}Page not found — {{ config.title }}{% endblock title %}
+
+{% block content %}
+<section class="section">
+  <div class="container">
+    <div class="section-head">
+      <h1>Page not found</h1>
+      <p>The page may have moved. Search with <code>/</code>, or start from the documentation index.</p>
+    </div>
+    <a class="btn btn-primary" href="{{ get_url(path='@/docs/_index.md') }}">Open documentation</a>
+  </div>
+</section>
+{% endblock content %}

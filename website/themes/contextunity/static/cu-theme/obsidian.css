@@ -1,0 +1,137 @@
+/* ================================================================
+   contextunity-theme — Base Theme: obsidian (light + dark)
+   Source: contextunity-website (Warm Alabaster / Twilight Dusk Slate + Copper)
+   ================================================================ */
+
+:root[data-theme="obsidian"],
+:root[data-theme="obsidian"][data-color-scheme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --cu-bg: #1b1f29;
+  --cu-bg-band: #212633;
+  --cu-surface: #252b39;
+  --cu-surface-subtle: #2e3546;
+  --cu-surface-code: #161a24;
+  --cu-surface-code-bar: #1d222f;
+  --cu-nav-bg: rgba(27, 31, 41, 0.88);
+
+  /* Borders */
+  --cu-border: rgba(218, 226, 244, 0.10);
+  --cu-border-strong: rgba(218, 226, 244, 0.19);
+  --cu-border-code: rgba(218, 226, 244, 0.12);
+
+  /* Typography */
+  --cu-text-heading: #f3f5fa;
+  --cu-text: #e1e6f0;
+  --cu-text-secondary: #cbd3e3;
+  --cu-text-muted: #b2bdd2;
+  --cu-text-code: #dde3f0;
+  --cu-text-code-muted: #adb8cf;
+
+  /* Primary interactive (Forge Copper) */
+  --cu-primary: #eb9a52;
+  --cu-primary-hover: #f3af70;
+  --cu-primary-fg: #17120c;
+  --cu-accent-subtle: rgba(235, 154, 82, 0.16);
+  --cu-accent-border: rgba(235, 154, 82, 0.44);
+
+  /* Selection */
+  --cu-selection-bg: rgba(235, 154, 82, 0.36);
+  --cu-selection-fg: #ffffff;
+
+  /* Semantic states */
+  --cu-success: #58cc99;
+  --cu-success-bg: rgba(88, 204, 153, 0.12);
+  --cu-success-border: rgba(88, 204, 153, 0.32);
+
+  --cu-info: #7eb0ea;
+  --cu-info-bg: rgba(126, 176, 234, 0.14);
+  --cu-info-border: rgba(126, 176, 234, 0.36);
+
+  --cu-danger: #e67c84;
+  --cu-danger-bg: rgba(230, 124, 132, 0.11);
+  --cu-danger-border: rgba(230, 124, 132, 0.30);
+
+  --cu-warning: #eb9a52;
+  --cu-warning-bg: rgba(235, 154, 82, 0.16);
+  --cu-warning-border: rgba(235, 154, 82, 0.44);
+
+  /* Tables / GridViewSpec */
+  --cu-table-bg: #1b1f29;
+  --cu-table-header-bg: #293040;
+  --cu-table-stripe-bg: rgba(218, 226, 244, 0.025);
+  --cu-table-row-hover: rgba(218, 226, 244, 0.05);
+  --cu-table-selected-bg: rgba(235, 154, 82, 0.16);
+  --cu-table-border: rgba(218, 226, 244, 0.10);
+
+  /* Elevation */
+  --cu-shadow-sm: none;
+  --cu-shadow-md: 0 4px 16px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-theme="obsidian"][data-color-scheme="light"] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --cu-bg: #f7f6f2;
+  --cu-bg-band: #efede7;
+  --cu-surface: #ffffff;
+  --cu-surface-subtle: #e8e5dd;
+  --cu-surface-code: #f2efe8;
+  --cu-surface-code-bar: #e7e3d8;
+  --cu-nav-bg: rgba(247, 246, 242, 0.90);
+
+  /* Borders */
+  --cu-border: rgba(20, 22, 26, 0.10);
+  --cu-border-strong: rgba(20, 22, 26, 0.20);
+  --cu-border-code: rgba(20, 22, 26, 0.16);
+
+  /* Typography */
+  --cu-text-heading: #14161a;
+  --cu-text: #272b33;
+  --cu-text-secondary: #3a4150;
+  --cu-text-muted: #434b5c;
+  --cu-text-code: #1f232a;
+  --cu-text-code-muted: #464f60;
+
+  /* Primary interactive (Burnished Copper) */
+  --cu-primary: #b85a16;
+  --cu-primary-hover: #9a4910;
+  --cu-primary-fg: #ffffff;
+  --cu-accent-subtle: rgba(184, 90, 22, 0.14);
+  --cu-accent-border: rgba(184, 90, 22, 0.38);
+
+  /* Selection */
+  --cu-selection-bg: rgba(184, 90, 22, 0.28);
+  --cu-selection-fg: #14161a;
+
+  /* Semantic states */
+  --cu-success: #157347;
+  --cu-success-bg: rgba(21, 115, 71, 0.11);
+  --cu-success-border: rgba(21, 115, 71, 0.32);
+
+  --cu-info: #1d5fa7;
+  --cu-info-bg: rgba(29, 95, 167, 0.12);
+  --cu-info-border: rgba(29, 95, 167, 0.34);
+
+  --cu-danger: #b8323e;
+  --cu-danger-bg: rgba(184, 50, 62, 0.08);
+  --cu-danger-border: rgba(184, 50, 62, 0.26);
+
+  --cu-warning: #9a4910;
+  --cu-warning-bg: rgba(184, 90, 22, 0.12);
+  --cu-warning-border: rgba(184, 90, 22, 0.36);
+
+  /* Tables / GridViewSpec */
+  --cu-table-bg: #ffffff;
+  --cu-table-header-bg: #efede7;
+  --cu-table-stripe-bg: rgba(20, 22, 26, 0.02);
+  --cu-table-row-hover: rgba(20, 22, 26, 0.045);
+  --cu-table-selected-bg: rgba(184, 90, 22, 0.14);
+  --cu-table-border: rgba(20, 22, 26, 0.10);
+
+  /* Elevation */
+  --cu-shadow-sm: 0 1px 2px rgba(20, 22, 26, 0.06);
+  --cu-shadow-md: 0 4px 16px rgba(20, 22, 26, 0.10);
+}

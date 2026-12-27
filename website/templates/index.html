@@ -1,0 +1,595 @@
+{% extends "base.html" %}
+
+{% block content %}
+<!-- 1. HERO -->
+<section class="hero">
+  <div class="container hero-grid">
+    <div class="hero-copy">
+      <div class="hero-status">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span>Alpha (v{{ config.extra.version }}) · Not production-ready · <a href="{{ config.extra.github_issues_url }}" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;text-underline-offset:3px;">Report issues on GitHub →</a></span>
+      </div>
+
+      <h1 class="hero-title"><span class="acdd-init">C</span>ontext<span class="acdd-init">U</span>nity</h1>
+
+      <p class="hero-lead">
+        An open <strong>R&amp;D and service-mesh platform</strong> for building your own AI applications without cloud provider dependencies or vendor lock-in. Powering multiple products in active development with stateless LangGraph orchestration, durable Temporal execution, hybrid memory, and zero-trust security.
+      </p>
+      <p class="hero-lead" style="margin-top: -8px; font-size: 0.96rem; color: var(--text-muted);">
+        Actively developed in the open — built for teams and enthusiasts who want to experiment, self-host, and run real multi-agent systems on their own hardware.
+      </p>
+
+      <div class="code-frame code-frame-tabs quickstart-box" data-code-tabs>
+        <div class="code-tabs-bar quickstart-bar" role="tablist" aria-label="Quickstart runtime">
+          <div class="quickstart-tabs">
+            <button type="button" role="tab" aria-selected="true" class="code-tab-btn active" data-code-tab="cli">CLI (PATH L)</button>
+            <button type="button" role="tab" aria-selected="false" class="code-tab-btn" data-code-tab="docker">Docker (PATH T)</button>
+          </div>
+          <button type="button" class="copy-btn" data-copy-active-panel aria-label="Copy commands" title="Copy commands">
+            <svg class="icon-copy" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <svg class="icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+          </button>
+        </div>
+        <div class="code-tab-panel active" data-code-panel="cli">
+          <pre><code>git clone https://github.com/ContextUnity/contextunity.git &amp;&amp; cd contextunity
+uv sync --all-packages
+uv run contextunity local init &amp;&amp; uv run contextunity local up</code></pre>
+        </div>
+        <div class="code-tab-panel" data-code-panel="docker">
+          <pre><code>git clone https://github.com/ContextUnity/contextunity.git &amp;&amp; cd contextunity
+cp .env.example .env
+./scripts/cu-docker.sh start</code></pre>
+        </div>
+      </div>
+
+      <div class="hero-cta">
+        <a class="btn btn-primary" href="{{ get_url(path='@/docs/getting-started/quickstart.md') }}">Quickstart Guide</a>
+        <a class="btn btn-outline" href="{{ get_url(path='@/docs/getting-started/manifesto.md') }}">Manifesto</a>
+        <a class="btn btn-outline" href="{{ get_url(path='@/docs/_index.md') }}">Documentation</a>
+      </div>
+    </div>
+
+    <aside class="arch-stack" aria-label="ContextUnity 5-service architecture">
+      <div class="arch-block arch-clients">
+        <div class="arch-block-label">Consumer Applications &amp; SDKs</div>
+        <div class="arch-pills">
+          <span>Python SDK</span>
+          <span>Django Host</span>
+          <span>CLI Runner</span>
+          <span>YAML Manifests</span>
+        </div>
+      </div>
+
+      <div class="arch-bridge">
+        <span class="arch-bridge-arrow" aria-hidden="true">↕</span>
+        <span>gRPC + Protobuf · ContextUnit Envelope · Attenuated Tokens</span>
+      </div>
+
+      <div class="arch-block arch-core">
+        <div class="arch-block-label">Five Core Platform Services · Local Loopback or Distributed</div>
+        <div class="arch-rows">
+          <a class="arch-row" href="{{ get_url(path='@/docs/services/router.md') }}">
+            <span class="arch-row-dot dot-steel" aria-hidden="true"></span>
+            <div class="arch-row-body">
+              <div class="arch-row-head">
+                <strong>ContextRouter</strong>
+                <span class="arch-row-tag">Orchestration</span>
+              </div>
+              <p>Stateless LangGraph DAGs, manifest policies, and BiDi tool streams.</p>
+            </div>
+          </a>
+          <a class="arch-row" href="{{ get_url(path='@/docs/services/brain.md') }}">
+            <span class="arch-row-dot dot-sage" aria-hidden="true"></span>
+            <div class="arch-row-body">
+              <div class="arch-row-head">
+                <strong>ContextBrain</strong>
+                <span class="arch-row-tag">Memory</span>
+              </div>
+              <p>5-module memory: graph-first recall, Q-learning synapses, curated BrainEngram knowledge.</p>
+            </div>
+          </a>
+          <a class="arch-row" href="{{ get_url(path='@/docs/services/worker.md') }}">
+            <span class="arch-row-dot dot-copper" aria-hidden="true"></span>
+            <div class="arch-row-body">
+              <div class="arch-row-head">
+                <strong>ContextWorker</strong>
+                <span class="arch-row-tag">Durability</span>
+              </div>
+              <p>Unified PATH L (local) and PATH T (Temporal) durable execution.</p>
+            </div>
+          </a>
+          <a class="arch-row" href="{{ get_url(path='@/docs/services/shield.md') }}">
+            <span class="arch-row-dot dot-steel" aria-hidden="true"></span>
+            <div class="arch-row-body">
+              <div class="arch-row-head">
+                <strong>ContextShield</strong>
+                <span class="arch-row-tag">Security</span>
+              </div>
+              <p>Fail-closed scope checks, attenuated node tokens, and encrypted secret custody.</p>
+            </div>
+          </a>
+          <a class="arch-row" href="{{ get_url(path='@/docs/services/forge.md') }}">
+            <span class="arch-row-dot dot-sage" aria-hidden="true"></span>
+            <div class="arch-row-body">
+              <div class="arch-row-head">
+                <strong>ContextForge</strong>
+                <span class="arch-row-tag">Observability</span>
+              </div>
+              <p>Read-only trace and DebugCase console; ForgeLibrarian and review queues planned.</p>
+            </div>
+          </a>
+        </div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- 2. WHY SERVICE MESH -->
+<section class="section section-band" id="mesh">
+  <div class="container">
+    <div class="section-head">
+      <div class="section-kicker">Why ContextUnity</div>
+      <h2>Ad-hoc agent glue vs a governed service mesh</h2>
+      <p>
+        Most agent stacks tangle prompts, secrets, memory queries, and retries inside a single process. ContextUnity separates orchestration, memory, execution, security, and observability behind one typed contract.
+      </p>
+    </div>
+
+    <div class="ledger-compare">
+      <div class="ledger-col">
+        <div class="ledger-label">
+          <span class="ledger-dot dot-rose" aria-hidden="true"></span>
+          <span>Ad-Hoc Agent Scripts</span>
+        </div>
+        <h3>Where prototypes break in production</h3>
+        <ul>
+          <li><strong>Hardcoded prompts &amp; keys</strong> — credentials and system prompts leak across every tool call.</li>
+          <li><strong>Ephemeral state</strong> — in-process loops vanish on crash or worker restart.</li>
+          <li><strong>Vector-only RAG</strong> — flat similarity search misses multi-hop structural dependencies.</li>
+          <li><strong>No operator visibility</strong> — no audit trail, trace inspection, or debug history for failed runs.</li>
+        </ul>
+      </div>
+
+      <div class="ledger-col">
+        <div class="ledger-label">
+          <span class="ledger-dot dot-sage" aria-hidden="true"></span>
+          <span>ContextUnity Service Mesh</span>
+        </div>
+        <h3>Typed contracts &amp; isolated boundaries</h3>
+        <ul>
+          <li><strong>Manifest-driven DAGs</strong> — declarative YAML workflows compiled into stateless LangGraph graphs.</li>
+          <li><strong>Local-to-Temporal parity</strong> — develop on <code>PATH L</code>, deploy unchanged to <code>PATH T</code> Temporal workers.</li>
+          <li><strong>Graph-first hybrid memory</strong> — <code>CellEdges</code> traversal + <code>BrainSynapse</code> Q-learning, with bounded vector similarity only as a fallback.</li>
+          <li><strong>Fail-closed zero trust</strong> — attenuated per-node tokens and read-only <code>ContextForge</code> inspection.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 3. ROUTER & WORKER -->
+<section class="section" id="router-worker">
+  <div class="container">
+    <div class="section-head">
+      <div class="section-kicker">Orchestration &amp; Durability</div>
+      <h2>Stateless Router, Durable Worker</h2>
+      <p>
+        <code>ContextRouter</code> compiles project manifests into stateless LangGraph DAGs, while <code>ContextWorker</code> guarantees execution across local and Temporal backends.
+      </p>
+    </div>
+
+    <div class="pipeline-rail" aria-label="ContextUnity execution pipeline">
+      <div class="pf-node"><span>Manifest</span><strong>YAML + Schema</strong></div>
+      <span class="pf-arrow" aria-hidden="true">→</span>
+      <div class="pf-node pf-node-active"><span>Router</span><strong>LangGraph</strong></div>
+      <span class="pf-arrow" aria-hidden="true">→</span>
+      <div class="pf-node"><span>Envelope</span><strong>ContextUnit</strong></div>
+      <span class="pf-arrow" aria-hidden="true">⇄</span>
+      <div class="pf-node pf-node-review"><span>Worker</span><strong>PATH L / PATH T</strong></div>
+      <span class="pf-arrow" aria-hidden="true">→</span>
+      <div class="pf-node"><span>Outcome</span><strong>FinalVerdict</strong></div>
+    </div>
+    <p class="pipeline-note">
+      Every service communicates over typed gRPC contracts (<a href="{{ get_url(path='@/docs/architecture/type-boundaries.md') }}">L1 / L2 / L3 type boundaries →</a>).
+    </p>
+
+    <div class="split-2col">
+      <div class="panel panel-flex">
+        <div class="panel-kicker">Progressive Adoption · ADR-0016</div>
+        <h3>One codebase from laptop loopback to Temporal</h3>
+        <ol class="step-list">
+          <li>
+            <strong>Start the local loopback mesh</strong>
+            <span>Run <code>contextunity local up</code> with SQLite and <code>PATH L</code> in-process workers — zero Docker required.</span>
+          </li>
+          <li>
+            <strong>Declare graphs in <code>contextunity.project.yaml</code></strong>
+            <span>Declare nodes, edges, model policy, prompt refs, federated tool bindings, and per-node PII masking.</span>
+          </li>
+          <li>
+            <strong>Invoke federated tools &amp; typed SDK</strong>
+            <span>Expose domain logic from your own apps as <code>@federated_tool</code> handlers called by Router over bidirectional gRPC streams — zero DB credentials ever leave your app.</span>
+          </li>
+          <li>
+            <strong>Switch to production runtime</strong>
+            <span>Point config at PostgreSQL, Redis, pgvector, and <code>PATH T</code> Temporal workers without changing node or tool code.</span>
+          </li>
+        </ol>
+      </div>
+
+      <div class="code-frame code-frame-tabs" data-code-tabs>
+        <div class="code-tabs-bar" role="tablist" aria-label="Router &amp; SDK examples">
+          <button type="button" role="tab" aria-selected="true" class="code-tab-btn active" data-code-tab="manifest">Project Manifest</button>
+          <button type="button" role="tab" aria-selected="false" class="code-tab-btn" data-code-tab="sdk">Python SDK</button>
+        </div>
+        <div class="code-tab-panel active" data-code-panel="manifest">
+          <pre><code># contextunity.project.yaml
+apiVersion: contextunity/v1alpha10
+kind: ContextUnityProject
+project:
+  id: support-triage
+  name: Support Triage
+services:
+  router:
+    enabled: true
+  brain:
+    enabled: true
+router:
+  default_graph: triage
+  graph:
+    triage:
+      nodes:
+      - name: classify
+        type: llm
+        prompt_ref: src/app/prompts.py::TRIAGE_PROMPT
+        pii_masking: true
+      - name: lookup_order
+        type: tool
+        tool_binding: federated:lookup_order
+      edges:
+      - from_node: classify
+        to_node: lookup_order
+  config:
+    models:
+      llm:
+        default: openai/gpt-5.6-luna
+        secret_ref: OPENAI_API_KEY</code></pre>
+        </div>
+        <div class="code-tab-panel" data-code-panel="sdk">
+          <pre><code>from contextunity.core.sdk import bootstrap_standalone, federated_tool
+from contextunity.core.sdk.client import ContextUnityClient
+from contextunity.core.sdk.config import ProjectBootstrapConfig
+
+@federated_tool("lookup_order")
+def lookup_order(order_id: str) -&gt; dict:
+    return orders.get(order_id)  # runs inside your app, with your DB
+
+# Register the manifest with Router and serve federated tools
+bootstrap_standalone(prompts={"classify": TRIAGE_PROMPT})
+
+cfg = ProjectBootstrapConfig.from_env()  # CU_MANIFEST_PATH, CU_ROUTER_GRPC_URL
+client = ContextUnityClient(
+    manifest_path=cfg.manifest_path,
+    project_id="support-triage",
+    router_url=cfg.router_url,
+    bearer=request_bearer,  # signed, project-bound caller token
+)
+state = await client.execute_agent("triage", {"input": "Where is order 1042?"})
+
+async for event_type, payload, _metrics in client.stream_agent("triage", {"input": "..."}):
+    print(event_type, payload)</code></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4. CONTEXTBRAIN -->
+<section class="section section-band" id="brain">
+  <div class="container">
+    <div class="section-head">
+      <div class="section-kicker">ContextBrain · ADR-0011</div>
+      <h2>Five memory modules. Graph-first, vector-fallback.</h2>
+      <p>
+        <code>ContextBrain</code> resolves structured and relational evidence before falling back to vector similarity, and uses Q-learning feedback from outcome observations to rank useful experience.
+      </p>
+    </div>
+
+    <div class="hairline-matrix matrix-2x2">
+      <article class="matrix-cell">
+        <div class="cell-tag">Module 1 &amp; 2</div>
+        <h3>Blackboard &amp; BrainCell</h3>
+        <p>
+          <code>Blackboard</code> is a TTL-managed pass-by-reference pointer store; <code>BrainCell</code> holds atomic facts, project knowledge, and documentation chunks under tenant isolation.
+        </p>
+      </article>
+
+      <article class="matrix-cell">
+        <div class="cell-tag">Module 3</div>
+        <h3>CellEdges (Graph-First Recall)</h3>
+        <p>
+          Typed, revision-bound relationships between <code>BrainCell</code> endpoints are traversed for bounded multi-hop context without drowning the prompt in noisy nearest-neighbor chunks.
+        </p>
+      </article>
+
+      <article class="matrix-cell">
+        <div class="cell-tag">Module 4</div>
+        <h3>BrainSynapse (Q-Learning)</h3>
+        <p>
+          Experience records with 3D Q-values updated from outcome observations; infrastructure faults never penalize agent Q-values.
+        </p>
+      </article>
+
+      <article class="matrix-cell">
+        <div class="cell-tag">Module 5</div>
+        <h3>BrainEngram (Curated Knowledge)</h3>
+        <p>
+          Governed, compiled knowledge: curated canonical Markdown is the sole durable truth, with disposable <code>Engram View</code> / <code>EngramIndex</code> projections resolved from discovered evidence.
+        </p>
+      </article>
+    </div>
+
+    <div class="lang-bar">
+      <div class="lang-bar-rows">
+        <div class="lang-bar-row">
+          <span class="lang-bar-label">Recall Flow</span>
+          <span class="lang-bar-list">1. Tenant &amp; scope boundary → 2. Structured / lexical BrainCell seeds → 3. CellEdges expansion → 4. BrainEngram resolution → 5. Single-pass vector fallback (only if seeding is insufficient)</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 5. SHIELD & FORGE -->
+<section class="section" id="shield-forge">
+  <div class="container">
+    <div class="section-head">
+      <div class="section-kicker">Security &amp; Observability</div>
+      <h2>Zero-trust enforcement &amp; read-only visibility</h2>
+      <p>
+        <code>ContextShield</code> enforces fail-closed authorization and attenuated node tokens on every call, while <code>ContextForge</code> gives operators full trace visibility without mutating runtime state.
+      </p>
+    </div>
+
+    <div class="table-frame">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Dimension</th>
+            <th>ContextShield (Zero-Trust Gate)</th>
+            <th>ContextForge (Observability Console)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Primary Role</strong></td>
+            <td>Token attenuation, prompt secrecy, tenant &amp; tool policy enforcement</td>
+            <td>Read-only trace and DebugCase inspection; review queues (planned 0.12) and Lab Mode (planned 0.12)</td>
+          </tr>
+          <tr>
+            <td><strong>Security Posture</strong></td>
+            <td>Fail-closed gRPC interceptors; <code>shield:secrets:write</code> / <code>shield:secrets:read</code></td>
+            <td>Zero mutation privileges over Router or Worker control planes</td>
+          </tr>
+          <tr>
+            <td><strong>Core Abstractions</strong></td>
+            <td>4 actors · 4 orthogonal boundaries · per-node attenuated tokens</td>
+            <td>Starlette + Jinja2 + GridViewSpec views · <code>ForgeLibrarian</code> diagnostics (planned 0.8)</td>
+          </tr>
+          <tr>
+            <td><strong>Failure Mode</strong></td>
+            <td>Explicit denial with structured audit event; never leaks raw credentials</td>
+            <td>Surfaces traces and <code>DebugCase</code> history; drift alerts planned with <code>ForgeLibrarian</code> (0.8)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- 6. EXPLORE CONTRACTS & SERVICES -->
+<section class="section section-band" id="contracts">
+  <div class="container">
+    <div class="section-head">
+      <div class="section-kicker">Live Documentation</div>
+      <h2>Service specs, boundaries &amp; ADRs</h2>
+      <p>
+        Synchronized directly from the core repository. Inspect any service contract or architectural decision record.
+      </p>
+    </div>
+
+    <div class="gate-explorer">
+      <div class="gate-tabs" role="tablist" aria-label="Service contracts">
+        <button type="button" role="tab" aria-selected="true" class="gate-tab active" data-gate-tab="router">
+          <span class="tab-name">ContextRouter</span>
+          <span class="tab-role">services/router</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" class="gate-tab" data-gate-tab="brain">
+          <span class="tab-name">ContextBrain</span>
+          <span class="tab-role">services/brain</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" class="gate-tab" data-gate-tab="worker">
+          <span class="tab-name">ContextWorker</span>
+          <span class="tab-role">services/worker</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" class="gate-tab" data-gate-tab="shield">
+          <span class="tab-name">ContextShield</span>
+          <span class="tab-role">services/shield</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" class="gate-tab" data-gate-tab="forge">
+          <span class="tab-name">ContextForge</span>
+          <span class="tab-role">services/forge</span>
+        </button>
+      </div>
+
+      <div class="gate-panel active" data-gate-panel="router">
+        <div class="gate-meta">
+          <div class="meta-badge">contextunity-router</div>
+          <h4>Stateless LangGraph Orchestrator</h4>
+          <p>Compiles YAML manifests into runnable DAGs, enforces per-node capability stripping, and streams BiDi tool calls.</p>
+          <div class="meta-kv">
+            <div><span>Entry</span><strong>gRPC + Manifest</strong></div>
+            <div><span>Docs</span><strong><a href="{{ get_url(path='@/docs/services/router.md') }}">Router Architecture →</a></strong></div>
+          </div>
+        </div>
+        <div class="gate-payload">
+          <div class="payload-title"><span>Runtime Guarantees</span><span>L1 / L2 / L3</span></div>
+          <pre><code>- Stateless DAG execution per ContextUnit request
+- Per-node attenuated tokens minted via ContextShield
+- Federated @federated_tool invocation over gRPC BiDi streams
+- Strict type boundaries via contextunity.core.types</code></pre>
+        </div>
+      </div>
+
+      <div class="gate-panel" data-gate-panel="brain">
+        <div class="gate-meta">
+          <div class="meta-badge">contextunity-brain</div>
+          <h4>5-Module Hybrid Memory Engine</h4>
+          <p>Graph-first traversal across CellEdges, BrainSynapse Q-learning, curated BrainEngram knowledge, and a bounded vector fallback.</p>
+          <div class="meta-kv">
+            <div><span>ADR</span><strong>ADR-0011</strong></div>
+            <div><span>Docs</span><strong><a href="{{ get_url(path='@/docs/services/brain.md') }}">Brain Service →</a></strong></div>
+          </div>
+        </div>
+        <div class="gate-payload">
+          <div class="payload-title"><span>Memory Modules</span><span>5 Layers</span></div>
+          <pre><code>1. Blackboard    — TTL-managed pass-by-reference pointers
+2. BrainCell     — atomic facts &amp; documentation chunks
+3. CellEdges     — typed, revision-bound relationships
+4. BrainSynapse  — experience records with Q-values
+5. BrainEngram   — curated canonical Markdown knowledge</code></pre>
+        </div>
+      </div>
+
+      <div class="gate-panel" data-gate-panel="worker">
+        <div class="gate-meta">
+          <div class="meta-badge">contextunity-worker</div>
+          <h4>Durable Execution Engine</h4>
+          <p>Runs identical workflow definitions on local PATH L runners or Temporal PATH T clusters.</p>
+          <div class="meta-kv">
+            <div><span>ADR</span><strong>ADR-0016</strong></div>
+            <div><span>Docs</span><strong><a href="{{ get_url(path='@/docs/services/worker.md') }}">Worker Temporal →</a></strong></div>
+          </div>
+        </div>
+        <div class="gate-payload">
+          <div class="payload-title"><span>Execution Modes</span><span>PATH L / PATH T</span></div>
+          <pre><code>- PATH L: Fast local async runner for laptop &amp; CI
+- PATH T: Temporal Server durable timers, heartbeats &amp; replay
+- Planned 0.7 (W-001): durable WorkflowRunRecord &amp; 5-actor registry</code></pre>
+        </div>
+      </div>
+
+      <div class="gate-panel" data-gate-panel="shield">
+        <div class="gate-meta">
+          <div class="meta-badge">contextunity-shield</div>
+          <h4>Zero-Trust Security Boundary</h4>
+          <p>Holds canonical prompts and secrets, attenuates node scopes, and emits structured security audit events.</p>
+          <div class="meta-kv">
+            <div><span>Posture</span><strong>Fail-Closed</strong></div>
+            <div><span>Docs</span><strong><a href="{{ get_url(path='@/docs/services/shield.md') }}">Shield Service →</a></strong></div>
+          </div>
+        </div>
+        <div class="gate-payload">
+          <div class="payload-title"><span>Authorization Boundaries</span><span>4 Actors</span></div>
+          <pre><code>- Bootstrap writes require shield:secrets:write
+- Prompt reads require shield:secrets:read + project/node/tenant checks
+- Router-side PII masking (RouterShadower, node pii_masking)
+- Planned 0.7 (S-001): canonical SecurityAuditRecord trail
+- Planned 0.10 (S-202): Constitution candidate gate</code></pre>
+        </div>
+      </div>
+
+      <div class="gate-panel" data-gate-panel="forge">
+        <div class="gate-meta">
+          <div class="meta-badge">contextunity-forge</div>
+          <h4>Read-Only Observability Console</h4>
+          <p>Inspects runs, traces, and DebugCases without mutating production planes; review queues and Lab Mode are planned.</p>
+          <div class="meta-kv">
+            <div><span>Stack</span><strong>Starlette + GridViewSpec</strong></div>
+            <div><span>Docs</span><strong><a href="{{ get_url(path='@/docs/services/forge.md') }}">Forge Service →</a></strong></div>
+          </div>
+        </div>
+        <div class="gate-payload">
+          <div class="payload-title"><span>Operator Surfaces</span><span>Read-Only</span></div>
+          <pre><code>- Trace &amp; DebugCase inspection (dashboard + CLI)
+- Planned 0.8 (F-101): ForgeLibrarian docs sync &amp; drift diagnostics
+- Planned 0.12 (F-201): Review Queues emitting ReportOutcomeObservation</code></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 7. ROADMAP -->
+<section class="section" id="roadmap">
+  <div class="container">
+    <div class="section-head">
+      <div class="section-kicker">Platform Roadmap · Near-Term &amp; Direction</div>
+      <h2>Iterative lockstep releases &amp; architectural horizon</h2>
+      <p>
+        Every workspace package releases synchronously under lockstep versioning (<code>v0.X.Y</code>) so cross-service contracts remain guaranteed compatible. Below are the next four iterations — inspect the <a href="{{ get_url(path='@/docs/roadmap/platform-roadmap.md') }}">Full Roadmap (0.6 → 0.14) →</a> or browse <a href="https://github.com/ContextUnity/contextunity/tree/main/docs/milestones" target="_blank" rel="noopener">live ACDD milestones on GitHub →</a>
+      </p>
+    </div>
+
+    <div class="planned-stack" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:14px;margin-bottom:18px;">
+      <article class="planned-card">
+        <div class="cell-tag">v0.6 · Next</div>
+        <h4>Hardened Core &amp; Local Brain</h4>
+        <p>Unified token UUIDs, secret-safe CLI diagnostics, local CLI provider subscriptions, in-proc test harnesses, and Brain Q-aging with local embeddings.</p>
+      </article>
+      <article class="planned-card">
+        <div class="cell-tag">v0.7</div>
+        <h4>Durable Runtime Spine</h4>
+        <p>Worker CAS run records with recovery provenance and Huey cron, ShieldVault PostgreSQL + Ed25519/KMS signer, and service-principal trace artifacts.</p>
+      </article>
+      <article class="planned-card">
+        <div class="cell-tag">v0.8</div>
+        <h4>SDK, Live UI &amp; Headless Lab</h4>
+        <p>Lightweight <code>contextunity-sdk</code> + <code>pip install contextunity</code> metapackage, AG-UI/A2UI transport, Headless Lab kernel, and Forge Lineage + Librarian.</p>
+      </article>
+      <article class="planned-card">
+        <div class="cell-tag">v0.9</div>
+        <h4>Dynamic DAGs, Channels &amp; ACP</h4>
+        <p>LangGraph 1.2 inline/durable Task DAGs, parallel batch nodes, Telegram channel connectors, ACP coding adapter, and RouterArchitect immune planning.</p>
+      </article>
+    </div>
+
+    <div class="future-strip" style="margin-bottom:12px;">
+      <span class="future-strip-label">Next Track · 0.10 – 0.14</span>
+      <div class="future-items">
+        <span>Citadel Effect Auth, Multi-Tenancy &amp; Constitution</span>
+        <span>Linux Sandboxes, TestMan Gates &amp; OTLP Audit</span>
+        <span>Forge HITL Review Queues &amp; Governed Memory</span>
+        <span>Adaptive ContextRank, Backups &amp; Path-Scope RLS</span>
+        <span>TOON Compression, ContextSeed &amp; SQLite ↔ Postgres</span>
+      </div>
+    </div>
+
+    <div class="future-strip">
+      <span class="future-strip-label">0.15+ Horizon</span>
+      <div class="future-items">
+        <span>Teacher–Student RLM &amp; LoRA Hot-Swapping</span>
+        <span>Wire CodecNegotiation &amp; Dialectic Memory</span>
+        <span>ContextStorage CRDT Sync &amp; P2P Mesh</span>
+        <span>M2M Economy &amp; Temporal Escrow</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 8. COMPACT CLOSING CTA -->
+<section class="section section-cta" id="get-started">
+  <div class="container">
+    <div class="cta-bar">
+      <div class="cta-bar-copy">
+        <h2>Build your own sovereign AI applications</h2>
+        <p>Apache 2.0 open-source R&amp;D platform with zero cloud or vendor lock-in — already powering multiple products in active development.</p>
+      </div>
+      <div class="cta-bar-actions">
+        <a class="btn btn-primary" href="{{ get_url(path='@/docs/getting-started/quickstart.md') }}">Quickstart Guide</a>
+        <a class="btn btn-outline" href="{{ get_url(path='@/docs/_index.md') }}">Documentation</a>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock content %}

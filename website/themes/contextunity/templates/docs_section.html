@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+
+{% block title %}{{ section.title }} — {{ config.title }}{% endblock title %}
+
+{% block content %}
+{% set docs_root = get_section(path="docs/_index.md") %}
+<div class="docs-shell">
+  {% include "partials/docs_sidebar.html" %}
+
+  <article class="docs-main">
+    <div class="docs-breadcrumb">
+      <a href="{{ get_url(path='/') }}">Home</a>
+      <span>/</span>
+      <a href="{{ docs_root.permalink }}">Docs</a>
+      {% if section.path != docs_root.path %}
+        <span>/</span>
+        <span>{{ section.title }}</span>
+      {% endif %}
+    </div>
+
+    <div class="prose">
+      {{ section.content | safe }}
+    </div>
+
+    {% if section.subsections | length > 0 %}
+      <div class="hub-grid">
+        {% for sub_path in section.subsections %}
+          {% set sub = get_section(path=sub_path) %}
+          <div class="hub-card">
+            <a class="hub-card-head" href="{{ sub.permalink }}">
+              <span>{{ sub.title }}</span>
+              <span class="hub-arrow">→</span>
+            </a>
+            <ul class="hub-card-links">
+              {% for p in sub.pages %}
+                <li><a href="{{ p.permalink }}">{{ p.title }}</a></li>
+              {% endfor %}
+            </ul>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if section.pages | length > 0 %}
+      <div class="section-cards">
+        {% for p in section.pages %}
+          <a class="section-card" href="{{ p.permalink }}">
+            <div class="sc-title">{{ p.title }}</div>
+            <div class="sc-meta">Read guide →</div>
+          </a>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </article>
+</div>
+{% endblock content %}

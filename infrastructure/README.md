@@ -91,8 +91,8 @@ Full release workflow: [docs/development/release.md](../docs/development/release
 | Integration | `integration` | After lint, typecheck, and the per-package builds succeed and a package changed |
 | Release | `publish-release` | `v*` tag push after lint, typecheck, and integration succeed: verifies the tag matches every `pyproject.toml`, builds all workspace packages, publishes with `uv publish`, and creates a GitHub Release |
 
-`.github/workflows/notify-website.yml` dispatches a docs-sync event to the
-website repository when `docs/**`, `README.md`, or `TESTS.md` change on `main`.
+`.github/workflows/website.yml` builds `website/` and deploys it to GitHub Pages
+when `website/**`, `docs/**`, `README.md`, or `TESTS.md` change on `main`.
 
 **Release tags** are lockstep: one annotated `vX.Y.Z` tag releases every
 workspace package at the same version:

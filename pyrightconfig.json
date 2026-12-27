@@ -44,6 +44,10 @@
   "venv": ".venv",
   "executionEnvironments": [
     {
+      "root": "website",
+      "extraPaths": ["website/themes/contextunity"]
+    },
+    {
       "root": "packages/core/src",
       "extraPaths": ["packages/core/src"]
     },

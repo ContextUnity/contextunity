@@ -1,0 +1,49 @@
+base_url = "https://contextunity.com"
+title = "ContextUnity"
+description = "Modular AI service mesh for intelligent applications: Router, Brain, Worker, Shield, Forge, and CLI/SDK."
+compile_sass = true
+minify_html = true
+build_search_index = true
+generate_feeds = false
+theme = "contextunity"
+
+[markdown]
+external_links_target_blank = true
+external_links_no_referrer = true
+
+[markdown.highlighting]
+style = "class"
+light_theme = "catppuccin-latte"
+dark_theme = "catppuccin-mocha"
+
+[extra]
+version = "0.6.1-alpha"
+github_url = "https://github.com/ContextUnity/contextunity"
+github_issues_url = "https://github.com/ContextUnity/contextunity/issues"
+tagline = "Modular AI Service Mesh for Production Agents"
+project_id = "contextunity"
+brand_accent = "Context"
+brand = "Unity"
+search_hint = "Type to search documentation, services, and ADRs…"
+footer_note = "Modular AI Service Mesh · Alpha · Apache 2.0"
+nav = [
+  { label = "Mesh", path = "/", anchor = "mesh" },
+  { label = "Router & Worker", path = "/", anchor = "router-worker" },
+  { label = "Brain", path = "/", anchor = "brain" },
+  { label = "Shield & Forge", path = "/", anchor = "shield-forge" },
+  { label = "Roadmap", path = "/", anchor = "roadmap" },
+]
+footer_links = [
+  { label = "Manifesto", path = "@/docs/getting-started/manifesto.md" },
+  { label = "Services", path = "@/docs/services/_index.md" },
+  { label = "Architecture", path = "@/docs/architecture/_index.md" },
+  { label = "Roadmap", path = "@/docs/roadmap/_index.md" },
+]
+
+[extra.status_banner]
+badge = "ALPHA"
+text = "v0.6.1-alpha — Active R&D, not ready for production use yet. Ready to use today:"
+links = [
+  { label = "ACDD", url = "https://acdd.contextunity.com" },
+  { label = "GridViewSpec", url = "https://gridviewspec.contextunity.com" },
+]

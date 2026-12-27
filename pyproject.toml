@@ -87,6 +87,7 @@ exclude = [
     "*_pb2_grpc.py",
     "*/migrations/*",
     "tests/fixtures/phase3/documentation_sources/code_with_docs.py",
+    "website/themes/*",
 ]
 
 [tool.ruff.lint]

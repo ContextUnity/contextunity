@@ -1,0 +1,115 @@
+# 5-Minute Quickstart
+
+Start a local ContextUnity mesh on `127.0.0.1` with SQLite and in-process workers, register a project manifest, and run its graph.
+
+## Prerequisites
+
+- Python `3.13` and [`uv`](https://docs.astral.sh/uv/)
+- An API key for the model provider your manifest uses
+
+## 1. Clone and install
+
+```bash
+git clone https://github.com/ContextUnity/contextunity.git
+cd contextunity
+uv sync --all-packages
+```
+
+## 2. Initialize local config
+
+```bash
+uv run contextunity local init
+```
+
+This creates the local config skeleton in `CU_CONFIG_DIR` (default `~/.contextunity/`) and runs operator login. Pass `--yes` to accept config overwrite prompts.
+
+## 3. Start the local mesh
+
+```bash
+uv run contextunity local up
+```
+
+`local up` runs a foreground supervisor. Keep it open and use a second terminal for the next steps. Default loopback endpoints:
+
+- **ContextRouter**: `127.0.0.1:50050` (gRPC)
+- **ContextBrain**: `127.0.0.1:50051` (gRPC + SQLite)
+- **ContextWorker**: `127.0.0.1:50052` (gRPC + Huey)
+- **ContextForge**: `127.0.0.1:8300` (dashboard, when installed)
+
+`local up` does not start ContextShield; it probes a Shield endpoint only when one is configured.
+
+## 4. Write and validate a manifest
+
+Save as `contextunity.project.yaml` in your project directory:
+
+```yaml
+apiVersion: contextunity/v1alpha10
+kind: ContextUnityProject
+project:
+  id: support-triage
+  name: Support Triage
+services:
+  router:
+    enabled: true
+  brain:
+    enabled: true
+router:
+  default_graph: triage
+  graph:
+    triage:
+      nodes:
+      - name: classify
+        type: llm
+        prompt_ref: src/app/prompts.py::TRIAGE_PROMPT
+        pii_masking: true
+      - name: lookup_order
+        type: tool
+        tool_binding: federated:lookup_order
+      edges:
+      - from_node: classify
+        to_node: lookup_order
+  config:
+    models:
+      llm:
+        default: openai/gpt-5.6-luna
+        secret_ref: OPENAI_API_KEY
+```
+
+```bash
+uv run contextunity router validate --manifest contextunity.project.yaml
+```
+
+See the [Project Manifest Specification](/docs/getting-started/manifest-specification/) for every field.
+
+## 5. Register the project
+
+Router learns a graph when the project process registers its manifest through the SDK. Save as `app.py` next to the manifest and keep it running:
+
+```python
+from contextunity.core.sdk import bootstrap_standalone, federated_tool
+
+TRIAGE_PROMPT = "Classify the support request and extract the order id."
+
+
+@federated_tool("lookup_order")
+def lookup_order(order_id: str) -> dict:
+    return {"order_id": order_id, "status": "shipped"}
+
+
+bootstrap_standalone(prompts={"classify": TRIAGE_PROMPT}, background=False)
+```
+
+```bash
+export OPENAI_API_KEY=...   # the variable named by secret_ref
+uv run python app.py
+```
+
+`bootstrap_standalone` registers the manifest with Router and serves `@federated_tool` handlers over the bidirectional tool stream, so tool code and data stay inside your process.
+
+## 6. Run the graph
+
+```bash
+uv run contextunity agent run triage --input "Where is order 1042?"
+```
+
+`GRAPH` is positional. Optional flags: `--tenant`, `--profile`, `--url`, `--token`, `--json`.

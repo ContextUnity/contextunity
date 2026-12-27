@@ -329,7 +329,7 @@ sessions.
 
 - [CLI architecture](../architecture/cli-architecture.md)
 - [Security model](../architecture/security-model.md)
-- [Core configuration](https://github.com/contextunity/contextunity/blob/main/website/src/content/docs/core/configuration.md)
+- [Environment and ports](../environment.md)
 
 ## Implementation map
 

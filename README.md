@@ -10,13 +10,18 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB.svg)](pyproject.toml)
-[![Status: Early Preview v0.6.1](https://img.shields.io/badge/Status-Early_Preview_v0.6.1-orange.svg)](docs/roadmap.md)
+[![Status: Alpha v0.6.1](https://img.shields.io/badge/Status-Alpha_v0.6.1-orange.svg)](docs/roadmap.md)
 [![Docs: contextunity.com](https://img.shields.io/badge/Docs-contextunity.com-0F172A.svg)](https://contextunity.com/docs/)
 [![ACDD Spec-Driven](https://img.shields.io/badge/Workflow-ContextUnity_ACDD-6366F1.svg)](https://acdd.contextunity.com)
 
 [Documentation](https://contextunity.com/docs/) · [Manifesto](https://contextunity.com/docs/getting-started/manifesto/) · [Roadmap](docs/roadmap.md) · [Architecture & ADRs](docs/architecture/index.md) · [Report an Issue](https://github.com/ContextUnity/contextunity/issues)
 
 </div>
+
+> [!WARNING]
+> **ALPHA · `v0.6.1-alpha`** — Active R&D, not ready for production use yet. Contracts and manifests still change between lockstep minor releases; see the [roadmap](docs/roadmap.md).
+>
+> Ready to use today: [ACDD](https://acdd.contextunity.com) · [GridViewSpec](https://gridviewspec.contextunity.com). Feedback and bug reports are welcome on [GitHub Issues](https://github.com/ContextUnity/contextunity/issues).
 
 ---
 
@@ -28,8 +33,6 @@ Most modern "AI agent frameworks" force an uncomfortable choice:
 2. **Hosted black-box agent clouds** that lock you into one provider, burn tokens on redundant loops, and force you to hand over database credentials and private business data.
 
 **ContextUnity** is an open-source, modular AI service mesh for teams building AI products they fully own. The same manifest runs on a **single developer laptop** (SQLite, the local Huey engine, loopback gRPC) and on a **server deployment** (PostgreSQL + `pgvector`, Temporal, Redis, optional gRPC TLS).
-
-> **Early Preview (`v0.6.1`):** ContextUnity is an active open R&D platform that already powers products in development. Contracts and manifests still change between lockstep minor releases; see the [roadmap](docs/roadmap.md). Feedback, bug reports, and contributions are welcome on [GitHub Issues](https://github.com/ContextUnity/contextunity/issues).
 
 ---
 
@@ -178,11 +181,10 @@ This repository holds the platform. Related repositories are checked out as sibl
 
 | Repository | Contents |
 | :--- | :--- |
-| `contextunity` (this repository) | Core, CLI, and Django packages; Router, Brain, Worker, Shield, and Forge services; protobufs; infrastructure; platform docs and milestones. |
+| `contextunity` (this repository) | Core, CLI, and Django packages; Router, Brain, Worker, Shield, and Forge services; protobufs; infrastructure; platform docs and milestones; the [contextunity.com](https://contextunity.com) site in [`website/`](website/AGENTS.md). |
 | `contextunity-acdd` | ACDD spec, code-map, lint, and verification engine (Rust; MCP + CLI) used to plan and gate work here. |
 | `contextunity-ext-commerce` | Commerce extension: PIM, channel sync, and matcher (`EC-*` milestones). |
 | `contextunity-ext-kb` | Knowledge Base extension (`BS-*` milestones). |
-| `contextunity-website` | The [contextunity.com](https://contextunity.com) site and synchronized documentation portal. |
 | `projects/` | Consumer applications built on the platform. They depend on platform packages and are not part of the platform. |
 
 Extensions resolve `contextunity-core` (and Commerce also `contextunity-django`) as editable path dependencies on a sibling `../contextunity` checkout, so clone this repository next to them:
