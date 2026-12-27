@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="obsidian" data-color-scheme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -61,15 +61,17 @@
     <script nonce="{{ csp_nonce() }}">
         function toggleTheme() {
             const html = document.documentElement;
-            const current = html.getAttribute('data-theme');
+            const current = html.getAttribute('data-color-scheme') || 'dark';
             const next = current === 'dark' ? 'light' : 'dark';
-            html.setAttribute('data-theme', next);
+            html.setAttribute('data-color-scheme', next);
+            html.classList.toggle('dark', next === 'dark');
             localStorage.setItem('cu-theme', next);
             document.getElementById('theme-toggle').textContent = next === 'dark' ? '🌙' : '☀️';
         }
         (function () {
             const saved = localStorage.getItem('cu-theme') || 'dark';
-            document.documentElement.setAttribute('data-theme', saved);
+            document.documentElement.setAttribute('data-color-scheme', saved);
+            document.documentElement.classList.toggle('dark', saved === 'dark');
             const btn = document.getElementById('theme-toggle');
             if (btn) {
                 btn.textContent = saved === 'dark' ? '🌙' : '☀️';
