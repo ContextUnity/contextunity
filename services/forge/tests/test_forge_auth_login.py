@@ -437,3 +437,14 @@ def test_forge_templates_have_no_inline_handlers_or_unnonced_scripts() -> None:
         assert handler.search(source) is None, template
         for attrs in _INLINE_SCRIPT.findall(source):
             assert 'nonce="{{ csp_nonce() }}"' in attrs, template
+
+
+def test_login_page_serves_the_shared_theme_before_the_first_paint(client: TestClient) -> None:
+    page = client.get("/login/").text
+    head, body = page.split("</head>", 1)
+    assets = re.findall(r'(?:src|href)="(/static/cu-theme/[^"]+)"', head)
+    names = [asset.rsplit("/", 1)[1] for asset in assets]
+    assert names == ["switcher.js", "tokens.css", "obsidian.css"]
+    assert "/static/cu-theme/" not in body
+    for asset in assets:
+        assert client.get(asset, follow_redirects=False).status_code == 200

@@ -39,7 +39,6 @@ jobs:
       tooling: ${{ steps.filter.outputs.tooling }}
       any_quality: ${{ steps.aggregate.outputs.any_quality }}
       is_release: ${{ steps.release.outputs.is_release }}
-      release_service: ${{ steps.release.outputs.release_service }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -51,11 +50,9 @@ jobs:
           case "${GITHUB_REF}" in
             refs/tags/v*)
               echo "is_release=true" >> "$GITHUB_OUTPUT"
-              echo "release_service=all" >> "$GITHUB_OUTPUT"
               ;;
             *)
               echo "is_release=false" >> "$GITHUB_OUTPUT"
-              echo "release_service=" >> "$GITHUB_OUTPUT"
               ;;
           esac
 
@@ -178,7 +175,7 @@ jobs:
     needs: [changes, lint]
     if: >-
       needs.changes.outputs.contextcore == 'true' ||
-      needs.changes.outputs.release_service == 'contextcore'
+      needs.changes.outputs.is_release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -192,7 +189,9 @@ jobs:
   build-contextdjango:
     name: build (contextunity-django)
     needs: [changes, lint]
-    if: needs.changes.outputs.contextdjango == 'true'
+    if: >-
+      needs.changes.outputs.contextdjango == 'true' ||
+      needs.changes.outputs.is_release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -206,7 +205,8 @@ jobs:
     needs: [changes, lint]
     if: >-
       needs.changes.outputs.contextforge == 'true' ||
-      needs.changes.outputs.cli == 'true'
+      needs.changes.outputs.cli == 'true' ||
+      needs.changes.outputs.is_release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -222,7 +222,7 @@ jobs:
     needs: [changes, lint]
     if: >-
       needs.changes.outputs.cli == 'true' ||
-      needs.changes.outputs.release_service == 'cli'
+      needs.changes.outputs.is_release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -237,11 +237,11 @@ jobs:
     needs: [changes, lint]
     if: >-
       needs.changes.outputs.contextbrain == 'true' ||
-      needs.changes.outputs.release_service == 'contextbrain'
+      needs.changes.outputs.is_release == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:0.8.7-pg16
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -270,59 +270,12 @@ jobs:
         run: sed -i '/\[tool\.uv\.sources\]/,$d' services/brain/pyproject.toml
       - run: uv build --package contextunity-brain
 
-  build-integration-tests:
-    name: build (integration tests)
-    needs: [changes, lint]
-    if: >-
-      needs.changes.outputs.contextcore == 'true' ||
-      needs.changes.outputs.contextdjango == 'true' ||
-      needs.changes.outputs.contextbrain == 'true' ||
-      needs.changes.outputs.contextrouter == 'true' ||
-      needs.changes.outputs.cli == 'true' ||
-      needs.changes.outputs.integration_tests == 'true' ||
-      needs.changes.outputs.is_release == 'true'
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
-          POSTGRES_DB: test_brain
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    steps:
-      - uses: actions/checkout@v6
-      - uses: ./.github/actions/setup-env
-      # Root suites span core+brain+router plus public CLI cross-process lifecycles.
-      # They require the full workspace install because they import across packages.
-      - name: Install TOON reference runner dependencies
-        run: npm --prefix services/router/tests/toon_reference ci --no-audit --no-fund
-      - name: Root live Brain PostgreSQL integration
-        run: uv run --all-packages pytest tests/integration/brain/postgres -v --tb=short --strict-markers
-        env:
-          BRAIN_TEST_DSN: postgresql://test:test@localhost:5432/test_brain
-      - name: Root integration, contracts, inproc, tooling, and guard suites
-        run: >-
-          uv run --all-packages pytest
-          tests/integration
-          tests/contracts
-          tests/integration_inproc
-          tests/tooling
-          tests/test_*.py
-          --ignore=tests/integration/worker/test_live_runtime_execution.py
-          -m 'not integration_live' -v --tb=short --strict-markers
-
   build-contextrouter:
     name: build (contextrouter)
     needs: [changes, lint]
     if: >-
       needs.changes.outputs.contextrouter == 'true' ||
-      needs.changes.outputs.release_service == 'contextrouter'
+      needs.changes.outputs.is_release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -344,7 +297,7 @@ jobs:
     needs: [changes, lint]
     if: >-
       needs.changes.outputs.contextworker == 'true' ||
-      needs.changes.outputs.release_service == 'contextworker'
+      needs.changes.outputs.is_release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -361,7 +314,9 @@ jobs:
   build-contextshield:
     name: build (contextshield)
     needs: [changes, lint]
-    if: needs.changes.outputs.contextshield == 'true'
+    if: >-
+      needs.changes.outputs.contextshield == 'true' ||
+      needs.changes.outputs.is_release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -402,6 +357,7 @@ jobs:
       always() && !cancelled() &&
       needs.lint.result == 'success' &&
       needs.typecheck.result == 'success' &&
+      !contains(needs.*.result, 'failure') &&
       (
         needs.changes.outputs.contextcore == 'true' ||
         needs.changes.outputs.contextdjango == 'true' ||
@@ -411,41 +367,44 @@ jobs:
         needs.changes.outputs.contextshield == 'true' ||
         needs.changes.outputs.contextforge == 'true' ||
         needs.changes.outputs.cli == 'true' ||
+        needs.changes.outputs.integration_tests == 'true' ||
         needs.changes.outputs.is_release == 'true'
-      ) &&
-      (needs.changes.outputs.contextcore != 'true' && needs.changes.outputs.release_service != 'contextcore' || needs.build-contextcore.result == 'success' || needs.build-contextcore.result == 'skipped') &&
-      (needs.changes.outputs.contextbrain != 'true' && needs.changes.outputs.release_service != 'contextbrain' || needs.build-contextbrain.result == 'success' || needs.build-contextbrain.result == 'skipped') &&
-      (needs.changes.outputs.contextrouter != 'true' && needs.changes.outputs.release_service != 'contextrouter' || needs.build-contextrouter.result == 'success' || needs.build-contextrouter.result == 'skipped') &&
-      (needs.changes.outputs.contextworker != 'true' && needs.changes.outputs.release_service != 'contextworker' || needs.build-contextworker.result == 'success' || needs.build-contextworker.result == 'skipped') &&
-      (needs.changes.outputs.contextshield != 'true' || needs.build-contextshield.result == 'success' || needs.build-contextshield.result == 'skipped') &&
-      (needs.changes.outputs.contextforge != 'true' || needs.build-contextforge.result == 'success' || needs.build-contextforge.result == 'skipped') &&
-      (needs.changes.outputs.contextdjango != 'true' || needs.build-contextdjango.result == 'success') &&
-      (needs.changes.outputs.cli != 'true' && needs.changes.outputs.release_service != 'cli' || needs.build-cli.result == 'success' || needs.build-cli.result == 'skipped')
+      )
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test_brain
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-env
-
+      # Root suites span core+brain+router plus public CLI cross-process lifecycles.
+      # They require the full workspace install because they import across packages.
       - name: Install TOON reference runner dependencies
         run: npm --prefix services/router/tests/toon_reference ci --no-audit --no-fund
-
-      - name: Root tests (contract + inproc + guards + conformance)
-        run: |
-          uv run --all-packages pytest \
-            tests/contracts \
-            tests/integration_inproc \
-            tests/test_service_mesh_auth.py \
-            tests/test_token_compliance.py \
-            tests/test_architecture_conformance.py \
-            -m 'not integration_live' -v --tb=short --strict-markers
-
-      - name: Full monorepo test matrix
-        run: |
-          # Ordinary CI excludes live infrastructure; the root inproc lane above remains selected.
-          uv run --all-packages pytest \
-            packages/*/tests/ \
-            services/*/tests/ \
-            -m 'not integration_live' -v --tb=short --strict-markers
+      - name: Root live Brain PostgreSQL integration
+        run: uv run --all-packages pytest tests/integration/brain/postgres -v --tb=short --strict-markers
+        env:
+          BRAIN_TEST_DSN: postgresql://test:test@localhost:5432/test_brain
+      - name: Root integration, contracts, inproc, tooling, and guard suites
+        run: >-
+          uv run --all-packages pytest
+          tests/integration
+          tests/contracts
+          tests/integration_inproc
+          tests/tooling
+          tests/test_*.py
+          --ignore=tests/integration/worker/test_live_runtime_execution.py
+          -m 'not integration_live' -v --tb=short --strict-markers
 
   # ═══════════════════════════════════════════════
   # Stage 5c: Lockstep Release & PyPI Publish (tag vX.Y.Z)

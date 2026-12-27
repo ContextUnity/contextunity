@@ -143,8 +143,7 @@ def create_app() -> Starlette:
     routes.extend(login_routes())
     routes.extend(dashboard_routes)
     static_dir = Path(__file__).parent / "dashboard" / "static"
-    if static_dir.is_dir() and any(static_dir.iterdir()):
-        routes.append(Mount("/static", StaticFiles(directory=str(static_dir)), name="static"))
+    routes.append(Mount("/static", StaticFiles(directory=str(static_dir)), name="static"))
     forge_app = Starlette(
         routes=routes,
         middleware=[

@@ -120,8 +120,8 @@ def test_page_loads_its_bundles_under_the_content_security_policy(
     # The runtime loads the charts of a later swap itself, where no nonce applies.
     assert _page_config(response.text)["chartsCdn"] in allowed
 
-    own = [url for url in scripts if url.startswith("/")]
-    own += re.findall(r'<link rel="stylesheet" href="(/[^"]+)"', response.text)
+    own = [url for url in scripts if url.startswith("/") and "/cu-theme/" not in url]
+    own += re.findall(r'<link rel="stylesheet" href="(/(?!static/cu-theme/)[^"]+)"', response.text)
     assert {url.partition("?")[0].rpartition("/")[2] for url in own} == {
         "gridviewspec.min.js",
         "gridviewspec-charts.min.js",

@@ -1,0 +1,32 @@
+/* ================================================================
+   contextunity-theme — Canonical Token Dictionary (--cu-*)
+   Static geometry tokens live here. All colour values live strictly
+   in src/themes/<name>.css (INV-THEME-PURE-COLORS).
+   ================================================================ */
+
+:root {
+  /* Typography */
+  --cu-font-display: "Space Grotesk", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --cu-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --cu-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Radii */
+  --cu-radius-xs: 4px;
+  --cu-radius-sm: 6px;
+  --cu-radius-md: 10px;
+  --cu-radius-lg: 14px;
+  --cu-radius-full: 9999px;
+
+  /* Spacing scale */
+  --cu-space-1: 4px;
+  --cu-space-2: 8px;
+  --cu-space-3: 12px;
+  --cu-space-4: 16px;
+  --cu-space-5: 20px;
+  --cu-space-6: 24px;
+  --cu-space-8: 32px;
+
+  /* Layout defaults (overridable by host) */
+  --cu-nav-height: 64px;
+  --cu-container-max: 1200px;
+}

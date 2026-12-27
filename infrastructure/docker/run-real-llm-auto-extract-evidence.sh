@@ -36,7 +36,7 @@ docker run -d --rm \
   -e POSTGRES_USER=contextunity \
   -e POSTGRES_PASSWORD="$postgres_password" \
   -e POSTGRES_DB=contextunity \
-  pgvector/pgvector:pg16 \
+  pgvector/pgvector:0.8.7-pg16 \
   -p "$postgres_port" -c listen_addresses=127.0.0.1 >/dev/null
 
 for _ in $(seq 1 30); do

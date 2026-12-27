@@ -1,6 +1,6 @@
 services:
   isolated-postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:0.8.7-pg16
     network_mode: bridge
     environment:
       POSTGRES_USER: ${CU_ISOLATED_POSTGRES_USER:-isolated_test}

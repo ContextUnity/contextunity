@@ -30,7 +30,7 @@
 
     .td-kpi:hover {
         transform: translateY(-1px);
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15)
+        box-shadow: var(--cm-shadow-md)
     }
 
     .td-kpi-ic {
@@ -71,7 +71,7 @@
     }
 
     .td-kpi--link:hover .td-kpi-lbl {
-        color: var(--cm-accent)
+        color: var(--cm-primary)
     }
 
     .td-kpi--click {
@@ -79,7 +79,7 @@
     }
 
     .td-kpi--click:hover .td-kpi-lbl {
-        color: var(--cm-accent)
+        color: var(--cm-primary)
     }
 </style>
 
@@ -95,7 +95,7 @@
         </div>
         <div>
             <div class="td-kpi-val">{{trace.agent_display}}</div>
-            <div class="td-kpi-lbl">{{trace.agent_service}} <span style="color:var(--cm-accent)">↗</span></div>
+            <div class="td-kpi-lbl">{{trace.agent_service}} <span style="color:var(--cm-primary)">↗</span></div>
         </div>
     </a>
     {# Token KPIs #}

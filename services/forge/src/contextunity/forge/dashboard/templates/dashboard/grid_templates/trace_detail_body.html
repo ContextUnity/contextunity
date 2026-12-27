@@ -6,7 +6,7 @@
     <code style="font-size:0.95rem; font-weight:600; padding:0.3rem 0.6rem; background:var(--cm-surface-elevated); border-radius:6px; color:var(--cm-text)">trace_id:{{trace_id}}</code>
     {% if trace and trace.tenant_id %}
     <a href="{{ request.url_for('debug_cases') }}?tenant_id={{ trace.tenant_id | urlencode }}&trace_id={{ trace_id | urlencode }}"
-       style="margin-left:0.75rem; color:var(--cm-accent); text-decoration:none">Related DebugCases</a>
+       style="margin-left:0.75rem; color:var(--cm-primary); text-decoration:none">Related DebugCases</a>
     {% endif %}
 
     <div style="margin-left:auto; font-size:0.85rem; display:flex; align-items:center; gap:0.4rem;">
@@ -28,12 +28,12 @@
             
             <div style="display:flex; gap:0.3rem; align-items:center;">
                 <span style="color:var(--cm-muted)">Tenant:</span>
-                <a href="{{ request.url_for('agents_list') }}?tenant_id={{trace.tenant_id}}" style="color:var(--cm-accent); text-decoration:none;"><code>{{trace.tenant_id}}</code></a>
+                <a href="{{ request.url_for('agents_list') }}?tenant_id={{trace.tenant_id}}" style="color:var(--cm-primary); text-decoration:none;"><code>{{trace.tenant_id}}</code></a>
             </div>
             
             <div style="display:flex; gap:0.3rem; align-items:center;">
                 <span style="color:var(--cm-muted)">Agent:</span>
-                <a href="{{ request.url_for('traces_search') }}?agent_id={{trace.agent_id}}" style="color:var(--cm-accent); text-decoration:none;"><code>{{trace.agent_id}}</code></a>
+                <a href="{{ request.url_for('traces_search') }}?agent_id={{trace.agent_id}}" style="color:var(--cm-primary); text-decoration:none;"><code>{{trace.agent_id}}</code></a>
             </div>
             
             <div style="display:flex; gap:0.3rem; align-items:center;">
@@ -110,7 +110,7 @@
         {# Provenance chain Dialog #}
         {% if trace.provenances or trace.provenance %}
         {{ (trace.provenances or trace.provenance) | json_script('provenance-data') }}
-        <dialog id="provenanceModal" class="cu-modal-dialog" style="top:50%; left:50%; transform:translate(-50%, -50%); margin:0; border:1px solid var(--cm-border); border-radius:10px; padding:1.5rem; width:90vw; height:fit-content; max-height:85vh; max-width:1600px; background:var(--cm-bg); color:var(--cm-text); box-shadow:0 10px 30px rgba(0,0,0,0.6); overflow:hidden;">
+        <dialog id="provenanceModal" class="cu-modal-dialog" style="top:50%; left:50%; transform:translate(-50%, -50%); margin:0; border:1px solid var(--cm-border); border-radius:10px; padding:1.5rem; width:90vw; height:fit-content; max-height:85vh; max-width:1600px; background:var(--cm-bg); color:var(--cm-text); box-shadow:var(--cm-shadow-md); overflow:hidden;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; border-bottom:1px solid var(--cm-border); padding-bottom:0.75rem;">
                 <h3 style="margin:0; font-size:1.1rem; color:var(--cm-text)">Cryptographic Provenance Tree</h3>
                 <div style="display:flex; gap:0.5rem;">
@@ -243,7 +243,7 @@
 {% endwith %}
 
 {% if trace.user_query %}
-<div class="cu-card" style="margin-bottom:1rem; border-left:4px solid var(--cm-accent)">
+<div class="cu-card" style="margin-bottom:1rem; border-left:4px solid var(--cm-primary)">
     <div class="cu-card-header">
         <h2>💬 User Request</h2>
     </div>

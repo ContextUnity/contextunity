@@ -87,8 +87,8 @@ Full release workflow: [docs/development/release.md](../docs/development/release
 |-------|------|---------|
 | Detect changes | `changes` | Path filters per package; detects a `v*` release tag |
 | Quality | `lint`, `typecheck` | Python/tooling changes **or** release tag push |
-| Build & test | `build-*` per package, `build-integration-tests`, `build-tooling-tests` | Changed package **or** release tag |
-| Integration | `integration` | After lint, typecheck, and the per-package builds succeed and a package changed |
+| Build & test | `build-*` per package, `build-tooling-tests` | Changed package **or** release tag |
+| Integration | `integration`: the root suites, with Brain on a live PostgreSQL | After lint and typecheck succeed and no package build fails, when a package or `tests/` changed, or on a release tag |
 | Release | `publish-release` | `v*` tag push after lint, typecheck, and integration succeed: verifies the tag matches every `pyproject.toml`, builds all workspace packages, publishes with `uv publish`, and creates a GitHub Release |
 
 `.github/workflows/website.yml` builds `website/` and deploys it to GitHub Pages

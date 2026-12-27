@@ -41,7 +41,7 @@ LOCAL_DEV_PROFILE = "infrastructure/docker/local-dev.env"
 REDIS_PASSWORD_FIXTURE = "Az09._~-Az09._~-"  # every character class redis_password_pattern admits
 
 
-def compose_config(*options: str) -> subprocess.CompletedProcess[str]:
+def compose_config(*options: str, **variables: str) -> subprocess.CompletedProcess[str]:
     """Resolve the shared Compose file offline with a non-loopback BIND_HOST."""
     return subprocess.run(
         ["docker", "compose", *options, "config", "--format", "json"],
@@ -51,6 +51,7 @@ def compose_config(*options: str) -> subprocess.CompletedProcess[str]:
             "PATH": os.environ["PATH"],
             "POSTGRES_USER": "operational_contract",
             "BIND_HOST": "0.0.0.0",
+            **variables,
         },
         capture_output=True,
         check=False,
@@ -443,14 +444,16 @@ def test_ansible_roles_require_vaulted_secrets_without_defaults() -> None:
 
 
 def test_compose_requires_secret_profile_and_keeps_stores_on_loopback() -> None:
-    unprofiled = compose_config()
     services = as_mapping(resolved_compose_config()["services"], label="Compose services")
     profile = local_dev_profile()
     redis = as_mapping(services["redis"], label="redis")
 
-    assert unprofiled.returncode != 0
-    for name in ("POSTGRES_PASSWORD", "REDIS_PASSWORD", "FORGE_SESSION_SECRET"):
-        assert f"required variable {name} is missing a value" in unprofiled.stderr
+    secrets = ("POSTGRES_PASSWORD", "REDIS_PASSWORD", "FORGE_SESSION_SECRET")
+    # Compose may report only the first missing variable, so each one is left out on its own.
+    for name in secrets:
+        without_it = compose_config(**{other: profile[other] for other in secrets if other != name})
+        assert without_it.returncode != 0
+        assert f"required variable {name} is missing a value" in without_it.stderr
     assert not re.search(r"(?:PASSWORD|SECRET)\w*:-[^}]", repository_text("docker-compose.yml"))
     for store in ("postgres", "redis", "temporal"):
         ports = as_sequence(as_mapping(services[store], label=store)["ports"], label=f"{store} ports")

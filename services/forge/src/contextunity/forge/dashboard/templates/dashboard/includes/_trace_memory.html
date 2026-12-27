@@ -30,8 +30,8 @@
 
     .mem-tab.active {
         background: var(--cm-surface);
-        color: var(--cm-accent);
-        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        color: var(--cm-primary);
+        box-shadow: var(--cm-shadow-sm);
     }
 
     .mem-pane {
@@ -108,7 +108,7 @@
                 <div
                     style="margin-bottom:0.75rem; border-bottom:1px solid var(--cm-border); padding-bottom:0.5rem">
                     <div
-                        style="color:var(--cm-accent); margin-bottom:0.25rem; display:flex; align-items:center; gap:0.5rem">
+                        style="color:var(--cm-primary); margin-bottom:0.25rem; display:flex; align-items:center; gap:0.5rem">
                         <span>{{key}}</span>
                         {% if key == "messages" %}
                         <span class="cu-badge cu-badge-slate" style="font-size:0.55rem">{{value|length}} msgs</span>
@@ -148,7 +148,7 @@
             {% if related_knowledge %}
             {% for node in related_knowledge %}
             <div
-                style="padding:0.75rem 1rem; margin-bottom:0.5rem; background:var(--cm-surface-elevated); border-radius:10px; border-left:3px solid var(--cm-accent)">
+                style="padding:0.75rem 1rem; margin-bottom:0.5rem; background:var(--cm-surface-elevated); border-radius:10px; border-left:3px solid var(--cm-primary)">
                 <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.35rem; flex-wrap:wrap">
                     <span class="cu-badge cu-badge-slate">{{node.cell_kind}}</span>
                     <strong style="font-size:0.78rem">{{node.title|default("Untitled")}}</strong>

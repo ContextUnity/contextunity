@@ -29,7 +29,7 @@ def test_root_integration_ci_excludes_worker_live_runtime_lane() -> None:
     loaded: object = yaml.safe_load(_CI_WORKFLOW.read_text(encoding="utf-8"))
     workflow = _as_mapping(loaded, label="CI workflow")
     jobs = _as_mapping(workflow["jobs"], label="workflow jobs")
-    integration_job = _as_mapping(jobs["build-integration-tests"], label="root integration job")
+    integration_job = _as_mapping(jobs["integration"], label="root integration job")
     steps = _as_sequence(integration_job["steps"], label="root integration steps")
     pytest_runs = [
         run

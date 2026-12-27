@@ -23,6 +23,17 @@
     state: present
     filename: pgdg
 
+# Brain accepts pgvector 0.8.x and rejects 1.x; the pin holds for installs and upgrades.
+- name: Pin pgvector to 0.8.x
+  become: true
+  copy:
+    dest: /etc/apt/preferences.d/pgvector
+    mode: "0644"
+    content: |
+      Package: postgresql-{{ postgres_version }}-pgvector
+      Pin: version 0.8.*
+      Pin-Priority: 990
+
 - name: Install PostgreSQL {{ postgres_version }}
   become: true
   apt:

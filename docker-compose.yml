@@ -75,8 +75,9 @@ services:
   postgres:
     # Brain schema requires the vector extension (pgvector) in addition to
     # ltree (already in postgres-contrib) — plain postgres:16-alpine lacks it.
+    # Brain accepts pgvector 0.8.x from 0.8.1 and rejects 1.x, so the tag is exact.
     # One instance hosts the app DB and Temporal DBs (see init script).
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:0.8.7-pg16
     container_name: cu-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-contextunity}
