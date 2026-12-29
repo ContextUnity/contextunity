@@ -76,12 +76,12 @@ modules:
   docs: true
   state: true
   blackboard: true
-eligible_roots:
+roots:
   - packages
   - services
   - tests
   - scripts
-excluded_directory_names:
+ignore:
   - .venv
   - __pycache__
   - _build
@@ -91,7 +91,6 @@ excluded_directory_names:
   - node_modules
   - vendor
   - vendors
-excluded_file_names:
   - package-lock.json
   - pnpm-lock.yaml
   - poetry.lock

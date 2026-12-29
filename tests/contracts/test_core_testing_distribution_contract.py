@@ -203,7 +203,7 @@ def test_extension_sdk_boundary_lint_rejects_production_import(tmp_path: Path) -
 
     shutil.copytree(MONOREPO_ROOT / ".acdd" / "lint", tmp_path / ".acdd" / "lint")
     (tmp_path / "acdd.yaml").write_text(
-        "preset: full\nlint_dirs:\n  - .acdd/lint\neligible_roots:\n  - packages\n  - services\n",
+        "preset: full\nlint_dirs:\n  - .acdd/lint\nroots:\n  - packages\n  - services\n",
         encoding="utf-8",
     )
     testing_init = tmp_path / "packages/core/src/contextunity/core/testing/__init__.py"

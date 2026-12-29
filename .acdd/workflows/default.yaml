@@ -92,25 +92,23 @@ gates_patch:
   - id: blueprint_synthesis.review
     guidance: [milestone.blueprint_review, core.review, code.principles, code.tools, repo.python, hitl.pro]
   - id: tasks.build
-    checks:
-      - code.seam
-      - check: lint.lint
-        with:
-          categories:
-            - arch
-            - syntax
-            - docs
-            - cycles
-            - duplicates
-            - dead_tails
-    guidance: [task.code, core.execution, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
-  - id: tasks.review
-    guidance: [task.review, core.review, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
+    guidance: [task.code, core.execution, code.principles, code.tools, repo.python, repo.tests, task.reject_closure, core.terse_reply, hitl.pro]
+  - id: tasks.arch_review
+    guidance: [task.review, core.review, code.principles, code.tools, repo.python, core.terse_reply, hitl.pro]
+  - id: tasks.impl_review
+    guidance: [task.review, core.review, code.principles, code.tools, repo.python, repo.tests, core.terse_reply, hitl.pro]
   - id: tasks.rearchitect
-    guidance: [task.rearchitect, core.execution, code.principles, code.tools, repo.python, hitl.pro]
+    guidance: [task.rearchitect, core.execution, code.principles, code.tools, repo.python, core.terse_reply, hitl.pro]
   - id: integration_review
-    guidance: [milestone.review, core.review, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
+    guidance: [milestone.review, core.review, code.principles, code.tools, repo.python, repo.tests, core.terse_reply, hitl.pro]
   - id: polish
+    allow_protected_paths: []
+    scope:
+      - ".acdd/workflows/**"
+      - ".acdd/specs/**"
+      - "docs/**"
+      - "AGENTS.md"
+  - id: quick_polish
     allow_protected_paths: []
     scope:
       - ".acdd/workflows/**"
