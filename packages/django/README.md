@@ -101,6 +101,36 @@ CONTEXTUNITY_EXCLUDED_TOOLKITS = []
 CU_PROJECT_SECRET = "..."
 ```
 
+### Authoring a Domain `FederatedToolkit`
+
+Any extension or host project exposes domain operations to both `manage.py cu_tools`
+and `McpJsonRpcServer` by subclassing `FederatedToolkit` with `@tool(...)` and
+optional `@bind_input(PydanticModel)` for strict JSON Schema derivation:
+
+```python
+from pydantic import BaseModel, ConfigDict
+from contextunity.core.sdk.streaming.bidi import FederatedToolCallContext
+from contextunity.core.sdk.toolkit import FederatedToolkit, tool
+from contextunity.core.types import JsonDict
+from contextunity.django import bind_input
+
+
+class AuditInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    category_id: int
+
+
+class StoreAuditTools(FederatedToolkit):
+    @tool("audit_store_category")
+    @bind_input(AuditInput)
+    async def audit_store_category(self, ctx: FederatedToolCallContext, *, category_id: int) -> JsonDict:
+        return {"ok": True, "tenant": ctx.caller_tenant, "category_id": category_id}
+```
+
+Register `"my_app.mcp.StoreAuditTools"` in `CONTEXTUNITY_TOOLKITS` and it is
+immediately available in `cu_tools list`, `cu_tools schema`, `cu_tools call`,
+and `cu_tools mcp`.
+
 ### Management Command (`cu_tools`)
 
 ```bash
