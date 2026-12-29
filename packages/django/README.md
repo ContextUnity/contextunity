@@ -60,3 +60,95 @@ SDK runtime and reusable Router transport per manifest identity. Shutdown hooks
 close those transports with a bounded wait. The legacy
 `contextunity.core.sdk.bootstrap.bootstrap_django()` entrypoint remains
 available for projects that register tools during bootstrap.
+
+## Federated Tools Runtime (MCP & CLI)
+
+`contextunity.django.tools` (re-exported from `contextunity.django`) provides a
+zero-extra-dependency runtime for `FederatedToolkit` discovery, schema
+derivation, sync/async dispatch, MCP JSON-RPC 2.0 (`2025-03-26`) serving, and
+operator CLIs. It shares one `ToolRegistry` and `ToolDispatcher` across ERP,
+Commerce, and host Django projects (such as `traverse-pim` or `pegasus`).
+
+| Export | Module | Purpose |
+|---|---|---|
+| `ToolRegistry`, `ToolSpec`, `RegisteredTool`, `bind_input` | `tools.registry` | Instance-scoped discovery, Pydantic/signature JSON Schema derivation, duplicate fail-closed |
+| `ToolDispatcher` | `tools.dispatcher` | Sync/async tool execution with `FederatedToolCallContext` |
+| `McpJsonRpcServer`, `MCP_PROTOCOL_VERSION` | `tools.mcp_server` | Stdio, `ThreadingHTTPServer`, and pure ASGI 3 MCP server (`resources`/`prompts` hooks) |
+| `is_valid_bearer_token`, `is_mcp_request_authorized`, `is_mcp_request_authorized_sync`, `is_staff_session_authorized`, `is_staff_session_authorized_sync`, `extract_cookie_value`, `session_cookie_name` | `tools.auth` | `CU_PROJECT_SECRET` Bearer/Token and active staff/superuser session auth |
+| `run_django_tools_cli`, `STANDARD_TOOL_SUBCOMMANDS`, `load_json_arguments`, `render_ascii_table`, `format_envelope_table` | `tools.cli` | Standalone host CLI wrapper and formatting helpers |
+
+### Django Settings
+
+Configure tool discovery and MCP HTTP authentication in Django settings:
+
+```python
+INSTALLED_APPS = [
+    ...,
+    "contextunity.django.apps.ContextUnityConfig",
+]
+
+# Dotted paths to FederatedToolkit subclasses (duplicate tool names fail closed)
+CONTEXTUNITY_TOOLKITS = [
+    "my_erp.toolkits.ErpToolkit",
+    "my_commerce.toolkits.CommerceToolkit",
+]
+
+# Optional dotted paths to skip during discovery
+CONTEXTUNITY_EXCLUDED_TOOLKITS = []
+
+# Dedicated MCP bearer token (falls back to CU_PROJECT_SECRET env var via get_env).
+# Django's settings.SECRET_KEY is explicitly rejected under all configurations.
+CU_PROJECT_SECRET = "..."
+```
+
+### Management Command (`cu_tools`)
+
+```bash
+python manage.py cu_tools list --format table
+python manage.py cu_tools list --toolkit ErpToolkit --json
+python manage.py cu_tools schema erp_list_orders
+python manage.py cu_tools call erp_list_orders --json '{"limit": 10}' --tenant acme --user op-1
+python manage.py cu_tools call erp_list_orders --file args.json --format table
+python manage.py cu_tools mcp --transport stdio --tenant acme --user op-1
+python manage.py cu_tools mcp --transport http --host 127.0.0.1 --port 8765 --mount-path /mcp
+```
+
+### Standalone CLI Wrapper (ERP / Commerce / Host Projects)
+
+Extension packages and host apps wrap `run_django_tools_cli` to expose standard
+`list`, `schema`, `call`, and `mcp` commands alongside project-specific commands
+(bootstrapping Django fail-closed when `DJANGO_SETTINGS_MODULE` is unset):
+
+```python
+from contextunity.django import run_django_tools_cli
+
+
+def main() -> int:
+    return run_django_tools_cli(
+        prog="erp-cli",
+        extra_subcommands={"sync": ("erp_sync_command", "--full")},
+    )
+```
+
+### MCP Server & HTTP/ASGI Authentication
+
+HTTP and ASGI endpoints (`GET /health`, `POST <mount_path>`) enforce auth by
+default: callers must send either `Authorization: Bearer <CU_PROJECT_SECRET>` /
+`Authorization: Token <CU_PROJECT_SECRET>` (constant-time comparison;
+`settings.SECRET_KEY` is rejected) or an active authenticated Django
+staff/superuser session cookie. Unauthenticated requests return `401`.
+Pass `auth_verifier=` to `McpJsonRpcServer` to plug in custom signed
+project-bound token verification.
+
+```python
+from contextunity.django import McpJsonRpcServer, ToolRegistry
+
+registry = ToolRegistry.from_django_settings()
+mcp_server = McpJsonRpcServer(registry, tenant="acme", user_id="service")
+
+# Stdio transport (stdin/stdout JSON-RPC 2.0)
+mcp_server.serve_stdio()
+
+# Pure ASGI 3 app for mounting inside a host ASGI router
+mcp_asgi_app = mcp_server.as_asgi_app(require_auth=True, mount_path="/mcp")
+```
