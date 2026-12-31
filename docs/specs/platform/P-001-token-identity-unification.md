@@ -30,6 +30,7 @@ owners:
   - services/shield/tests/test_pki.py
   - tests/integration_inproc/shield/test_pki_handler_inproc.py
   - tests/integration_inproc/test_router_registration_push.py
+  - services/router/src/contextunity/router/service/registration_auth.py
   - services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_identity.py
   - services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_setup.py
   - services/router/src/contextunity/router/service/mixins/execution/trace_persistence.py
@@ -242,7 +243,7 @@ replacement that bypasses any session check fails acceptance.
 
 ```yaml
 task_ref: service-and-runtime-token-identity
-contract_revision: 4
+contract_revision: 5
 max_net_loc: 460
 target: Integrate UUID service issuance and platform consumers with stable service cache identity and correct runtime evidence behavior
 depends_on:
@@ -254,6 +255,7 @@ scope:
 - packages/core/src/contextunity/core/authz/
 - packages/core/src/contextunity/core/sdk/identity.py
 - packages/core/tests/test_engram_service_binding.py
+- services/router/src/contextunity/router/service/registration_auth.py
 - services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_identity.py
 - services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_setup.py
 - services/router/src/contextunity/router/service/mixins/execution/trace_persistence.py
@@ -266,6 +268,7 @@ scope:
 - services/worker/tests/test_brain_token.py
 - tests/integration_inproc/brain/knowledge_handlers_support.py
 - tests/integration_inproc/brain/test_knowledge_handlers_inproc.py
+- tests/integration_inproc/test_router_registration_push.py
 - tests/integration_inproc/test_runtime_evidence_trace_roundtrip.py
 tags: [default]
 status: planned

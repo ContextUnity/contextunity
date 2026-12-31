@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from base64 import b64encode
 from pathlib import Path
+from typing import TypedDict
 
 import grpc
 import pytest
@@ -12,7 +13,7 @@ from contextunity.core import ContextToken
 from contextunity.core.ed25519 import Ed25519Backend
 from contextunity.core.sdk.payload import get_str
 from contextunity.core.token_utils import serialize_token
-from contextunity.core.tokens import ProjectBound
+from contextunity.core.tokens import ProjectBound, TokenKind
 from contextunity.core.types import JsonValue
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -45,10 +46,18 @@ def _push_bundle(project_id: str = _PROJECT_ID) -> ManifestBundleBuilder:
     )
 
 
+class _IdentityClaims(TypedDict, total=False):
+    token_id: str
+    token_kind: TokenKind
+
+
 def _setup_ed25519_session(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     project_id: str,
+    *,
+    token_id: str | None = None,
+    token_kind: TokenKind | None = None,
 ) -> tuple[ContextToken, str]:
     kid = f"{project_id}:session-v1"
     private_key = Ed25519PrivateKey.generate()
@@ -68,7 +77,8 @@ def _setup_ed25519_session(
     ).decode()
     signing_backend = Ed25519Backend(private_key_path=str(private_path), kid=kid)
     token = ContextToken(
-        token_id=f"session:{project_id}:100",
+        token_id=token_id or f"session:{project_id}:100",
+        token_kind=token_kind,
         project_binding=ProjectBound(project_id),
         permissions=(f"tools:register:{project_id}",),
         allowed_tenants=(_TENANT_ID,),
@@ -136,14 +146,20 @@ async def test_register_manifest_fails_closed_for_missing_or_foreign_credentials
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("revocation_state", ["active", "explicit", "epoch", "backend-error"])
+@pytest.mark.parametrize(
+    "identity_claims",
+    [{}, {"token_id": "0b8f5c1e-9a2d-4f6b-8c3e-1d2a3b4c5d6e", "token_kind": TokenKind.SESSION}],
+    ids=["legacy", "signed-session"],
+)
 async def test_register_manifest_verifies_ed25519_session_revocation_before_mutation(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     revocation_state: str,
+    identity_claims: _IdentityClaims,
 ) -> None:
     """Public registration accepts a valid session and rejects every shared revocation denial."""
     project_id = f"session-register-{uuid.uuid4().hex}"
-    token, raw_token = _setup_ed25519_session(tmp_path, monkeypatch, project_id)
+    token, raw_token = _setup_ed25519_session(tmp_path, monkeypatch, project_id, **identity_claims)
     redis_error = (
         ConnectionError("isolated revocation backend unavailable") if revocation_state == "backend-error" else None
     )
@@ -170,3 +186,23 @@ async def test_register_manifest_verifies_ed25519_session_revocation_before_muta
             assert exc.value.code() is grpc.StatusCode.PERMISSION_DENIED
             assert await harness.redis.get(f"router:registrations:{project_id}") is None
             assert await harness.redis.get(f"router:registrations:{project_id}:hash") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token_kind", [TokenKind.ROOT, TokenKind.SERVICE, None], ids=["root", "service", "stripped"])
+async def test_register_manifest_rejects_shield_signed_non_session_kind(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    token_kind: TokenKind | None,
+) -> None:
+    project_id = f"session-register-{uuid.uuid4().hex}"
+    _, raw_token = _setup_ed25519_session(
+        tmp_path, monkeypatch, project_id, token_id=str(uuid.uuid4()), token_kind=token_kind
+    )
+    bundle = _push_bundle(project_id).with_services({"shield": {"enabled": True}})
+    async with RouterHarness(project_id=project_id, tenants=(_TENANT_ID,), redis_mode="memory") as harness:
+        assert harness.redis is not None
+        with pytest.raises(grpc.aio.AioRpcError) as exc:
+            await harness.register_manifest(bundle, raw_bearer=raw_token)
+        assert exc.value.code() is grpc.StatusCode.PERMISSION_DENIED
+        assert await harness.redis.get(f"router:registrations:{project_id}") is None

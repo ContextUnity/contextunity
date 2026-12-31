@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import time
+import uuid
 
 import pytest
 from contextunity.core.ed25519 import Ed25519Backend
@@ -12,8 +14,9 @@ from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.payload import get_str
 from contextunity.core.signing import HmacBackend
 from contextunity.core.token_utils import verify_token_string
-from contextunity.core.tokens import ContextToken, ProjectBound
-from contextunity.shield.db import ProjectKeyRecord
+from contextunity.core.token_utils.serialization import token_to_payload_dict
+from contextunity.core.tokens import ContextToken, ProjectBound, TokenKind
+from contextunity.shield.db import ProjectKeyRecord, ShieldDB
 from fakeredis import FakeAsyncRedis
 from typer.testing import CliRunner
 
@@ -623,3 +626,134 @@ async def test_cli_revoke_all_rejects_pre_epoch_session_and_accepts_post_epoch_s
     assert get_str(await _renew(shield, project, pre_epoch_bearer), "error") == "unauthenticated"
     post_epoch_bearer = get_str(await _issue(shield, project, secret), "session_token")
     assert get_str(await _renew(shield, project, post_epoch_bearer), "session_token")
+
+
+def _project_signed(shield: ShieldTransport, record: ProjectKeyRecord, token: ContextToken) -> str:
+    """Sign claims with the project's Shield key, as a tampering holder of that key would."""
+    key = ShieldDB(str(shield.db_path), master_key=shield.master_key, dev_mode=False).get_private_key(record.project_id)
+    assert key is not None
+    payload = base64.b64encode(json.dumps(token_to_payload_dict(token)).encode()).decode()
+    return f"{record.kid}.{payload}.{base64.b64encode(key.sign(payload.encode())).decode()}"
+
+
+@pytest.mark.asyncio
+async def test_same_second_sessions_are_distinct_and_independently_revocable(
+    shield: ShieldTransport, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = "same-second-proj"
+    secret = f"{project}-bootstrap"
+    record = shield.create_project(
+        project,
+        hmac_secret=secret,
+        permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.SHIELD_PROJECT_KEY_ROTATE],
+    )
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
+    first = await _issue(shield, project, secret)
+    second = await _issue(shield, project, secret)
+    claims = [await _verified(shield, project, response) for response in (first, second)]
+
+    assert claims[0].token_id != claims[1].token_id
+    assert claims[0].revocation_id != claims[1].revocation_id
+    for token in claims:
+        assert str(uuid.UUID(token.token_id, version=4)) == token.token_id
+        assert token.token_kind is TokenKind.SESSION
+        assert token.project_binding == ProjectBound(project)
+        assert token.iat == now
+
+    bearers = [get_str(response, "session_token") for response in (first, second)]
+    for bearer in bearers:
+        assert get_str(await _renew(shield, project, bearer), "session_token")
+
+    await _admin(shield, project, _admin_token(record), "revoke_token", revocation_id=claims[0].revocation_id)
+    assert get_str(await _renew(shield, project, bearers[0]), "error") == "unauthenticated"
+    assert get_str(await _renew(shield, project, bearers[1]), "session_token")
+    rotated = await shield.rotate_project_key_raw({"project_id": project}, (("authorization", f"Bearer {bearers[1]}"),))
+    assert get_str(rotated, "kid")
+
+
+# Decodes as a JSON integer but is not a finite timestamp; NaN and Infinity never pass decoding.
+_OVERSIZED_IAT = 10**400
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "legacy_id", "iat_offset", "stored_epoch", "error"),
+    [
+        (TokenKind.SESSION, False, 60.0, True, None),
+        (None, True, 60.0, True, None),
+        (TokenKind.SESSION, False, -60.0, True, "unauthenticated"),
+        (TokenKind.SESSION, False, None, True, "unauthenticated"),
+        (None, True, _OVERSIZED_IAT, True, "unauthenticated"),
+        (TokenKind.SESSION, False, None, False, "unauthenticated"),
+        (TokenKind.SESSION, False, _OVERSIZED_IAT, False, "unauthenticated"),
+        (TokenKind.ROOT, False, 60.0, True, "unauthenticated"),
+        (TokenKind.SERVICE, False, 60.0, True, "unauthenticated"),
+        (None, False, 60.0, True, "unauthenticated"),
+    ],
+    ids=[
+        "session",
+        "legacy",
+        "pre-epoch",
+        "no-iat",
+        "legacy-non-finite-iat",
+        "clean-store-no-iat",
+        "clean-store-non-finite-iat",
+        "root",
+        "service",
+        "stripped",
+    ],
+)
+async def test_parent_session_authority_comes_from_signed_claims(
+    shield: ShieldTransport,
+    fake_redis: FakeAsyncRedis,
+    kind: TokenKind | None,
+    legacy_id: bool,
+    iat_offset: float | None,
+    stored_epoch: bool,
+    error: str | None,
+) -> None:
+    project = "signed-parent-proj"
+    record = shield.create_project(project, hmac_secret=f"{project}-bootstrap")
+    epoch = time.time() - 30
+    if stored_epoch:
+        await fake_redis.set(f"contextunity:epoch:{project}", repr(epoch))
+    parent = ContextToken(
+        token_id=f"session:{project}:1" if legacy_id else str(uuid.uuid4()),
+        token_kind=kind,
+        project_binding=ProjectBound(project),
+        permissions=(Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.SHIELD_PROJECT_KEY_ROTATE),
+        allowed_tenants=(project,),
+        exp_unix=time.time() + 600,
+        iat=iat_offset if iat_offset is None or iat_offset == _OVERSIZED_IAT else epoch + iat_offset,
+        revocation_id=f"session:{project}:parent",
+    )
+    bearer = _project_signed(shield, record, parent)
+    metadata = (("authorization", f"Bearer {bearer}"),)
+
+    renewed = await _renew(shield, project, bearer)
+    rotated = await shield.rotate_project_key_raw({"project_id": project}, metadata)
+
+    if error is None:
+        assert get_str(renewed, "session_token")
+        assert get_str(rotated, "kid")
+    else:
+        assert get_str(renewed, "error") == error
+        assert get_str(rotated, "error") == error
+        assert get_str(await shield.public_key(project), "kid") == record.kid
+
+
+@pytest.mark.asyncio
+async def test_parent_session_without_expiry_cannot_renew(shield: ShieldTransport) -> None:
+    project = "no-expiry-parent-proj"
+    record = shield.create_project(project, hmac_secret=f"{project}-bootstrap")
+    parent = ContextToken(
+        token_id=str(uuid.uuid4()),
+        token_kind=TokenKind.SESSION,
+        project_binding=ProjectBound(project),
+        permissions=(Permissions.SHIELD_SESSION_TOKEN_ISSUE,),
+        allowed_tenants=(project,),
+        iat=time.time(),
+    )
+    response = await _renew(shield, project, _project_signed(shield, record, parent))
+    assert get_str(response, "error") == "unauthenticated"

@@ -128,6 +128,13 @@ authorization checks authenticate it.
   ASCII characters starting with a letter or digit. The verified ID is kept
   verbatim.
 - An Engram service binding requires a UUIDv4 and a `service` or absent kind.
+- `resolve_verified_project_binding` ties the signed kind to the verifying key
+  family. A Shield project key admits `session` only (or, during the legacy
+  window, a kind-less `session:{project_id}:{unix_ts}` ID naming that project).
+  Platform HMAC never admits `session`.
+- Shield `IssueSessionToken` issues a new UUIDv4 `token_id`, the `session` kind,
+  `ProjectBound`, a precise `iat`, and a separate
+  `session:{project_id}:{random}` `revocation_id`.
 
 ### Synchronous verification helpers
 
@@ -169,16 +176,17 @@ failure semantics:
   (`contextunity.core.security.backend_resolver.is_token_revoked`):
   1. **Explicit per-token revocation** — if a token has a `revocation_id`, its
      denylist entry (`contextunity:revoked:{revocation_id}`) is checked.
-  2. **Per-project epoch (revoke-all)** — Shield session tokens carry precise
-     `iat` issue time and a session-shaped `token_id`
-     (`session:{project_id}:{unix_ts}`) that identifies the project; a token is
-     revoked if `token.iat` is before that project's
-     `contextunity:epoch:{project_id}` watermark. This gives an O(1) "revoke all
+  2. **Per-project epoch (revoke-all)** — a token with the signed `session`
+     kind is revoked if `token.iat` is before the
+     `contextunity:epoch:{project_id}` watermark of its `ProjectBound` project,
+     and is revoked outright without that binding or a finite `iat`. A kind-less
+     legacy session takes the project from its `session:` ID; it is revoked when
+     a signed binding names another project, and skips this check without `iat`. This gives an O(1) "revoke all
      outstanding session tokens for this project" without enumerating tokens or
      rotating keys. Bumped via the `revoke_all` action on `SyncProjectPolicy`
      (see [Shield policy sync](../runbooks/shield-policy-sync.md)).
   When both checks apply, the code awaits separate `EXISTS` and `GET` commands.
-  Tokens with neither a `revocation_id` nor a session `token_id` + `iat` pair are
+  Tokens with neither a `revocation_id` nor a session epoch check are
   non-revocable by this mechanism and skip Redis entirely (no per-request cost).
 - **No-Shield RegisterManifest and prompt integrity use `CU_PLATFORM_SECRET`
   HMAC.** These tokens are typically not session tokens and are

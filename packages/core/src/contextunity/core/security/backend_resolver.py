@@ -12,7 +12,6 @@ decision tree.
 from __future__ import annotations
 
 import math
-import re
 from collections import OrderedDict
 from collections.abc import Awaitable
 from typing import TYPE_CHECKING
@@ -24,26 +23,11 @@ if TYPE_CHECKING:
 
 from contextunity.core.logging import get_contextunit_logger
 
-from ..tokens import ContextToken
+from ..engram_service_binding import is_finite_timestamp
+from ..token_utils.identity import TokenKind, is_session_token, parse_legacy_session_project_id
+from ..tokens import ContextToken, ProjectBound
 
 logger = get_contextunit_logger(__name__)
-
-# Shield session token_ids are minted as "session:{project_id}:{unix_ts}" (see
-# contextunity.shield PKIHandler.issue_session_token). This regex identifies a
-# session token and extracts its project_id (for the epoch Redis key).
-#
-# The precise issue time for the epoch comparison comes from ``ContextToken.iat``
-# (a float, set at mint time), NOT from token_id's integer-second suffix — that
-# truncation previously caused a real bug: a token issued at, say, 1000.950 got
-# token_id "...1000" (via int(now)), so a revoke_all bump at 1000.900 would
-# wrongly reject it (1000 < 1000.900) even though it was minted AFTER the bump.
-#
-# There is deliberately no fallback to the token_id timestamp when ``iat`` is
-# missing: ``issue_session_token`` is the sole minter of session tokens and
-# always sets ``iat``, so a session-shaped token without one cannot occur in
-# practice. If it somehow did, the epoch check is skipped for that token rather
-# than guessing via a known-imprecise value (see is_token_revoked below).
-_SESSION_TOKEN_ID_RE = re.compile(r"^session:([a-z0-9][a-z0-9_\-]{0,62}):\d+$")
 
 # Must match contextunity.shield.revocation.EPOCH_KEY_PREFIX. Duplicated here
 # (rather than imported) because core cannot depend on the shield package —
@@ -67,10 +51,32 @@ def reset_session_verifier_cache() -> None:
     _session_verifiers.clear()
 
 
-def _parse_session_project_id(token_id: str | None) -> str | None:
-    """Extract the project_id from a Shield session ``token_id``, if it is one."""
-    match = _SESSION_TOKEN_ID_RE.match(token_id or "")
-    return match.group(1) if match else None
+def _session_epoch_scope(token: ContextToken) -> tuple[str, float] | None:
+    """Return the ``(project_id, iat)`` to compare with the project epoch.
+
+    A signed ``session`` kind takes the project from ``ProjectBound``. Kind-less
+    legacy ``session:`` IDs take it from the ID and are skipped without ``iat``.
+
+    Raises:
+        PermissionError: The session claims cannot be checked against an epoch.
+    """
+    if not is_session_token(token.token_id, token.token_kind):
+        return None
+    binding = token.project_binding
+    bound_project = binding.project_id if isinstance(binding, ProjectBound) else None
+    if token.token_kind is TokenKind.SESSION:
+        project_id = bound_project
+    else:
+        project_id = parse_legacy_session_project_id(token.token_id)
+        if project_id is None:
+            return None
+        if bound_project not in (None, project_id):
+            raise PermissionError("Signed project binding conflicts with the legacy session ID")
+        if token.iat is None:
+            return None
+    if project_id is None or not is_finite_timestamp(token.iat):
+        raise PermissionError("Session token lacks a project binding or finite issue time")
+    return project_id, token.iat
 
 
 async def is_token_revoked(
@@ -85,19 +91,17 @@ async def is_token_revoked(
 
     1. **Explicit revocation** — ``revocation_id`` denylist entry
        (``contextunity:revoked:{revocation_id}``).
-    2. **Project epoch (revoke-all)** — Shield session tokens are revoked if
+    2. **Project epoch (revoke-all)** — session tokens are revoked if
        ``token.iat`` predates the project's ``contextunity:epoch:{project_id}``
-       watermark. Requires both a session-shaped ``token_id`` (to resolve the
-       project) and a non-``None`` ``iat`` (the precise issue time); the sole
-       minter of session tokens always sets both, so this check is simply
-       skipped — not approximated — for anything that doesn't have them.
+       watermark. A signed ``session`` kind without ``ProjectBound`` or a finite
+       ``iat`` is revoked outright.
 
     Outside local mode, a missing Redis configuration or failed revocation
     check treats the token as revoked. In local mode, a missing Redis URL skips
     both checks; connection and transport failures still treat it as revoked.
 
-    Tokens with neither a ``revocation_id`` nor a session ``token_id`` +
-    ``iat`` pair are non-revocable by this mechanism and always pass.
+    Tokens with neither a ``revocation_id`` nor a session epoch scope pass
+    without contacting Redis.
 
     Args:
         token: Token whose revocation ID and session epoch are checked.
@@ -108,14 +112,14 @@ async def is_token_revoked(
     Returns:
         ``True`` when the token is revoked or a required check fails closed.
     """
-    session_project_id = _parse_session_project_id(token.token_id)
-    needs_explicit_check = bool(token.revocation_id)
-    needs_epoch_check = session_project_id is not None and token.iat is not None
+    try:
+        epoch_scope = _session_epoch_scope(token)
+    except PermissionError as exc:
+        logger.error("%s: token '%s' rejected: %s; treating as revoked", service_name, token.token_id, exc)
+        return True
 
-    if not needs_explicit_check and not needs_epoch_check:
+    if not token.revocation_id and epoch_scope is None:
         return False
-
-    import asyncio
 
     if config is None:
         from ..config import get_core_config
@@ -141,14 +145,24 @@ async def is_token_revoked(
             service_name,
             token.token_id,
             token.revocation_id,
-            needs_epoch_check,
+            epoch_scope is not None,
         )
         return True
 
-    try:
-        import importlib
+    return await _is_revoked_in_redis(redis_url, token, epoch_scope, service_name)
 
-        _ = importlib.import_module("redis.asyncio")
+
+async def _is_revoked_in_redis(
+    redis_url: str,
+    token: ContextToken,
+    epoch_scope: tuple[str, float] | None,
+    service_name: str,
+) -> bool:
+    """Query the denylist and project epoch; every client failure means revoked."""
+    import asyncio
+
+    try:
+        import redis.asyncio as aioredis
     except ImportError:
         logger.error(
             (
@@ -159,8 +173,6 @@ async def is_token_revoked(
             token.token_id,
         )
         return True
-
-    import redis.asyncio as aioredis
 
     try:
         client = aioredis.from_url(
@@ -178,7 +190,7 @@ async def is_token_revoked(
         )
         return True
     try:
-        if needs_explicit_check:
+        if token.revocation_id:
             key = f"contextunity:revoked:{token.revocation_id}"
             exists_awaitable: Awaitable[object] = client.exists(key)
             exists_count_raw: object = await asyncio.wait_for(exists_awaitable, timeout=3.0)
@@ -186,30 +198,12 @@ async def is_token_revoked(
             if exists_count > 0:
                 return True
 
-        if session_project_id is not None and token.iat is not None:
-            project_id = session_project_id
-            issued_at = token.iat
-            epoch_key = f"{_EPOCH_KEY_PREFIX}:{project_id}"
-            epoch_awaitable: Awaitable[object] = client.get(epoch_key)
+        if epoch_scope is not None:
+            project_id, issued_at = epoch_scope
+            epoch_awaitable: Awaitable[object] = client.get(f"{_EPOCH_KEY_PREFIX}:{project_id}")
             epoch_raw: object = await asyncio.wait_for(epoch_awaitable, timeout=3.0)
             if epoch_raw is not None:
-                try:
-                    epoch_ts = float(str(epoch_raw))
-                except (TypeError, ValueError):
-                    return True
-                if not math.isfinite(epoch_ts):
-                    return True
-                if issued_at < epoch_ts:
-                    logger.warning(
-                        "%s: token '%s' issued before project '%s' epoch bump "
-                        "(issued_at=%.3f < epoch=%.3f); treating as revoked",
-                        service_name,
-                        token.token_id,
-                        project_id,
-                        issued_at,
-                        epoch_ts,
-                    )
-                    return True
+                return _predates_epoch(issued_at, epoch_raw, project_id, token.token_id, service_name)
 
         return False
     except (TimeoutError, asyncio.CancelledError):
@@ -233,6 +227,27 @@ async def is_token_revoked(
             _ = await close_awaitable
         except Exception:
             pass
+
+
+def _predates_epoch(issued_at: float, epoch_raw: object, project_id: str, token_id: str, service_name: str) -> bool:
+    """Compare ``iat`` with the stored epoch; an unreadable epoch means revoked."""
+    try:
+        epoch_ts = float(str(epoch_raw))
+    except (TypeError, ValueError):
+        return True
+    if not math.isfinite(epoch_ts):
+        return True
+    if issued_at >= epoch_ts:
+        return False
+    logger.warning(
+        "%s: token '%s' issued before project '%s' epoch bump (issued_at=%.3f < epoch=%.3f); treating as revoked",
+        service_name,
+        token_id,
+        project_id,
+        issued_at,
+        epoch_ts,
+    )
+    return True
 
 
 async def build_verifier_backend(

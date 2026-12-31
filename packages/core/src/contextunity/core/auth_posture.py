@@ -6,6 +6,8 @@ import warnings
 from enum import StrEnum
 from typing import Final
 
+from .engram_service_binding import is_finite_timestamp
+from .token_utils.identity import TokenKind, is_session_token, parse_legacy_session_project_id
 from .tokens import ContextToken, ProjectBinding, ProjectBound
 
 # One code-owned compatibility window for previously issued project tokens.
@@ -76,6 +78,28 @@ def resolve_platform_hmac_secret(
     return ""
 
 
+def _require_kind_for_authority(token: ContextToken, authority: VerifierAuthority, verifier_project: str) -> None:
+    """Fail closed unless the signed token kind belongs to the verifying key family.
+
+    Shield project keys sign session tokens only; platform HMAC never does. A
+    signed session kind carries ``ProjectBound`` and a finite ``iat``. A
+    kind-less Shield token passes only as this project's legacy session ID.
+    """
+    if authority is VerifierAuthority.PLATFORM_HMAC:
+        if token.token_kind is TokenKind.SESSION:
+            raise PermissionError("Session token was not signed by a Shield project key")
+        return
+    if token.token_kind is TokenKind.SESSION and not (
+        isinstance(token.project_binding, ProjectBound) and is_finite_timestamp(token.iat)
+    ):
+        raise PermissionError("Session token lacks a signed project binding or finite issue time")
+    if is_session_token(token.token_id, token.token_kind) and (
+        token.token_kind is TokenKind.SESSION or parse_legacy_session_project_id(token.token_id) == verifier_project
+    ):
+        return
+    raise PermissionError("Shield project keys verify session tokens only")
+
+
 def resolve_verified_project_binding(
     token: ContextToken,
     *,
@@ -87,9 +111,12 @@ def resolve_verified_project_binding(
 
     ``verifier_project_id`` is the bounded key-owner candidate selected from
     ``kid``. It is compared with the signed claim here; it never becomes
-    platform authority merely because the signed claim is absent.
+    platform authority merely because the signed claim is absent. The signed
+    token kind must also match ``authority``; a mismatch raises
+    ``PermissionError``.
     """
     verifier_project = verifier_project_id.strip()
+    _require_kind_for_authority(token, authority, verifier_project)
     binding = token.project_binding
 
     if binding is None:

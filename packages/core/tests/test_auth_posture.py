@@ -16,8 +16,8 @@ from contextunity.core.config import SharedConfig, SharedSecurityConfig
 from contextunity.core.parsing import json_dumps
 from contextunity.core.security.backend_resolver import build_verifier_backend
 from contextunity.core.signing import HmacBackend
-from contextunity.core.token_utils import serialize_token, verify_token_string
-from contextunity.core.tokens import ContextToken, PlatformBound, ProjectBound
+from contextunity.core.token_utils import identity, serialize_token, verify_token_string
+from contextunity.core.tokens import ContextToken, PlatformBound, ProjectBound, TokenKind
 from contextunity.core.types import JsonObject
 
 
@@ -264,3 +264,50 @@ async def test_local_shield_admits_only_platform_prefixed_hmac_candidate() -> No
 
     assert isinstance(platform_backend, HmacBackend)
     assert project_hmac is None
+
+
+_UUID = "0b8f5c1e-9a2d-4f6b-8c3e-1d2a3b4c5d6e"
+_LEGACY = "session:sample-project:100"
+_SHIELD = VerifierAuthority.SHIELD_PROJECT
+_HMAC = VerifierAuthority.PLATFORM_HMAC
+
+
+@pytest.mark.parametrize(
+    ("authority", "token_id", "kind", "compat", "admitted"),
+    [
+        (_SHIELD, _UUID, TokenKind.SESSION, False, True),
+        (_SHIELD, _UUID, TokenKind.ROOT, True, False),
+        (_SHIELD, _UUID, TokenKind.SERVICE, True, False),
+        (_SHIELD, _UUID, None, True, False),
+        (_SHIELD, _LEGACY, None, True, True),
+        (_SHIELD, _LEGACY, None, False, False),
+        (_SHIELD, "session:other-project:100", None, True, False),
+        (_SHIELD, "session:sample-project:x", None, True, False),
+        (_HMAC, _UUID, TokenKind.SESSION, True, False),
+        (_HMAC, _UUID, TokenKind.ROOT, True, True),
+        (_HMAC, _UUID, TokenKind.SERVICE, True, True),
+        (_HMAC, _LEGACY, None, True, True),
+    ],
+)
+def test_signed_kind_must_match_verifier_authority(
+    monkeypatch: pytest.MonkeyPatch,
+    authority: VerifierAuthority,
+    token_id: str,
+    kind: TokenKind | None,
+    compat: bool,
+    admitted: bool,
+) -> None:
+    monkeypatch.setattr(identity, "LEGACY_TOKEN_ID_COMPAT_ENABLED", compat)
+    binding = ProjectBound("sample-project")
+    token = ContextToken(token_id=token_id, token_kind=kind, project_binding=binding, iat=1000.0)
+
+    def resolve() -> object:
+        return resolve_verified_project_binding(
+            token, authority=authority, verifier_project_id="sample-project", allow_legacy_project=True
+        )
+
+    if admitted:
+        assert resolve() == binding
+    else:
+        with pytest.raises(PermissionError):
+            _ = resolve()

@@ -7,7 +7,9 @@ from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING
 
 from contextunity.core import contextunit_pb2
+from contextunity.core.engram_service_binding import is_finite_timestamp
 from contextunity.core.grpc_metadata import extract_bearer_token
+from contextunity.core.token_utils.identity import is_session_token
 from contextunity.shield.db.sqlite_access import fetch_one, sql_optional_text
 from contextunity.shield.helpers import ShieldResponseFactory, get_int, get_str, payload_str_list, request_payload
 from contextunity.shield.service.handlers.pki_bootstrap import (
@@ -187,7 +189,7 @@ async def rotate_project_key(
     if error_response is not None:
         return error_response
     assert verified_token is not None
-    if verified_token.token_id.startswith("session:"):
+    if is_session_token(verified_token.token_id, verified_token.token_kind):
         if not verified_token.revocation_id:
             return respond({"error": "unauthenticated", "message": "Session token has no revocation identifier"})
         try:
@@ -195,7 +197,7 @@ async def rotate_project_key(
             if await revocations.is_revoked(verified_token.revocation_id):
                 return respond({"error": "unauthenticated", "message": "Session token is revoked"})
             epoch = await revocations.get_project_epoch(project_id)
-            if epoch is not None and (verified_token.iat is None or verified_token.iat < epoch):
+            if epoch is not None and (not is_finite_timestamp(verified_token.iat) or verified_token.iat < epoch):
                 return respond({"error": "unauthenticated", "message": "Session token predates project epoch"})
         except Exception:
             logger.exception("Key rotation revocation check failed for project %s", project_id)

@@ -6,7 +6,10 @@ import asyncio
 import logging
 import os
 import time
+import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from pathlib import Path
 from typing import NamedTuple
 
 import grpc
@@ -18,10 +21,12 @@ from contextunity.core.authz.context import (
     set_auth_context,
 )
 from contextunity.core.config import get_core_config
+from contextunity.core.ed25519 import Ed25519Backend
 from contextunity.core.grpc_metadata import invocation_metadata_as_dict
 from contextunity.core.permissions import Permissions
 from contextunity.core.security import (
     ServicePermissionInterceptor,
+    backend_resolver,
     check_permission,
     mask_token_id,
 )
@@ -33,8 +38,10 @@ from contextunity.core.token_utils import (
     serialize_token,
     verify_token_string,
 )
-from contextunity.core.tokens import ContextToken
+from contextunity.core.tokens import ContextToken, PlatformBound, ProjectBinding, ProjectBound, TokenKind
 from contextunity.core.types import is_object_iterable, is_object_pair
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 os.environ["CU_PLATFORM_SECRET"] = "test_secret"
 
@@ -691,10 +698,10 @@ class TestServicePermissionInterceptor:
 
     @pytest.mark.asyncio
     async def test_revocation_epoch_check_blocks_stale_session_token(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        _patch_redis(monkeypatch, _FakeRedis(epochs={"contextunity:epoch:proj-x": "2000000000"}))
+        _patch_redis(monkeypatch, _FakeRedis(epochs={"contextunity:epoch:test_proj": "2000000000"}))
         _enable_redis_for_revocation(monkeypatch)
         token = ContextToken(
-            token_id="session:proj-x:1000000000",
+            token_id="session:test_proj:1000000000",
             iat=1000000000.0,
             permissions=(Permissions.BRAIN_READ,),
         )
@@ -703,10 +710,10 @@ class TestServicePermissionInterceptor:
 
     @pytest.mark.asyncio
     async def test_revocation_epoch_check_allows_token_issued_after_bump(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        _patch_redis(monkeypatch, _FakeRedis(epochs={"contextunity:epoch:proj-y": "1000000000"}))
+        _patch_redis(monkeypatch, _FakeRedis(epochs={"contextunity:epoch:test_proj": "1000000000"}))
         _enable_redis_for_revocation(monkeypatch)
         token = ContextToken(
-            token_id="session:proj-y:2000000000",
+            token_id="session:test_proj:2000000000",
             iat=2000000000.0,
             permissions=(Permissions.BRAIN_READ,),
         )
@@ -717,10 +724,10 @@ class TestServicePermissionInterceptor:
     async def test_revocation_epoch_check_uses_precise_iat_not_truncated_token_id(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _patch_redis(monkeypatch, _FakeRedis(epochs={"contextunity:epoch:proj-race": repr(1000.900)}))
+        _patch_redis(monkeypatch, _FakeRedis(epochs={"contextunity:epoch:test_proj": repr(1000.900)}))
         _enable_redis_for_revocation(monkeypatch)
         token = ContextToken(
-            token_id="session:proj-race:1000",
+            token_id="session:test_proj:1000",
             iat=1000.950,
             permissions=(Permissions.BRAIN_READ,),
         )
@@ -731,7 +738,7 @@ class TestServicePermissionInterceptor:
     async def test_revocation_epoch_check_skipped_without_iat(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("redis.asyncio.from_url", _explode_redis)
         token = ContextToken(
-            token_id="session:proj-legacy:1000000000",
+            token_id="session:test_proj:1000000000",
             iat=None,
             permissions=(Permissions.BRAIN_READ,),
         )
@@ -743,7 +750,7 @@ class TestServicePermissionInterceptor:
         _patch_redis(monkeypatch, _FakeRedis())
         _enable_redis_for_revocation(monkeypatch)
         token = ContextToken(
-            token_id="session:proj-z:1000000000",
+            token_id="session:test_proj:1000000000",
             iat=1000000000.0,
             permissions=(Permissions.BRAIN_READ,),
         )
@@ -755,10 +762,10 @@ class TestServicePermissionInterceptor:
     async def test_revocation_epoch_check_denies_unknown_epoch_state(
         self, monkeypatch: pytest.MonkeyPatch, epoch: str
     ) -> None:
-        _patch_redis(monkeypatch, _FakeRedis(epochs={"contextunity:epoch:proj-invalid": epoch}))
+        _patch_redis(monkeypatch, _FakeRedis(epochs={"contextunity:epoch:test_proj": epoch}))
         _enable_redis_for_revocation(monkeypatch)
         token = ContextToken(
-            token_id="session:proj-invalid:1000000000",
+            token_id="session:test_proj:1000000000",
             iat=1000000000.0,
             permissions=(Permissions.BRAIN_READ,),
         )
@@ -775,12 +782,120 @@ class TestServicePermissionInterceptor:
         monkeypatch.setattr("redis.asyncio.from_url", fail_construction)
         _enable_redis_for_revocation(monkeypatch)
         token = ContextToken(
-            token_id="session:proj-construction:1000000000",
+            token_id="session:test_proj:1000000000",
             iat=1000000000.0,
             permissions=(Permissions.BRAIN_READ,),
         )
         handler = await _intercept(_interceptor(), "/test.Service/SearchCells", _token_metadata(token))
         await _assert_denied(handler, code=grpc.StatusCode.UNAUTHENTICATED, reason="token revoked")
+
+
+def _session_token(**overrides: object) -> ContextToken:
+    claims = ContextToken(
+        token_id=str(uuid.uuid4()),
+        token_kind=TokenKind.SESSION,
+        project_binding=ProjectBound("proj-s"),
+        permissions=(Permissions.BRAIN_READ,),
+        iat=1000.950,
+        revocation_id="session:proj-s:rid",
+    )
+    return replace(claims, **overrides)
+
+
+def _shield_signer(tmp_path: Path) -> Ed25519Backend:
+    path = tmp_path / "session.key"
+    _ = path.write_bytes(
+        Ed25519PrivateKey.generate().private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    return Ed25519Backend(private_key_path=str(path), kid="proj-s:session-v1")
+
+
+class TestSignedSessionAuthority:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("overrides", "epoch", "revoked", "denial"),
+        [
+            ({}, "1000.900", "", None),
+            ({"iat": 1000.850}, "1000.900", "", "token revoked"),
+            ({}, "1000.900", "rid", "token revoked"),
+            ({"iat": None}, "1000.900", "", "invalid token binding"),
+            ({"project_binding": None}, "1000.900", "", "invalid token binding"),
+            ({"exp_unix": 1.0}, "1000.900", "", "token expired"),
+            ({"project_binding": ProjectBound("proj-t")}, "1000.900", "", "invalid token binding"),
+            ({"token_kind": TokenKind.ROOT}, "2000", "", "invalid token binding"),
+            ({"token_kind": TokenKind.SERVICE}, "2000", "", "invalid token binding"),
+            ({"token_kind": None}, "2000", "", "invalid token binding"),
+        ],
+        ids=["live", "epoch", "per-token", "no-iat", "unbound", "expired", "project", "root", "service", "stripped"],
+    )
+    async def test_shield_signed_session_claims_govern_admission(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        overrides: dict[str, object],
+        epoch: str,
+        revoked: str,
+        denial: str | None,
+    ) -> None:
+        signer = _shield_signer(tmp_path)
+        _patch_redis(
+            monkeypatch,
+            _FakeRedis(revoked=frozenset({revoked}), epochs={"contextunity:epoch:proj-s": epoch}),
+        )
+        _enable_redis_for_revocation(monkeypatch)
+        backend_resolver.reset_session_verifier_cache()
+        backend_resolver.cache_session_verifier(shield_url="shield:50054", kid="proj-s:session-v1", backend=signer)
+        raw = serialize_token(_session_token(**overrides), backend=signer)
+
+        try:
+            handler = await _intercept(
+                _interceptor(shield_url="shield:50054"),
+                "/test.Service/SearchCells",
+                [("authorization", f"Bearer {raw}")],
+            )
+        finally:
+            backend_resolver.reset_session_verifier_cache()
+
+        if denial is None:
+            assert handler is _PASSTHROUGH
+        else:
+            await _assert_denied(handler, code=grpc.StatusCode.UNAUTHENTICATED, reason=denial)
+
+    @pytest.mark.asyncio
+    async def test_platform_hmac_cannot_sign_a_session(self) -> None:
+        handler = await _intercept(_interceptor(), "/test.Service/SearchCells", _token_metadata(_session_token()))
+        await _assert_denied(handler, code=grpc.StatusCode.UNAUTHENTICATED, reason="invalid token binding")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("token_id", "kind", "binding", "iat"),
+        [
+            (None, TokenKind.SESSION, None, 1000.0),
+            (None, TokenKind.SESSION, PlatformBound(), 1000.0),
+            (None, TokenKind.SESSION, ProjectBound("proj-s"), float("nan")),
+            (None, TokenKind.SESSION, ProjectBound("proj-s"), float("inf")),
+            ("session:proj-s:1000", None, ProjectBound("proj-t"), 1000.0),
+            ("session:proj-s:1000", None, ProjectBound("proj-t"), None),
+        ],
+        ids=["unbound", "platform-bound", "nan-iat", "inf-iat", "legacy-conflict", "legacy-conflict-no-iat"],
+    )
+    async def test_uncheckable_session_claims_are_revoked(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        token_id: str | None,
+        kind: TokenKind | None,
+        binding: ProjectBinding | None,
+        iat: float | None,
+    ) -> None:
+        # A healthy, empty store: only the claim guards can produce a revocation.
+        _patch_redis(monkeypatch, _FakeRedis())
+        _enable_redis_for_revocation(monkeypatch)
+        token = ContextToken(token_id=token_id or str(uuid.uuid4()), token_kind=kind, project_binding=binding, iat=iat)
+        assert await backend_resolver.is_token_revoked(token)
 
 
 class TestMetadataNormalization:
