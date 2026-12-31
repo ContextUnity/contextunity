@@ -9,24 +9,16 @@ credential, or exception content.
 from __future__ import annotations
 
 import asyncio
-import math
 import random
-import threading
-import weakref
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
-from contextvars import Token
-from dataclasses import dataclass, field
-from typing import ClassVar, Literal, Protocol, runtime_checkable
+from typing import ClassVar, Protocol, runtime_checkable
 from uuid import UUID, uuid4
 
-from contextunity.core import get_contextunit_logger
-from contextunity.core.faults import UPSTREAM_FAULT, FaultClass, classify_exception
 from contextunity.core.manifest.router import RetryPolicy
 from contextunity.core.sdk.agentic_guidance import (
     AgenticGuidanceEvidence,
     InvocationOrigin,
 )
-from contextunity.core.sdk.provider_usage import ProviderUsageDetails
 from contextunity.core.sdk.types import ClassificationRequest, ClassificationResult
 from contextunity.core.types import WireValue
 from pydantic import BaseModel, ConfigDict, Field
@@ -37,32 +29,38 @@ from .agentic_guidance import AgenticGuidancePolicy
 from .base import (
     BaseClassifier,
     BaseLLM,
-    close_model_stream,
     estimate_model_request_cost,
     validate_classifier_result,
 )
 from .base import (
     BaseModel as RouterModel,
 )
-from .budget import (
-    BudgetManager,
-    BudgetReservation,
-    get_active_budget_manager,
-    get_active_budget_reservation,
-    minimum_budget_limit,
-    reset_active_budget_reservation,
-    set_active_budget_reservation,
+from .budget import BudgetManager, get_active_budget_manager
+from .gateway_transport import (
+    SAFE_TELEMETRY_LABEL,
+    AttemptPlan,
+    GraphBudgetCensor,
+    InvocationAttempt,
+    InvocationOperation,
+    InvocationRecordScope,
+    InvocationStatus,
+    ModelInvocationObserver,
+    ModelInvocationResult,
+    RequiredModelInvocationObserver,
+    SafeModelTelemetryRecord,
+    graph_run_budget_manager_for_censor,
+    is_fail_closed_observer,
+    notify_failed,
+    notify_started,
+    notify_succeeded,
+    run_stream_attempt,
+    run_unary_attempt,
 )
 from .pool_executor import ModelPoolCandidate, ModelPoolExecutor
-from .provider_usage import provider_usage_schema
 from .retry_executor import RetryExecutor
-from .streaming import ModelStream
 from .types import (
-    ErrorEvent,
-    ModelBudgetExceededError,
     ModelCapability,
     ModelCapabilityError,
-    ModelError,
     ModelPoolStrategy,
     ModelRequest,
     ModelResponse,
@@ -70,162 +68,8 @@ from .types import (
     ModelType,
     ProviderInfo,
     TextPart,
-    UsageStats,
 )
 
-type InvocationOperation = Literal["generate", "stream", "tool_bound", "classify"]
-type InvocationStatus = Literal["succeeded", "failed", "cancelled"]
-type InvocationRecordScope = Literal["logical_invocation", "provider_attempt"]
-
-logger = get_contextunit_logger(__name__)
-
-
-@dataclass(slots=True)
-class _GraphBudgetReservationState:
-    """Track estimated usage held by provider attempts that have not settled."""
-
-    input_tokens: int = 0
-    cost_micros: int = 0
-    run_budget_manager: BudgetManager | None = None
-    pool_budget_managers: dict[str, BudgetManager] = field(default_factory=dict)
-
-
-@dataclass(slots=True)
-class _GraphBudgetReservation:
-    """Release one atomic preflight reservation after its attempt terminalizes."""
-
-    estimated_usage: UsageStats
-    state: _GraphBudgetReservationState | None = None
-    input_tokens: int = 0
-    cost_micros: int = 0
-    _released: bool = False
-    _provider_started: bool = False
-
-    @property
-    def provider_started(self) -> bool:
-        """Return whether the attempt crossed the provider I/O boundary."""
-        return self._provider_started
-
-    def mark_provider_started(self) -> None:
-        """Record that this graph attempt may incur provider spend."""
-        self._provider_started = True
-
-    def release(self, *, retain_spend: bool = False) -> None:
-        """Return unused capacity or retain an unknown-spend provider attempt."""
-        if self.state is None:
-            return
-        with _GRAPH_BUDGET_RESERVATION_LOCK:
-            if self._released:
-                return
-            if not retain_spend:
-                self.state.input_tokens -= self.input_tokens
-                self.state.cost_micros -= self.cost_micros
-            self._released = True
-
-
-_GRAPH_BUDGET_RESERVATION_LOCK = threading.Lock()
-_GRAPH_BUDGET_RESERVATIONS: weakref.WeakKeyDictionary[object, _GraphBudgetReservationState] = (
-    weakref.WeakKeyDictionary()
-)
-
-
-def graph_run_budget_manager_for_classification(
-    *,
-    run_limit_micros: int | None,
-    pool_id: str | None,
-    pool_limit_micros: int | None,
-    invocation_limit_micros: int | None,
-) -> BudgetManager | None:
-    """Create a per-call ledger backed by shared GraphRun and model-pool ledgers."""
-    from contextunity.router.service.mixins.execution.runtime_evidence_setup import (
-        get_active_router_censor,
-    )
-
-    censor = get_active_router_censor()
-    if censor is None:
-        return None
-    run_limit = minimum_budget_limit(censor.policy.max_cost_micros, run_limit_micros)
-    with _GRAPH_BUDGET_RESERVATION_LOCK:
-        state = _GRAPH_BUDGET_RESERVATIONS.get(censor.recorder)
-        if state is None:
-            state = _GraphBudgetReservationState()
-            _GRAPH_BUDGET_RESERVATIONS[censor.recorder] = state
-        if state.run_budget_manager is None:
-            state.run_budget_manager = BudgetManager(run_limit)
-        else:
-            state.run_budget_manager.tighten_limit(run_limit)
-        parent = state.run_budget_manager
-        if pool_id is not None:
-            pool_manager = state.pool_budget_managers.get(pool_id)
-            if pool_manager is None:
-                pool_manager = BudgetManager(pool_limit_micros, parent=parent)
-                state.pool_budget_managers[pool_id] = pool_manager
-            else:
-                pool_manager.tighten_limit(pool_limit_micros)
-            parent = pool_manager
-    return BudgetManager(invocation_limit_micros, parent=parent)
-
-
-def _preflight_graph_budget(
-    request: ModelRequest,
-    model_key: str,
-    *,
-    budget_model_key: str | None = None,
-) -> _GraphBudgetReservation:
-    """Atomically reserve estimated run budget before a provider attempt can perform I/O."""
-    from contextunity.router.service.mixins.execution.runtime_evidence_setup import (
-        get_active_router_censor,
-    )
-
-    censor = get_active_router_censor()
-    if censor is None:
-        return _GraphBudgetReservation(estimated_usage=UsageStats())
-    policy = censor.policy
-    if any(not isinstance(part, TextPart) for part in request.parts):
-        raise ModelBudgetExceededError("GraphRun model input cannot be budgeted")
-    input_text = request.to_text_prompt(include_system=True)
-    estimated_input_tokens = max(1, len(input_text.encode("utf-8")) + 32)
-    effective_model_key = budget_model_key or model_key
-    provider = effective_model_key.partition("/")[0]
-    minimum_cost_micros = estimate_model_request_cost(
-        effective_model_key,
-        provider,
-        request,
-    )
-    estimated_usage = UsageStats(
-        input_tokens=estimated_input_tokens,
-        output_tokens=request.max_output_tokens or 1,
-        cost_micros=minimum_cost_micros,
-    )
-    with _GRAPH_BUDGET_RESERVATION_LOCK:
-        snapshot = censor.recorder.control_snapshot()
-        state = _GRAPH_BUDGET_RESERVATIONS.get(censor.recorder)
-        pending_input_tokens = state.input_tokens if state is not None else 0
-        pending_cost_micros = state.cost_micros if state is not None else 0
-        remaining_input_tokens = (
-            policy.max_input_tokens - snapshot.input_tokens - pending_input_tokens
-        )
-        remaining_cost_micros = policy.max_cost_micros - snapshot.cost_micros - pending_cost_micros
-        if (
-            estimated_input_tokens > remaining_input_tokens
-            or remaining_cost_micros < minimum_cost_micros
-        ):
-            raise ModelBudgetExceededError("GraphRun model budget exhausted")
-        if state is None:
-            state = _GraphBudgetReservationState()
-            _GRAPH_BUDGET_RESERVATIONS[censor.recorder] = state
-        state.input_tokens += estimated_input_tokens
-        state.cost_micros += minimum_cost_micros
-        return _GraphBudgetReservation(
-            estimated_usage=estimated_usage,
-            state=state,
-            input_tokens=estimated_input_tokens,
-            cost_micros=minimum_cost_micros,
-        )
-
-
-_SAFE_TELEMETRY_LABEL = r"^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,255}$"
-_SAFE_ERROR_CODE = r"^[A-Za-z][A-Za-z0-9_]{0,63}$"
 _POLICY_OVERRIDE_KEYS = {
     "origin",
     "invocation_origin",
@@ -258,8 +102,8 @@ class ModelInvocationContext(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
 
     origin: InvocationOrigin
-    prompt_ref: str | None = Field(default=None, pattern=_SAFE_TELEMETRY_LABEL)
-    prompt_version: str | None = Field(default=None, pattern=_SAFE_TELEMETRY_LABEL)
+    prompt_ref: str | None = Field(default=None, pattern=SAFE_TELEMETRY_LABEL)
+    prompt_version: str | None = Field(default=None, pattern=SAFE_TELEMETRY_LABEL)
 
     @classmethod
     def graph_llm_node(
@@ -369,99 +213,6 @@ class ModelInvocationContext(BaseModel):
         return cls(origin=InvocationOrigin.CLI_MODEL_PROBE)
 
 
-class InvocationAttempt(BaseModel):
-    """One logical invocation and provider-attempt identity pair."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    invocation_id: UUID
-    attempt_id: UUID
-    parent_attempt_id: UUID | None = None
-    operation: InvocationOperation
-    model_key: str = Field(pattern=_SAFE_TELEMETRY_LABEL)
-    prompt_ref: str | None = Field(default=None, pattern=_SAFE_TELEMETRY_LABEL)
-    prompt_version: str | None = Field(default=None, pattern=_SAFE_TELEMETRY_LABEL)
-    registration_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
-    guidance_evidence: AgenticGuidanceEvidence | None = None
-
-
-class SafeModelTelemetryRecord(BaseModel):
-    """Closed, raw-content-free outcome handed to product and exporter adapters.
-
-    Provider identity comes from the selected Router model. Persisted labels
-    are bounded identifiers.
-    """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    invocation_id: UUID
-    attempt_id: UUID
-    record_scope: InvocationRecordScope = "provider_attempt"
-    operation: InvocationOperation
-    status: InvocationStatus
-    model_key: str = Field(pattern=_SAFE_TELEMETRY_LABEL)
-    provider: str = Field(pattern=_SAFE_TELEMETRY_LABEL)
-    model_name: str = Field(pattern=_SAFE_TELEMETRY_LABEL)
-    prompt_ref: str | None = Field(default=None, pattern=_SAFE_TELEMETRY_LABEL)
-    prompt_version: str | None = Field(default=None, pattern=_SAFE_TELEMETRY_LABEL)
-    registration_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
-    input_tokens: int = Field(ge=0)
-    output_tokens: int = Field(ge=0)
-    total_tokens: int = Field(ge=0)
-    cost_micros: int = Field(ge=0)
-    error_code: str | None = Field(default=None, pattern=_SAFE_ERROR_CODE)
-    fault_class: FaultClass | None = None
-    guidance_evidence: AgenticGuidanceEvidence | None = None
-    provider_details: ProviderUsageDetails | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class ModelInvocationResult:
-    """Provider response plus its separately safe normalized telemetry record."""
-
-    response: ModelResponse
-    telemetry: SafeModelTelemetryRecord
-
-
-@runtime_checkable
-class ModelInvocationObserver(Protocol):
-    """Compatibility adapter for the current callback consumer.
-
-    ``request`` and ``response`` remain inside this Router adapter boundary.
-    Future exporters consume ``SafeModelTelemetryRecord`` only.
-    """
-
-    async def on_started(self, attempt: InvocationAttempt, request: ModelRequest) -> None:
-        """Observe a provider attempt before model I/O."""
-        ...
-
-    async def on_succeeded(
-        self,
-        record: SafeModelTelemetryRecord,
-        response: ModelResponse,
-    ) -> None:
-        """Observe a completed provider attempt."""
-        ...
-
-    async def on_failed(self, record: SafeModelTelemetryRecord) -> None:
-        """Observe a failed or cancelled provider attempt without error text."""
-        ...
-
-
-@runtime_checkable
-class RequiredModelInvocationObserver(Protocol):
-    """Mark product evidence delivery that must succeed before provider I/O."""
-
-    @property
-    def fail_closed(self) -> bool:
-        """Return true when observer failure invalidates the invocation."""
-        ...
-
-
-def _is_fail_closed_observer(observer: ModelInvocationObserver) -> bool:
-    return isinstance(observer, RequiredModelInvocationObserver) and observer.fail_closed
-
-
 @runtime_checkable
 class ToolBoundModelAdapter(Protocol):
     """Typed provider adapter for a LangChain-bound tool invocation."""
@@ -520,24 +271,11 @@ class CompositeModelInvocationObserver(ModelInvocationObserver):
 
     @property
     def fail_closed(self) -> bool:
-        return any(_is_fail_closed_observer(observer) for observer in self._observers)
-
-    @staticmethod
-    async def _started(
-        observer: ModelInvocationObserver,
-        attempt: InvocationAttempt,
-        request: ModelRequest,
-    ) -> None:
-        try:
-            await observer.on_started(attempt, request)
-        except Exception:
-            if _is_fail_closed_observer(observer):
-                raise
-            logger.warning("Optional model observer start failed")
+        return any(is_fail_closed_observer(observer) for observer in self._observers)
 
     async def on_started(self, attempt: InvocationAttempt, request: ModelRequest) -> None:
         for observer in self._observers:
-            await self._started(observer, attempt, request)
+            await notify_started(observer, attempt, request)
 
     async def on_succeeded(
         self,
@@ -545,21 +283,11 @@ class CompositeModelInvocationObserver(ModelInvocationObserver):
         response: ModelResponse,
     ) -> None:
         for observer in self._observers:
-            try:
-                await observer.on_succeeded(record, response)
-            except Exception:
-                if _is_fail_closed_observer(observer):
-                    raise
-                logger.warning("Optional model observer completion failed")
+            await notify_succeeded(observer, record, response)
 
     async def on_failed(self, record: SafeModelTelemetryRecord) -> None:
         for observer in self._observers:
-            try:
-                await observer.on_failed(record)
-            except Exception:
-                if _is_fail_closed_observer(observer):
-                    raise
-                logger.warning("Optional model observer failure reporting failed")
+            await notify_failed(observer, record)
 
 
 class RunRecorderModelInvocationObserver(ModelInvocationObserver):
@@ -610,117 +338,36 @@ class RunRecorderModelInvocationObserver(ModelInvocationObserver):
         )
 
 
-def _normalized_usage(usage: UsageStats | None) -> tuple[int, int, int, int]:
-    """Validate provider usage once and convert cost to integer microdollars."""
-    if usage is None:
-        return 0, 0, 0, 0
-
-    input_tokens = usage.input_tokens or 0
-    output_tokens = usage.output_tokens or 0
-    supplied_total = usage.total_tokens
-    if input_tokens < 0 or output_tokens < 0 or (supplied_total is not None and supplied_total < 0):
-        raise ModelError("Model usage is invalid", provider_info=None)
-
-    total_tokens = input_tokens + output_tokens
-    if supplied_total is not None and supplied_total != total_tokens:
-        raise ModelError("Model usage is invalid", provider_info=None)
-
-    for cost in (usage.input_cost, usage.output_cost, usage.total_cost):
-        if cost is not None and (cost < 0 or not math.isfinite(cost)):
-            raise ModelError("Model usage is invalid", provider_info=None)
-
-    total_cost = usage.total_cost or 0.0
-    reported_micros = round(total_cost * 1_000_000)
-    if usage.cost_micros is not None and usage.total_cost is not None:
-        if usage.cost_micros != reported_micros:
-            raise ModelError("Model usage cost is inconsistent", provider_info=None)
-    return (
-        input_tokens,
-        output_tokens,
-        total_tokens,
-        (usage.cost_micros if usage.cost_micros is not None else reported_micros),
-    )
-
-
-def _usage_cost_micros(usage: UsageStats | None, model_key: str) -> int | None:
-    """Resolve provider usage to canonical integer microdollars when possible."""
-    if usage is None:
-        return None
-    if usage.cost_micros is not None:
-        return usage.cost_micros
-    if usage.total_cost is not None:
-        return max(0, math.ceil(usage.total_cost * 1_000_000))
-    if usage.input_tokens is None and usage.output_tokens is None:
-        return None
-    from .pricing import calculate_model_cost
-
-    estimate = calculate_model_cost(
-        model_key,
-        usage.input_tokens or 0,
-        usage.output_tokens or 0,
-        phase="settlement",
-        provider_details=usage.provider_details,
-    )
-    return max(0, math.ceil(estimate.total_cost * 1_000_000)) if estimate is not None else None
-
-
-async def _reserve_budget_attempt(
-    model: RouterModel,
-    request: ModelRequest,
-) -> tuple[BudgetReservation | None, Token[BudgetReservation | None] | None]:
-    """Reserve estimated spend unless a pool already reserved this attempt."""
-    current = get_active_budget_reservation()
-    if current is not None:
-        return current, None
-    if get_active_budget_manager() is None:
-        return None, None
-    return await _reserve_budget_cost(model.estimate_cost(request))
-
-
-async def _reserve_budget_cost(
-    estimated_cost_micros: int,
-) -> tuple[BudgetReservation | None, Token[BudgetReservation | None] | None]:
-    """Reserve an already-preflighted cost unless a pool holds this attempt."""
-    current = get_active_budget_reservation()
-    if current is not None:
-        return current, None
-    manager = get_active_budget_manager()
-    if manager is None:
-        return None, None
-    reservation = await manager.reserve(estimated_cost_micros)
-    token = set_active_budget_reservation(reservation)
-    return reservation, token
-
-
-async def _settle_budget_attempt(
-    reservation: BudgetReservation | None,
-    usage: UsageStats | None,
-    model_key: str,
-) -> None:
-    """Reconcile actual provider cost or retain the full estimate when unknown."""
-    if reservation is not None and not reservation.is_settled:
-        cost_micros = _usage_cost_micros(usage, model_key)
-        await asyncio.shield(reservation.settle(cost_micros))
-
-
-def _failure_code(error: BaseException) -> str:
-    """Map a provider failure to a bounded classification without its message."""
-    if isinstance(error, (asyncio.CancelledError, GeneratorExit)):
-        return "cancelled"
-    if isinstance(error, ModelError):
-        return error.code
-    return "provider_error"
-
-
 def _model_key(model: RouterModel) -> str:
     """Use the provider identity when present; preserve a bounded rejection key otherwise."""
     value = model.model_key
     return value or "router/unknown"
 
 
-def _provider_info(model: RouterModel) -> ProviderInfo:
-    """Return the provider identity without accepting caller-supplied metadata."""
-    return model.provider_info
+def _active_router_censor() -> GraphBudgetCensor | None:
+    """Return the RouterCensor of the current run, or None outside a censored run."""
+    from contextunity.router.service.mixins.execution.runtime_evidence_setup import (
+        get_active_router_censor,
+    )
+
+    return get_active_router_censor()
+
+
+def graph_run_budget_manager_for_classification(
+    *,
+    run_limit_micros: int | None,
+    pool_id: str | None,
+    pool_limit_micros: int | None,
+    invocation_limit_micros: int | None,
+) -> BudgetManager | None:
+    """Create a per-call ledger backed by shared GraphRun and model-pool ledgers."""
+    return graph_run_budget_manager_for_censor(
+        _active_router_censor(),
+        run_limit_micros=run_limit_micros,
+        pool_id=pool_id,
+        pool_limit_micros=pool_limit_micros,
+        invocation_limit_micros=invocation_limit_micros,
+    )
 
 
 class ModelInvocationGateway:
@@ -761,44 +408,6 @@ class ModelInvocationGateway:
         )
         return request.model_copy(update={"system": system}, deep=True), evidence
 
-    @staticmethod
-    async def _notify_started(
-        observer: ModelInvocationObserver,
-        attempt: InvocationAttempt,
-        request: ModelRequest,
-    ) -> None:
-        try:
-            await observer.on_started(attempt, request)
-        except Exception:
-            if _is_fail_closed_observer(observer):
-                raise
-            logger.warning("Optional model callback start failed")
-
-    @staticmethod
-    async def _notify_succeeded(
-        observer: ModelInvocationObserver,
-        record: SafeModelTelemetryRecord,
-        response: ModelResponse,
-    ) -> None:
-        try:
-            await observer.on_succeeded(record, response)
-        except Exception:
-            if _is_fail_closed_observer(observer):
-                raise
-            logger.warning("Optional model callback completion failed")
-
-    @staticmethod
-    async def _notify_failed(
-        observer: ModelInvocationObserver,
-        record: SafeModelTelemetryRecord,
-    ) -> None:
-        try:
-            await observer.on_failed(record)
-        except Exception:
-            if _is_fail_closed_observer(observer):
-                raise
-            logger.warning("Optional model callback failure reporting failed")
-
     def _attempt(
         self,
         model: RouterModel,
@@ -820,96 +429,6 @@ class ModelInvocationGateway:
             prompt_version=prompt_version,
             registration_hash=self._registration_hash,
             guidance_evidence=guidance_evidence,
-        )
-
-    @staticmethod
-    def _failure_record(
-        attempt: InvocationAttempt,
-        *,
-        provider_info: ProviderInfo,
-        record_scope: InvocationRecordScope,
-        error: BaseException | None = None,
-        error_code: str | None = None,
-        fault_class: FaultClass | None = None,
-    ) -> SafeModelTelemetryRecord:
-        cancelled = isinstance(error, (asyncio.CancelledError, GeneratorExit))
-        status: InvocationStatus = "cancelled" if cancelled else "failed"
-        return SafeModelTelemetryRecord(
-            invocation_id=attempt.invocation_id,
-            attempt_id=attempt.attempt_id,
-            record_scope=record_scope,
-            operation=attempt.operation,
-            status=status,
-            model_key=attempt.model_key,
-            provider=provider_info.provider,
-            model_name=provider_info.model_name,
-            prompt_ref=attempt.prompt_ref,
-            prompt_version=attempt.prompt_version,
-            registration_hash=attempt.registration_hash,
-            guidance_evidence=attempt.guidance_evidence,
-            input_tokens=0,
-            output_tokens=0,
-            total_tokens=0,
-            cost_micros=0,
-            error_code=error_code
-            or (_failure_code(error) if error is not None else "provider_error"),
-            fault_class=(
-                None
-                if cancelled
-                else fault_class
-                if fault_class is not None
-                else classify_exception(error)
-                if error is not None
-                else UPSTREAM_FAULT
-            ),
-        )
-
-    @staticmethod
-    def _success_record(
-        attempt: InvocationAttempt,
-        *,
-        provider_info: ProviderInfo,
-        record_scope: InvocationRecordScope,
-        usage: UsageStats | None,
-    ) -> SafeModelTelemetryRecord:
-        input_tokens, output_tokens, total_tokens, cost_micros = _normalized_usage(usage)
-        provider_details = (
-            usage.provider_details
-            if usage is not None and record_scope == "provider_attempt"
-            else None
-        )
-        if provider_details is not None:
-            schema = provider_usage_schema(provider_info.provider)
-            if schema is None:
-                raise ModelError("Provider usage schema is unavailable", provider_info=None)
-            try:
-                provider_details.validate_against(
-                    schema,
-                    input_tokens=input_tokens,
-                    output_tokens=output_tokens,
-                )
-            except ValueError as exc:
-                raise ModelError(
-                    "Model provider usage details are invalid", provider_info=None
-                ) from exc
-        return SafeModelTelemetryRecord(
-            invocation_id=attempt.invocation_id,
-            attempt_id=attempt.attempt_id,
-            record_scope=record_scope,
-            operation=attempt.operation,
-            status="succeeded",
-            model_key=attempt.model_key,
-            provider=provider_info.provider,
-            model_name=provider_info.model_name,
-            prompt_ref=attempt.prompt_ref,
-            prompt_version=attempt.prompt_version,
-            registration_hash=attempt.registration_hash,
-            guidance_evidence=attempt.guidance_evidence,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            total_tokens=total_tokens,
-            cost_micros=cost_micros,
-            provider_details=(None if record_scope == "logical_invocation" else provider_details),
         )
 
     async def _generate_attempt(
@@ -937,60 +456,20 @@ class ModelInvocationGateway:
             parent_attempt_id=parent_attempt_id,
             guidance_evidence=guidance_evidence,
         )
-        await self._notify_started(observer, resolved_attempt, request)
-        reservation: _GraphBudgetReservation | None = None
-        budget_reservation: BudgetReservation | None = None
-        budget_token: Token[BudgetReservation | None] | None = None
-        provider_succeeded = False
-        try:
-            reservation = _preflight_graph_budget(request, resolved_attempt.model_key)
-            budget_reservation, budget_token = await _reserve_budget_attempt(model, request)
-            reservation.mark_provider_started()
-            if budget_reservation is not None:
-                budget_reservation.mark_provider_started()
-            response = await model.generate(request, retry_policy=retry_policy)
-            await _settle_budget_attempt(
-                budget_reservation,
-                response.usage,
-                model.budget_model_key,
-            )
-            telemetry = self._success_record(
-                resolved_attempt,
-                provider_info=_provider_info(model),
-                record_scope=record_scope,
-                usage=response.usage,
-            )
-        except BaseException as error:
-            try:
-                failure = self._failure_record(
-                    resolved_attempt,
-                    provider_info=_provider_info(model),
-                    record_scope=record_scope,
-                    error=error,
-                )
-                await self._notify_failed(observer, failure)
-            finally:
-                if budget_reservation is not None and not budget_reservation.is_settled:
-                    await _settle_budget_attempt(
-                        budget_reservation,
-                        None,
-                        model.budget_model_key,
-                    )
-                if reservation is not None:
-                    reservation.release(retain_spend=reservation.provider_started)
-                if budget_token is not None:
-                    reset_active_budget_reservation(budget_token)
-            raise
-        try:
-            await self._notify_succeeded(observer, telemetry, response)
-            provider_succeeded = True
-            return ModelInvocationResult(response=response, telemetry=telemetry)
-        finally:
-            reservation.release(
-                retain_spend=reservation.provider_started and not provider_succeeded,
-            )
-            if budget_token is not None:
-                reset_active_budget_reservation(budget_token)
+        plan = AttemptPlan(
+            attempt=resolved_attempt,
+            request=request,
+            provider_info=model.provider_info,
+            record_scope=record_scope,
+            settlement_model_key=model.budget_model_key,
+            estimate_cost=lambda: model.estimate_cost(request),
+            get_graph_censor=_active_router_censor,
+        )
+        return await run_unary_attempt(
+            plan,
+            observer,
+            lambda: model.generate(request, retry_policy=retry_policy),
+        )
 
     async def generate_with_retry(
         self,
@@ -1146,77 +625,29 @@ class ModelInvocationGateway:
             guidance_evidence=None,
         )
         single_attempt_policy = retry_policy.model_copy(update={"max_attempts": 1})
-        await self._notify_started(observer, attempt, budget_request)
-        reservation: _GraphBudgetReservation | None = None
-        budget_reservation: BudgetReservation | None = None
-        budget_token: Token[BudgetReservation | None] | None = None
-        provider_succeeded = False
-        try:
-            reservation = _preflight_graph_budget(
-                budget_request,
-                attempt.model_key,
-                budget_model_key=classifier.budget_model_key,
-            )
-            budget_reservation, budget_token = await _reserve_budget_attempt(
-                classifier,
-                budget_request,
-            )
-            reservation.mark_provider_started()
-            if budget_reservation is not None:
-                budget_reservation.mark_provider_started()
-            classifier_response = await classifier.classify_with_usage(
+        provider_info = classifier.provider_info
+        results: list[ClassificationResult] = []
+
+        async def invoke() -> ModelResponse:
+            classified = await classifier.classify_with_usage(
                 request,
                 retry_policy=single_attempt_policy,
             )
-            await _settle_budget_attempt(
-                budget_reservation,
-                classifier_response.usage,
-                classifier.budget_model_key,
-            )
-            usage = classifier_response.usage or reservation.estimated_usage
-            provider_info = _provider_info(classifier)
-            telemetry = self._success_record(
-                attempt,
-                provider_info=provider_info,
-                record_scope="provider_attempt",
-                usage=usage,
-            )
-            response = ModelResponse(
-                text="",
-                usage=usage,
-                raw_provider=provider_info,
-            )
-        except BaseException as error:
-            try:
-                failure = self._failure_record(
-                    attempt,
-                    provider_info=_provider_info(classifier),
-                    record_scope="provider_attempt",
-                    error=error,
-                )
-                await self._notify_failed(observer, failure)
-            finally:
-                if budget_reservation is not None and not budget_reservation.is_settled:
-                    await _settle_budget_attempt(
-                        budget_reservation,
-                        None,
-                        classifier.budget_model_key,
-                    )
-                if reservation is not None:
-                    reservation.release(retain_spend=reservation.provider_started)
-                if budget_token is not None:
-                    reset_active_budget_reservation(budget_token)
-            raise
-        try:
-            await self._notify_succeeded(observer, telemetry, response)
-            provider_succeeded = True
-            return validate_classifier_result(request, classifier_response.result)
-        finally:
-            reservation.release(
-                retain_spend=reservation.provider_started and not provider_succeeded,
-            )
-            if budget_token is not None:
-                reset_active_budget_reservation(budget_token)
+            results.append(classified.result)
+            return ModelResponse(text="", usage=classified.usage, raw_provider=provider_info)
+
+        plan = AttemptPlan(
+            attempt=attempt,
+            request=budget_request,
+            provider_info=provider_info,
+            record_scope="provider_attempt",
+            settlement_model_key=classifier.budget_model_key,
+            estimate_cost=lambda: classifier.estimate_cost(budget_request),
+            preflight_model_key=classifier.budget_model_key,
+            get_graph_censor=_active_router_censor,
+        )
+        _ = await run_unary_attempt(plan, observer, invoke, estimate_missing_usage=True)
+        return validate_classifier_result(request, results[0])
 
     async def classify(
         self,
@@ -1347,6 +778,7 @@ class ModelInvocationGateway:
         guidance_evidence: AgenticGuidanceEvidence | None,
         attempt: InvocationAttempt | None = None,
     ) -> AsyncGenerator[ModelStreamEvent, None]:
+        """Stream one observed and budgeted provider attempt, planned on first iteration."""
         resolved_attempt = attempt or self._attempt(
             model,
             invocation_id=invocation_id,
@@ -1356,80 +788,21 @@ class ModelInvocationGateway:
             parent_attempt_id=parent_attempt_id,
             guidance_evidence=guidance_evidence,
         )
-        await self._notify_started(observer, resolved_attempt, request)
-        response: ModelResponse | None = None
-        provider_iterator: ModelStream | None = None
-        reservation: _GraphBudgetReservation | None = None
-        budget_reservation: BudgetReservation | None = None
-        budget_token: Token[BudgetReservation | None] | None = None
-        provider_succeeded = False
-        failure_notified = False
+        plan = AttemptPlan(
+            attempt=resolved_attempt,
+            request=request,
+            provider_info=model.provider_info,
+            record_scope=record_scope,
+            settlement_model_key=model.budget_model_key,
+            estimate_cost=lambda: model.estimate_cost(request),
+            get_graph_censor=_active_router_censor,
+        )
+        delegate = run_stream_attempt(plan, observer, lambda: model.stream(request))
         try:
-            try:
-                reservation = _preflight_graph_budget(request, resolved_attempt.model_key)
-                budget_reservation, budget_token = await _reserve_budget_attempt(model, request)
-                reservation.mark_provider_started()
-                if budget_reservation is not None:
-                    budget_reservation.mark_provider_started()
-                provider_iterator = model.stream(request)
-                async for event in provider_iterator:
-                    if isinstance(event, ErrorEvent):
-                        failure = self._failure_record(
-                            resolved_attempt,
-                            provider_info=_provider_info(model),
-                            record_scope=record_scope,
-                            error_code="provider_error",
-                        )
-                        failure_notified = True
-                        await self._notify_failed(observer, failure)
-                        yield event
-                        return
-                    yield event
-                response = provider_iterator.response
-                if response is None:
-                    raise ModelError(
-                        "Model stream ended without a completed response",
-                        provider_info=_provider_info(model),
-                    )
-                telemetry = self._success_record(
-                    resolved_attempt,
-                    provider_info=_provider_info(model),
-                    record_scope=record_scope,
-                    usage=response.usage,
-                )
-            except BaseException as error:
-                if not failure_notified:
-                    failure = self._failure_record(
-                        resolved_attempt,
-                        provider_info=_provider_info(model),
-                        record_scope=record_scope,
-                        error=error,
-                    )
-                    failure_notified = True
-                    await self._notify_failed(observer, failure)
-                raise
-            finally:
-                if provider_iterator is not None:
-                    await close_model_stream(provider_iterator)
-            await self._notify_succeeded(
-                observer,
-                telemetry,
-                response,
-            )
-            provider_succeeded = True
+            async for event in delegate:
+                yield event
         finally:
-            if budget_reservation is not None and not budget_reservation.is_settled:
-                await _settle_budget_attempt(
-                    budget_reservation,
-                    response.usage if provider_succeeded and response is not None else None,
-                    model.budget_model_key,
-                )
-            if reservation is not None:
-                reservation.release(
-                    retain_spend=reservation.provider_started and not provider_succeeded,
-                )
-            if budget_token is not None:
-                reset_active_budget_reservation(budget_token)
+            await delegate.aclose()
 
     async def stream(
         self,
@@ -1484,76 +857,28 @@ class ModelInvocationGateway:
             guidance_evidence=guidance_evidence,
         )
         captured_request = adapter.capture_request(guidance=guidance)
-        await self._notify_started(
-            self._observer,
-            attempt,
-            captured_request,
+        provider_info = adapter.provider_info
+        plan = AttemptPlan(
+            attempt=attempt,
+            request=captured_request,
+            provider_info=provider_info,
+            record_scope="provider_attempt",
+            settlement_model_key=attempt.model_key,
+            estimate_cost=lambda: estimate_model_request_cost(
+                attempt.model_key,
+                provider_info.provider,
+                captured_request,
+            ),
+            adopt_active_reservation=False,
+            get_graph_censor=_active_router_censor,
         )
-        reservation: _GraphBudgetReservation | None = None
-        budget_reservation: BudgetReservation | None = None
-        budget_token: Token[BudgetReservation | None] | None = None
-        provider_succeeded = False
-        try:
-            try:
-                reservation = _preflight_graph_budget(captured_request, attempt.model_key)
-                if (
-                    get_active_budget_manager() is not None
-                    and get_active_budget_reservation() is None
-                ):
-                    estimate = estimate_model_request_cost(
-                        attempt.model_key,
-                        adapter.provider_info.provider,
-                        captured_request,
-                    )
-                    budget_reservation, budget_token = await _reserve_budget_cost(estimate)
-                reservation.mark_provider_started()
-                if budget_reservation is not None:
-                    budget_reservation.mark_provider_started()
-                response = await adapter.invoke_model_response(guidance=guidance)
-                provider_succeeded = True
-                await _settle_budget_attempt(
-                    budget_reservation,
-                    response.usage,
-                    attempt.model_key,
-                )
-                telemetry = self._success_record(
-                    attempt,
-                    provider_info=adapter.provider_info,
-                    record_scope="provider_attempt",
-                    usage=response.usage,
-                )
-            except BaseException as error:
-                if budget_reservation is not None and not budget_reservation.is_settled:
-                    await _settle_budget_attempt(
-                        budget_reservation,
-                        None,
-                        attempt.model_key,
-                    )
-                if reservation is not None:
-                    reservation.release(retain_spend=reservation.provider_started)
-                failure = self._failure_record(
-                    attempt,
-                    provider_info=adapter.provider_info,
-                    record_scope="provider_attempt",
-                    error=error,
-                )
-                await self._notify_failed(self._observer, failure)
-                raise
-            await self._notify_succeeded(self._observer, telemetry, response)
-            return ModelInvocationResult(response=response, telemetry=telemetry)
-        finally:
-            if reservation is not None:
-                reservation.release(
-                    retain_spend=reservation.provider_started and not provider_succeeded,
-                )
-            if budget_reservation is not None and not budget_reservation.is_settled:
-                await _settle_budget_attempt(
-                    budget_reservation,
-                    None,
-                    attempt.model_key,
-                )
-            if budget_token is not None:
-                reset_active_budget_reservation(budget_token)
+        return await run_unary_attempt(
+            plan,
+            self._observer,
+            lambda: adapter.invoke_model_response(guidance=guidance),
+            release_unrecorded_success=True,
+            settle_before_failure_notice=True,
+        )
 
 
 __all__ = [

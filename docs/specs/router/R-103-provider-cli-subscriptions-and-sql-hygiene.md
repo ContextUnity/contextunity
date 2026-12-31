@@ -18,6 +18,8 @@ owners:
   - services/router/src/contextunity/router/modules/models/registry/
   - services/router/src/contextunity/router/modules/models/llm/
   - services/router/src/contextunity/router/modules/models/budget.py
+  - services/router/src/contextunity/router/modules/models/langchain_gateway.py
+  - services/router/src/contextunity/router/modules/models/model_io_capture.py
   - services/router/src/contextunity/router/core/config/models.py
   - services/router/src/contextunity/router/cortex/compiler/platform_tools/helpers/sql.py
   - services/router/src/contextunity/router/cortex/compiler/platform_tools/sql_visualizer.py
@@ -95,7 +97,7 @@ so CLI subscription transports plug into a clean seam without inflating the mono
 ```yaml
 task_ref: provider-cli-subscription-adapters
 target: "Implement operator-local claude/codex/gemini CLI subscription BaseLLM adapters with ModelStreamEvent normalization, billing_mode='subscription', ModelQuotaExhaustedError pool failover, and fail-closed server guards"
-contract_revision: 1
+contract_revision: 2
 max_net_loc: 460
 depends_on:
   - invocation-gateway-transport-decomposition
@@ -108,6 +110,8 @@ scope:
   - services/router/src/contextunity/router/modules/models/registry/
   - services/router/src/contextunity/router/modules/models/llm/
   - services/router/src/contextunity/router/modules/models/budget.py
+  - services/router/src/contextunity/router/modules/models/langchain_gateway.py
+  - services/router/src/contextunity/router/modules/models/model_io_capture.py
   - services/router/src/contextunity/router/core/config/models.py
   - services/router/tests/models/
   - services/router/tests/unit/models/test_budget.py

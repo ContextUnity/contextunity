@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from typing import Protocol, runtime_checkable
-from uuid import UUID
+from types import SimpleNamespace
+from typing import Literal, Protocol, runtime_checkable
+from uuid import UUID, uuid4
 
 import pytest
 from contextunity.core.faults import FaultClass
 from contextunity.core.manifest.router import RetryPolicy
+from contextunity.core.sdk.types import ClassificationRequest
 from langchain_core.runnables.config import RunnableConfig
 from pydantic import ValidationError
 
@@ -20,12 +22,18 @@ from contextunity.router.core.config import (
     set_core_config,
 )
 from contextunity.router.cortex.compiler.node_executors.telemetry import model_telemetry
-from contextunity.router.modules.models import runtime_gateway
+from contextunity.router.modules.models import invocation_gateway, runtime_gateway
 from contextunity.router.modules.models.agentic_guidance import (
     AgenticGuidancePolicy,
     default_agentic_guidance_release,
 )
 from contextunity.router.modules.models.base import BaseLLM
+from contextunity.router.modules.models.budget import (
+    BudgetManager,
+    get_active_budget_reservation,
+    reset_active_budget_manager,
+    set_active_budget_manager,
+)
 from contextunity.router.modules.models.invocation_gateway import (
     CompositeModelInvocationObserver,
     InvocationAttempt,
@@ -38,7 +46,9 @@ from contextunity.router.modules.models.invocation_gateway import (
 )
 from contextunity.router.modules.models.runtime_gateway import RuntimeModelInvocationUdbObserver
 from contextunity.router.modules.models.types import (
+    ErrorEvent,
     FinalTextEvent,
+    ModelBudgetExceededError,
     ModelError,
     ModelRequest,
     ModelResponse,
@@ -56,6 +66,10 @@ from contextunity.router.modules.observability.run_evidence import (
     FaultRef,
 )
 from contextunity.router.modules.observability.runtime_run_recorder import RuntimeRunRecorder
+from contextunity.router.service.mixins.execution import runtime_evidence_setup
+
+from .test_base_classifier import StubClassifier
+from .test_base_classifier import StubLLM as StructuredStubLLM
 
 _DEFAULT_CONTEXT = ModelInvocationContext.graph_llm_node()
 
@@ -769,3 +783,257 @@ async def test_tool_bound_gateway_uses_adapter_identity_not_response_metadata() 
 
 
 pytestmark = pytest.mark.ordinary
+
+
+class PricedStubLLM(StreamingStubLLM):
+    """Catalog-priced identity so both budget ledgers can estimate the attempt."""
+
+    def __init__(self) -> None:
+        BaseLLM.__init__(self, provider="openai", model_name="gpt-6-luna")
+        self.calls = 0
+        self.requests: list[ModelRequest] = []
+
+
+class PricedToolBoundStubAdapter(ToolBoundStubAdapter):
+    @property
+    def model_key(self) -> str:
+        return "openai/gpt-6-luna"
+
+
+class EmptyRunRecorder:
+    """Recorder that has accounted nothing, leaving only in-flight holds."""
+
+    def control_snapshot(self) -> SimpleNamespace:
+        return SimpleNamespace(input_tokens=0, cost_micros=0)
+
+
+class UndeliverableSuccessObserver(CapturingObserver):
+    """Required evidence whose success delivery fails after provider I/O."""
+
+    def __init__(self, policy: SimpleNamespace) -> None:
+        super().__init__()
+        self._policy = policy
+
+    @property
+    def fail_closed(self) -> bool:
+        return True
+
+    async def on_started(self, attempt: InvocationAttempt, request: ModelRequest) -> None:
+        await super().on_started(attempt, request)
+        # Room for exactly one in-flight hold of this request.
+        self._policy.max_input_tokens = (
+            len(request.to_text_prompt(include_system=True).encode("utf-8")) + 32
+        )
+
+    async def on_succeeded(
+        self,
+        record: SafeModelTelemetryRecord,
+        response: ModelResponse,
+    ) -> None:
+        raise RuntimeError("evidence unavailable")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("path", "spent_micros", "next_attempt_error"),
+    [
+        ("generate", 21, ModelBudgetExceededError),
+        ("stream", None, ModelBudgetExceededError),
+        ("tool_bound", 34, RuntimeError),
+    ],
+)
+async def test_undelivered_success_settles_spend_and_resets_the_attempt(
+    monkeypatch: pytest.MonkeyPatch,
+    path: Literal["generate", "stream", "tool_bound"],
+    spent_micros: int | None,
+    next_attempt_error: type[Exception],
+) -> None:
+    """A stream keeps the full estimate; only tool-bound frees its GraphRun hold."""
+    policy = SimpleNamespace(max_input_tokens=0, max_cost_micros=1_000_000_000)
+    censor = SimpleNamespace(policy=policy, recorder=EmptyRunRecorder())
+    monkeypatch.setattr(runtime_evidence_setup, "get_active_router_censor", lambda: censor)
+    gateway = _gateway(UndeliverableSuccessObserver(policy))
+    model = PricedStubLLM()
+    request = ModelRequest(parts=[TextPart(text="bounded")])
+    context = ModelInvocationContext.ner_extraction()
+
+    async def attempt() -> None:
+        if path == "generate":
+            await gateway.generate(
+                model, request, context=context, retry_policy=RetryPolicy(max_attempts=1)
+            )
+        elif path == "stream":
+            _ = [event async for event in gateway.stream(model, request, context=context)]
+        else:
+            await gateway.invoke_tool_bound(PricedToolBoundStubAdapter(), context=_DEFAULT_CONTEXT)
+
+    manager = BudgetManager(1_000_000_000)
+    token = set_active_budget_manager(manager)
+    try:
+        with pytest.raises(RuntimeError, match="evidence unavailable"):
+            await attempt()
+        assert manager.spent_micros == (
+            spent_micros if spent_micros is not None else model.estimate_cost(request)
+        )
+        assert manager.reserved_micros == 0
+        assert get_active_budget_reservation() is None
+        with pytest.raises(next_attempt_error):
+            await attempt()
+    finally:
+        reset_active_budget_manager(token)
+
+
+class FailingPricedToolBoundStubAdapter(PricedToolBoundStubAdapter):
+    async def invoke_model_response(self, *, guidance: str | None) -> ModelResponse:
+        raise ConnectionError("raw provider failure")
+
+
+class FailingPricedLLM(PricedStubLLM):
+    async def _generate(self, request: ModelRequest) -> ModelResponse:
+        raise ConnectionError("raw provider failure")
+
+
+class LedgerAtFailureObserver(CapturingObserver):
+    """Snapshot the attempt ledger as the failure callback sees it."""
+
+    def __init__(self, manager: BudgetManager) -> None:
+        super().__init__()
+        self._manager = manager
+        self.ledger: list[tuple[bool, bool, bool]] = []
+
+    async def on_failed(self, record: SafeModelTelemetryRecord) -> None:
+        reservation = get_active_budget_reservation()
+        assert reservation is not None
+        self.ledger.append(
+            (
+                reservation.is_settled,
+                self._manager.spent_micros > 0,
+                self._manager.reserved_micros > 0,
+            )
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("path", "seen_by_callback"),
+    [("tool_bound", (True, True, False)), ("generate", (False, False, True))],
+)
+async def test_failure_callback_observes_the_ledger_in_path_order(
+    path: Literal["generate", "tool_bound"],
+    seen_by_callback: tuple[bool, bool, bool],
+) -> None:
+    """Tool-bound settles before the failure callback; generate notifies first."""
+    manager = BudgetManager(1_000_000_000)
+    observer = LedgerAtFailureObserver(manager)
+    gateway = _gateway(observer)
+    token = set_active_budget_manager(manager)
+    try:
+        with pytest.raises(ConnectionError):
+            if path == "generate":
+                await gateway.generate(
+                    FailingPricedLLM(),
+                    ModelRequest(parts=[TextPart(text="bounded")]),
+                    context=ModelInvocationContext.ner_extraction(),
+                    retry_policy=RetryPolicy(max_attempts=1),
+                )
+            else:
+                await gateway.invoke_tool_bound(
+                    FailingPricedToolBoundStubAdapter(), context=_DEFAULT_CONTEXT
+                )
+        assert observer.ledger == [seen_by_callback]
+        assert manager.spent_micros > 0
+        assert manager.reserved_micros == 0
+        assert get_active_budget_reservation() is None
+    finally:
+        reset_active_budget_manager(token)
+
+
+@pytest.mark.asyncio
+async def test_unopened_stream_attempt_reads_no_provider_metadata() -> None:
+    class CountingLLM(StreamingStubLLM):
+        provider_reads = 0
+
+        @property
+        def provider_info(self) -> ProviderInfo:
+            self.provider_reads += 1
+            return super().provider_info
+
+    observer = CapturingObserver()
+    model = CountingLLM()
+    delegate = _gateway(observer).stream_attempt(
+        model,
+        ModelRequest(parts=[TextPart(text="bounded")]),
+        invocation_id=uuid4(),
+        operation="stream",
+        prompt_ref=None,
+        prompt_version=None,
+        parent_attempt_id=None,
+        record_scope="provider_attempt",
+        observer=observer,
+        guidance_evidence=None,
+    )
+    await delegate.aclose()
+
+    assert model.provider_reads == 0
+    assert observer.started == []
+
+
+@pytest.mark.asyncio
+async def test_stream_error_event_is_delivered_once_and_closes_the_provider_stream() -> None:
+    class ErrorStreamLLM(StubLLM):
+        closed = False
+
+        async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
+            try:
+                yield ErrorEvent(error="provider unavailable")
+                yield TextDeltaEvent(delta="unreachable")
+            finally:
+                self.closed = True
+
+    observer = CapturingObserver()
+    model = ErrorStreamLLM()
+
+    events = [
+        event
+        async for event in _gateway(observer).stream(
+            model, ModelRequest(parts=[TextPart(text="bounded")]), context=_DEFAULT_CONTEXT
+        )
+    ]
+
+    assert [type(event) for event in events] == [ErrorEvent]
+    assert [record.error_code for record in observer.failed] == ["provider_error"]
+    assert observer.succeeded == []
+    assert model.closed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("native_fails", [False, True])
+async def test_classify_prefers_native_candidate_and_falls_back(native_fails: bool) -> None:
+    native = StubClassifier(fail=native_fails)
+    llm = StructuredStubLLM()
+
+    result = await _gateway().classify(
+        ClassificationRequest.model_validate(
+            {
+                "subject": "supplier offer",
+                "options": [
+                    {"option_id": "sku-1", "description": "red"},
+                    {"option_id": "sku-2", "description": "coyote"},
+                ],
+            }
+        ),
+        [llm, native],
+        context=ModelInvocationContext.platform_classify(),
+        retry_policy=RetryPolicy(max_attempts=1),
+    )
+
+    assert native.calls == 1
+    assert len(llm.requests) == int(native_fails)
+    assert result.selected_option_id == ("sku-2" if native_fails else "sku-1")
+
+
+def test_facade_exports_the_classification_budget_factory() -> None:
+    namespace: dict[str, object] = {}
+    exec(f"from {invocation_gateway.__name__} import *", namespace)
+
+    assert "graph_run_budget_manager_for_classification" in namespace
