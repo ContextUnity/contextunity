@@ -80,6 +80,10 @@ def test_rejects_evasive_or_malformed_sql(sql: str, fragment: str) -> None:
         ),
         pytest.param("SELECT backdrop, my_update, pre_drop FROM t", id="keyword-suffixes"),
         pytest.param("WITH c AS (SELECT 1 AS n) SELECT n FROM c", id="cte"),
+        pytest.param(
+            "WITH batch$update AS (SELECT 7 AS val) SELECT val FROM batch$update",
+            id="dollar-identifier",
+        ),
         pytest.param("SELECT 'drop this update' AS note", id="literal"),
         pytest.param('SELECT "update", "delete" FROM t', id="quoted-identifiers"),
         pytest.param("SELECT 1 -- drop later\n/* alter\nnothing */", id="comments"),

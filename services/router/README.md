@@ -231,6 +231,8 @@ RLM wraps a base LLM with a Python REPL for recursive work over large inputs. Ro
 
 ## Supported LLM Providers
 
+Local single-operator installs can also use [CLI subscriptions](../../docs/architecture/router-architecture.md#operator-local-cli-subscriptions) for Claude, Codex, and Gemini (off by default).
+
 | Provider | Key | Use Case |
 |----------|-----|----------|
 | **Vertex AI** | `vertex/gemini-2.5-flash` | Production, multimodal |

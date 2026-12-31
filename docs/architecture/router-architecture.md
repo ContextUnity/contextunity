@@ -146,6 +146,52 @@ Provider and model entries are resolved by `modules/models/registry/`. Additions
 require configuration/model validation, adapter registration, invocation tests,
 and fail-fast tests for missing credentials or unsupported capabilities.
 
+### Operator-local CLI subscriptions
+
+A single operator can serve text LLM calls from their own `claude`, `codex`, or
+`gemini` CLI login. The transport is C0-only and off by default:
+
+```yaml
+# router.yml
+models:
+  cli_subscriptions:
+    enabled: true
+    providers: [claude, codex, gemini]
+    timeout_sec: 300
+```
+
+When enabled,
+[`ModelRegistry.resolve_llm_candidates`](../../services/router/src/contextunity/router/modules/models/registry/main.py)
+places `claude-cli/*`, `codex-cli/*`, and `gemini-cli/*` candidates ahead of the
+matching `anthropic/*`, `openai/*`, and `vertex/gemini*` API models. A call that
+carries an API key, a Shield key name, or a tenant `api_keys/` capability keeps
+the API candidates only, and an explicit `*-cli` key with such credentials raises
+`SecurityError`.
+
+[`require_operator_local`](../../services/router/src/contextunity/router/modules/models/llm/cli/transport.py)
+admits an adapter only in local posture, on a loopback bind host, with at most
+one configured tenant, outside Worker execution, and with a verified ingress
+identity whenever an access token is present. Gemini additionally requires that
+its system policy directory holds no `.toml` policy file and that inspecting the
+path raises no unexpected error (an absent directory is accepted). Any other
+posture raises `SecurityError`, so leave the transport disabled on shared
+deployments.
+
+Each turn runs as an argv subprocess in an empty temporary directory, with an
+allowlisted environment and the prompt on stdin. Non-text parts raise
+`ModelCapabilityError`. Quota exhaustion raises `ModelQuotaExhaustedError`,
+which advances a fallback pool to its next candidate. Usage records
+`billing_mode="subscription"` with token counts and no monetary cost.
+
+A subscription attempt carries `billing_mode="subscription"` and
+`cost_micros=None` through `UsageStats`, `SafeModelTelemetryRecord`,
+`LangChainGateway`, and `BudgetManager` settlement. The `RunRecorder` and
+`TraceUsageWire` contract is integer-only and has no billing mode, so both
+recorder observers pass `0` to `RunRecorder.record_model_end`: the attempt adds
+nothing to aggregate spend, and its persisted cost alone does not distinguish it
+from a zero-cost API attempt. Adding `billing_mode` and an optional `cost_micros`
+to that wire schema is deferred to a Core and Observability follow-up.
+
 ## Security and observability
 
 > [!IMPORTANT]

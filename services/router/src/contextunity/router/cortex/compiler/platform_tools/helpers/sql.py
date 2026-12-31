@@ -26,8 +26,11 @@ JsonMap = dict[str, object]
 DEFAULT_MAX_SQL_LENGTH = 20_000
 _MAX_CONTEXT_DATA_CHARS = 4000
 
+# ``$`` continues an unquoted SQL identifier, so it does not delimit a keyword.
 _MUTATING_KEYWORD = re.compile(
-    r"\b(DROP|TRUNCATE|ALTER|INSERT|UPDATE|DELETE|CREATE|GRANT|REVOKE)\b", re.IGNORECASE
+    r"(?<![A-Za-z0-9_$])(DROP|TRUNCATE|ALTER|INSERT|UPDATE|DELETE|CREATE|GRANT|REVOKE)"
+    r"(?![A-Za-z0-9_$])",
+    re.IGNORECASE,
 )
 
 

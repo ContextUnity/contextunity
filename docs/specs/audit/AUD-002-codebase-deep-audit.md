@@ -3163,7 +3163,8 @@ lint_guard:
 finding_id: U2-097
 category: correctness
 severity: low
-status: active
+status: completed
+verified_in: "R-103 (451c5c99): sql_visualizer.py bounds table rows and message data before serialization with total_rows/truncated metadata; ARCH-JSON-NO-SERIALIZED-SLICE has 0 hits in the file"
 discovered_at: "2026-12-31"
 owner_spec: R-103
 owner_task: sql-readonly-defense-hardening

@@ -683,11 +683,12 @@ async def test_parallel_drain_survives_repeated_cancellation_and_keeps_unknown_s
 
     assert blocking_model.calls == 1
     assert blocking_model.provider_finished.is_set()
+    assert invocation_budget.reserved_micros == 0
     assert invocation_budget.spent_micros == estimated_cost
+    assert pool_budget.reserved_micros == 0
     assert pool_budget.spent_micros == estimated_cost
+    assert run_budget.reserved_micros == 0
     assert run_budget.spent_micros == estimated_cost
-    for manager in (invocation_budget, pool_budget, run_budget):
-        assert manager.reserved_micros == 0
 
 
 @pytest.mark.asyncio

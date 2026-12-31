@@ -34,6 +34,7 @@ Worktrees live at `.worktrees/<run_name>` (or `.worktrees/<milestone-prefix>-<sl
   - Create concurrent task worktrees via `git worktree add .worktrees/<run_name>-<task_ref> -b task/<task_ref>` and pass relative `--worktree .worktrees/<run_name>-<task_ref>` on claim (or let managed worktrees auto-create it).
   - Pass `--db /tmp/acdd-<worktree>.sqlite` consistently across `claim`, `verify`, `lint`, and `submit` when running `acdd lint` or `acdd verify` concurrently across worktrees.
   - Bootstrap each new task worktree with `uv sync --frozen --all-packages` (never symlink parent `.venv`). Run tests and tools via `.venv/bin/pytest` or `uv run`. Never leave dirty files from blocked tasks in the primary workspace root.
+  - Concurrent workers share `/tmp`: keep scratch and mutation scripts in a private `mktemp -d` directory and remove only that directory.
 - Task delivery:
   - With `save.post: commit`, ACDD creates the atomic delivery commit with `Acdd-Claim`; do not create duplicate commits.
   - With `save.post: none`, create scoped commits manually when authorized.
