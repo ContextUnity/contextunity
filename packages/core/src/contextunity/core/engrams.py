@@ -374,4 +374,6 @@ __all__ = (
     "encode_engram_command",
     "encode_propose_engram_input",
     "encode_engram_record",
+    "engram_evidence_identity",
+    "requires_engram_owner_receipt",
 )

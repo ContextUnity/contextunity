@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import stat
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from contextunity.core import ContextToken, ProjectBound, atomic_io
+from contextunity.core import ContextToken, ProjectBound
 from contextunity.core.ed25519 import Ed25519Backend
 from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.token_utils import serialize_token, verify_token_string
@@ -155,7 +156,7 @@ class TestEd25519Signing:
         def failing_replace(_src: Path, _dst: Path) -> None:
             raise OSError("simulated replace failure")
 
-        monkeypatch.setattr(atomic_io.os, "replace", failing_replace)
+        monkeypatch.setattr(os, "replace", failing_replace)
         with pytest.raises(OSError, match="simulated replace failure"):
             Ed25519Backend.generate_keypair(str(priv_path), str(pub_path))
 

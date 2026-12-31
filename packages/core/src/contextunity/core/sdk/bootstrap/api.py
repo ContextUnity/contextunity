@@ -21,6 +21,7 @@ from contextunity.core.types import JsonDict, is_json_dict, is_object_list
 from ..types import PromptMap, ToolHandler, ToolPayload
 from .loop import bootstrap_loop
 from .manifest import (
+    attach_resolved_prompts_to_bundle,
     auto_resolve_prompt_refs,
     extract_node_prompts,
     load_manifest,
@@ -143,7 +144,7 @@ def register_and_start(
                 _ACTIVE_BOOTSTRAP_RUNTIME.reset(runtime_token)
     except Exception as e:
         if graceful_fallback:
-            logger.error("Bootstrap failed: %s", e)
+            logger.error("Bootstrap failed: %s", e, exc_info=True)
             return None
         raise
 
@@ -232,10 +233,9 @@ def _register_and_start_impl(
         # Auto-resolve prompt_ref values from project Python modules / YAML files
         prompt_map = auto_resolve_prompt_refs(manifest_dict, config.manifest_path)
 
-    if prompt_map:
-        resolve_prompt_refs(manifest_dict, dict(prompt_map))
+    resolved_prompts = resolve_prompt_refs(manifest_dict, dict(prompt_map)) if prompt_map else ()
 
-    sign_prompt_integrity(manifest_dict, config.project_id)
+    sign_prompt_integrity(manifest_dict, config.project_id, resolved_prompts=resolved_prompts)
 
     try:
         from contextunity.core.manifest import ArtifactGenerator, ContextUnityProject
@@ -260,10 +260,14 @@ def _register_and_start_impl(
     generator = ArtifactGenerator(manifest)
     shield_enabled = bool(manifest.services and manifest.services.shield and manifest.services.shield.enabled)
 
-    prompts_for_shield = extract_node_prompts(manifest_dict) if shield_enabled else {}
+    prompts_for_shield = (
+        extract_node_prompts(manifest_dict, resolved_prompts=resolved_prompts) if shield_enabled else {}
+    )
     bundle = generator.generate_router_registration_bundle()
     if shield_enabled:
         sanitize_router_registration_bundle(bundle)
+    else:
+        attach_resolved_prompts_to_bundle(bundle, resolved_prompts)
     worker_bindings = generator.generate_worker_bindings()
 
     from contextunity.core.sdk.identity import set_required_services, set_worker_bindings

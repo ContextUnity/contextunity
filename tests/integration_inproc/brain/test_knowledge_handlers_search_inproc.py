@@ -8,6 +8,7 @@ from contextunity.core import ContextUnit, contextunit_pb2
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.clients.brain import knowledge as knowledge_sdk
+from contextunity.core.sdk.clients.brain.search_cells import encode_search_cells_request
 from contextunity.core.search_cells import SearchCellsMetadataFilter, SearchCellsRequest, SearchScope
 from contextunity.core.types import ContextUnitPayload, is_json_dict
 
@@ -46,10 +47,9 @@ async def test_search_emits_cells_followed_by_exactly_one_summary() -> None:
 
 def _drop_source_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the SDK encoder lose the literal source prefix."""
-    encode = knowledge_sdk.encode_search_cells_request
 
     def omit_source_prefix(request: SearchCellsRequest) -> ContextUnitPayload:
-        payload = encode(request)
+        payload = encode_search_cells_request(request)
         metadata = payload["metadata_filter"]
         assert is_json_dict(metadata)
         metadata.pop("source_key_prefix", None)

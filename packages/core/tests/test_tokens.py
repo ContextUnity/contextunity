@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from contextunity.core import ContextToken, ContextUnit, SecurityScopes, TokenBuilder
 from contextunity.core.exceptions import ConfigurationError, SecurityError
@@ -288,12 +290,10 @@ class TestServiceTokenTenants:
         assert empty_scope is not tenant_scope
 
     def test_service_token_remint_after_expiry(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        import contextunity.core.tokens as tokens_mod
-
         now = 2_000_000.0
-        monkeypatch.setattr(tokens_mod.time, "time", lambda: now)
+        monkeypatch.setattr(time, "time", lambda: now)
         first = mint_service_token("svc", permissions=("brain:read",), ttl_s=5)
-        monkeypatch.setattr(tokens_mod.time, "time", lambda: now + 10.0)
+        monkeypatch.setattr(time, "time", lambda: now + 10.0)
         second = mint_service_token("svc", permissions=("brain:read",), ttl_s=5)
         assert second is not first
         assert not second.is_expired()

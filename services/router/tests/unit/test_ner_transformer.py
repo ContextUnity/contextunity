@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from contextunity.core import ContextUnit
-from contextunity.core.narrowing import is_json_dict
+from contextunity.core.types import is_json_dict
 
 from contextunity.router.core.config import RouterConfig, get_core_config, set_core_config
 from contextunity.router.modules.transformers.ner import NERTransformer

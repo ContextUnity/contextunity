@@ -9,17 +9,36 @@ from __future__ import annotations
 
 import importlib
 import sys
+from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from contextunity.core.logging import get_contextunit_logger
-from contextunity.core.manifest.models import RouterRegistrationBundle
+from contextunity.core.manifest.models import RouterRegistrationBundle, ServiceEnablement
 from contextunity.core.parsing import yaml_load
 from contextunity.core.sdk.payload import get_json_dict, get_json_dict_list, get_str
 from contextunity.core.types import JsonDict, is_json_dict, is_json_value, is_object_dict, is_object_list
+from pydantic import ValidationError
 
 from ..types import PromptMap
 
+if TYPE_CHECKING:
+    from contextunity.core.signing import HmacBackend
+
 logger = get_contextunit_logger(__name__)
+
+
+@dataclass(frozen=True)
+class NodePrompts:
+    """Prompt content of one graph node, carried outside the strict manifest dict."""
+
+    graph_key: str | None
+    node_name: str
+    prompt: str = ""
+    variants: tuple[tuple[str, str], ...] = ()
+
+
+ResolvedPrompts = tuple[NodePrompts, ...]
 
 
 def _as_json_dict(value: object) -> JsonDict | None:
@@ -38,23 +57,58 @@ def _router_graph(manifest_dict: JsonDict) -> JsonDict | None:
 
 
 def _manifest_shield_enabled(manifest_dict: JsonDict) -> bool:
-    """Return true when the project manifest explicitly enables Shield."""
+    """Return the Shield flag as manifest validation reads it; invalid or absent is false."""
     services = _as_json_dict(manifest_dict.get("services", {}))
     if services is None:
         return False
-    shield = _as_json_dict(services.get("shield", {}))
-    return bool(shield and shield.get("enabled") is True)
+    try:
+        return ServiceEnablement.model_validate(services.get("shield")).enabled
+    except ValidationError:
+        return False
 
 
-def _graph_node_entries(graph: JsonDict) -> list[JsonDict]:
-    if "nodes" in graph:
-        return [graph]
-    entries: list[JsonDict] = []
-    for entry in graph.values():
-        entry_dict = _as_json_dict(entry)
-        if entry_dict is not None and "nodes" in entry_dict:
-            entries.append(entry_dict)
+def _keyed_graphs(graph: JsonDict) -> list[tuple[str | None, JsonDict]]:
+    """Return ``(graph_key, entry)`` pairs; the legacy flat graph has no key."""
+    if is_object_list(graph.get("nodes")):
+        return [(None, graph)]
+    entries: list[tuple[str | None, JsonDict]] = []
+    for graph_key in sorted(graph):
+        entry = _as_json_dict(graph[graph_key])
+        if entry is not None and "nodes" in entry:
+            entries.append((graph_key, entry))
     return entries
+
+
+def _manifest_nodes(manifest_dict: JsonDict) -> list[tuple[str | None, JsonDict, str, JsonDict]]:
+    """Return ``(graph_key, graph_config, node_name, node)`` for every named node."""
+    graph = _router_graph(manifest_dict)
+    if graph is None:
+        return []
+    return [
+        (graph_key, get_json_dict(entry, "config"), node_name, node)
+        for graph_key, entry in _keyed_graphs(graph)
+        for node in get_json_dict_list(entry, "nodes")
+        if (node_name := get_str(node, "name"))
+    ]
+
+
+def _variant_items(value: object) -> tuple[tuple[str, str], ...]:
+    """Return the non-empty string variants of ``value``, sorted by variant name."""
+    if not is_json_dict(value):
+        return ()
+    return tuple(sorted((key, text) for key, text in value.items() if isinstance(text, str) and text))
+
+
+def _node_prompts(manifest_dict: JsonDict, resolved_prompts: ResolvedPrompts) -> list[tuple[JsonDict, NodePrompts]]:
+    """Pair each node with its prompts; resolved refs take precedence over graph config."""
+    resolved = {(item.graph_key, item.node_name): item for item in resolved_prompts}
+    pairs: list[tuple[JsonDict, NodePrompts]] = []
+    for graph_key, config, node_name, node in _manifest_nodes(manifest_dict):
+        ref = resolved.get((graph_key, node_name), NodePrompts(graph_key, node_name))
+        prompt = ref.prompt or get_str(config, f"{node_name}_prompt")
+        variants = ref.variants or _variant_items(config.get(f"{node_name}_sub_prompts"))
+        pairs.append((node, NodePrompts(graph_key, node_name, prompt, variants)))
+    return pairs
 
 
 def load_manifest(manifest_path: str) -> JsonDict | None:
@@ -86,37 +140,24 @@ _load_manifest = load_manifest
 def resolve_prompt_refs(
     manifest_dict: JsonDict,
     prompt_map: PromptMap,
-) -> None:
-    """Resolve prompt_ref and config refs in-place inside the manifest dict.
+) -> ResolvedPrompts:
+    """Resolve node ``prompt_ref`` and ``prompt_variants_ref`` values.
 
     Args:
-        manifest_dict: The manifest dictionary to update in-place.
+        manifest_dict: The manifest dictionary; it is read, never modified.
         prompt_map: Mapping of resolved prompt references to their text values.
+
+    Returns:
+        ResolvedPrompts: One entry per node with resolved main or variant text.
     """
-    graph = _router_graph(manifest_dict)
-    if graph is None:
-        return
-
-    for entry in _graph_node_entries(graph):
-        config = dict(get_json_dict(entry, "config"))
-        entry["config"] = config
-
-        for node in get_json_dict_list(entry, "nodes"):
-            node_name = get_str(node, "name")
-            if not node_name:
-                continue
-
-            prompt_ref = get_str(node, "prompt_ref")
-            if prompt_ref and prompt_ref in prompt_map:
-                val = prompt_map[prompt_ref]
-                if is_json_value(val):
-                    config[f"{node_name}_prompt"] = val
-
-            variants_ref = get_str(node, "prompt_variants_ref")
-            if variants_ref and variants_ref in prompt_map:
-                val = prompt_map[variants_ref]
-                if is_json_value(val):
-                    config[f"{node_name}_sub_prompts"] = val
+    resolved: list[NodePrompts] = []
+    for graph_key, _, node_name, node in _manifest_nodes(manifest_dict):
+        value: object = prompt_map.get(get_str(node, "prompt_ref"))
+        prompt = value if isinstance(value, str) else ""
+        variants = _variant_items(prompt_map.get(get_str(node, "prompt_variants_ref")))
+        if prompt or variants:
+            resolved.append(NodePrompts(graph_key, node_name, prompt, variants))
+    return tuple(resolved)
 
 
 def auto_resolve_prompt_refs(
@@ -132,29 +173,12 @@ def auto_resolve_prompt_refs(
     Returns:
         dict[str, str | JsonDict]: Mapping of prompt refs to resolved content.
     """
-    graph = _router_graph(manifest_dict)
-    if graph is None:
-        return {}
-
-    nodes: list[JsonDict] = []
-    if "nodes" in graph:
-        nodes = get_json_dict_list(graph, "nodes")
-    else:
-        for entry in graph.values():
-            entry_dict = _as_json_dict(entry)
-            if entry_dict is not None:
-                nodes.extend(get_json_dict_list(entry_dict, "nodes"))
-    if not nodes:
-        return {}
-
-    refs: list[str] = []
-    for node in nodes:
-        prompt_ref = get_str(node, "prompt_ref")
-        if prompt_ref:
-            refs.append(prompt_ref)
-        variants_ref = get_str(node, "prompt_variants_ref")
-        if variants_ref:
-            refs.append(variants_ref)
+    refs = [
+        ref
+        for _, _, _, node in _manifest_nodes(manifest_dict)
+        for ref in (get_str(node, "prompt_ref"), get_str(node, "prompt_variants_ref"))
+        if ref
+    ]
     if not refs:
         return {}
 
@@ -300,92 +324,19 @@ def _resolve_yaml_prompt(key: str, project_root: Path) -> str | None:
     return None
 
 
-def sign_prompt_integrity(
-    manifest_dict: JsonDict,
-    project_id: str,
-) -> None:
-    """Sign resolved prompts or mark Shield-backed prompt versions.
+def _platform_signing_secret() -> str:
+    """Return the no-Shield HMAC secret, empty when unset.
 
-    Args:
-        manifest_dict: The manifest dictionary to sign in-place.
-        project_id: The identifier of the project.
+    Raises:
+        ConfigurationError: If the configured secrets are rejected by the auth posture.
     """
+    from contextunity.core.auth_posture import resolve_auth_runtime_posture, resolve_platform_hmac_secret
     from contextunity.core.config import get_core_config
 
-    graph = _router_graph(manifest_dict)
-    if graph is None:
-        return
-
-    graph_entries: list[tuple[JsonDict, list[JsonDict]]] = []
-    if "nodes" in graph:
-        graph_config = dict(get_json_dict(graph, "config"))
-        graph_entries.append((graph_config, get_json_dict_list(graph, "nodes")))
-    else:
-        for entry in graph.values():
-            entry_dict = _as_json_dict(entry)
-            if entry_dict is not None and "nodes" in entry_dict:
-                entry_config = dict(get_json_dict(entry_dict, "config"))
-                graph_entries.append((entry_config, get_json_dict_list(entry_dict, "nodes")))
-
-    if not graph_entries:
-        return
-
-    from contextunity.core.sdk.prompt_integrity import compute_prompt_version
-
-    shield_enabled = _manifest_shield_enabled(manifest_dict)
-
-    def _has_prompts() -> bool:
-        for config, nodes in graph_entries:
-            for node in nodes:
-                node_name = get_str(node, "name")
-                if not node_name:
-                    continue
-                if get_str(config, f"{node_name}_prompt"):
-                    return True
-                if get_json_dict(config, f"{node_name}_sub_prompts"):
-                    return True
-        return False
-
-    if shield_enabled:
-        versioned_count = 0
-        for config, nodes in graph_entries:
-            for node in nodes:
-                node_name = get_str(node, "name")
-                if not node_name:
-                    continue
-
-                prompt_value = get_str(config, f"{node_name}_prompt")
-                if prompt_value:
-                    node["prompt_version"] = compute_prompt_version(prompt_value)
-                    node.pop("prompt_signature", None)
-                    versioned_count += 1
-
-                sub_prompts_dict = get_json_dict(config, f"{node_name}_sub_prompts")
-                if sub_prompts_dict:
-                    node["prompt_variants_versions"] = {
-                        sub_key: compute_prompt_version(sub_text)
-                        for sub_key, sub_text in sub_prompts_dict.items()
-                        if isinstance(sub_text, str)
-                    }
-                    versioned_count += len(node["prompt_variants_versions"])
-
-        if versioned_count:
-            logger.info(
-                "Prepared %d Shield-backed prompt version(s) for project '%s'",
-                versioned_count,
-                project_id,
-            )
-        return
-
     config = get_core_config()
-    from contextunity.core.auth_posture import (
-        resolve_auth_runtime_posture,
-        resolve_platform_hmac_secret,
-    )
-
     posture = resolve_auth_runtime_posture(local_mode=config.local_mode, shield_enabled=False)
     try:
-        platform_secret = resolve_platform_hmac_secret(
+        return resolve_platform_hmac_secret(
             posture,
             platform_secret=config.security.platform_secret,
             project_secret=config.security.project_secret,
@@ -394,106 +345,142 @@ def sign_prompt_integrity(
         from contextunity.core.exceptions import ConfigurationError
 
         raise ConfigurationError(str(exc)) from exc
-    if not platform_secret:
-        # Fail closed: a manifest that ships LLM prompts MUST sign them. Silently
-        # skipping (the old behaviour) would register unsigned prompts that the
-        # runtime then cannot tamper-check — i.e. infra-level prompt injection.
-        if _has_prompts():
-            from contextunity.core.exceptions import ConfigurationError
 
-            raise ConfigurationError(
-                f"Project '{project_id}' manifest defines LLM prompt(s) but CU_PLATFORM_SECRET "
-                "is not set. Prompt-integrity signing is mandatory when prompts are present: "
-                "set CU_PLATFORM_SECRET (no-Shield) or enable services.shield.enabled. "
-                "Refusing to register unsigned prompts (fail-closed — WS-9)."
-            )
-        logger.debug("No CU_PLATFORM_SECRET and no signable prompts — nothing to sign")
-        return
 
-    from contextunity.core.sdk.prompt_integrity import sign_prompt
+def _stamp_node(node: JsonDict, item: NodePrompts, backend: HmacBackend | None) -> int:
+    """Write prompt versions onto ``node``, plus a signature when ``backend`` signs.
+
+    Returns:
+        int: Number of prompts stamped.
+    """
+    from contextunity.core.sdk.prompt_integrity import compute_prompt_version, sign_prompt
+
+    if item.prompt:
+        node["prompt_version"] = compute_prompt_version(item.prompt)
+        if backend is None:
+            node.pop("prompt_signature", None)
+        else:
+            node["prompt_signature"] = sign_prompt(item.prompt, backend)
+    if item.variants:
+        node["prompt_variants_versions"] = {key: compute_prompt_version(text) for key, text in item.variants}
+    return bool(item.prompt) + len(item.variants)
+
+
+def sign_prompt_integrity(
+    manifest_dict: JsonDict,
+    project_id: str,
+    *,
+    resolved_prompts: ResolvedPrompts = (),
+) -> None:
+    """Version node prompts and, without Shield, sign them.
+
+    Args:
+        manifest_dict: The manifest dictionary; node entries are updated in-place.
+        project_id: The identifier of the project.
+        resolved_prompts: Prompt content resolved from node refs.
+
+    Raises:
+        ConfigurationError: If Shield is disabled, prompts exist, and no
+            signing secret is configured.
+    """
     from contextunity.core.signing import HmacBackend
 
-    backend = HmacBackend(project_id, platform_secret)
-    signed_count = 0
+    graph = _router_graph(manifest_dict)
+    if graph is None or not _keyed_graphs(graph):
+        return
 
-    for config, nodes in graph_entries:
-        for node in nodes:
-            node_name = get_str(node, "name")
-            if not node_name:
-                continue
+    node_prompts = _node_prompts(manifest_dict, resolved_prompts)
+    backend: HmacBackend | None = None
+    if not _manifest_shield_enabled(manifest_dict):
+        platform_secret = _platform_signing_secret()
+        if not platform_secret:
+            # Fail closed: a manifest that ships LLM prompts MUST sign them, or the
+            # runtime cannot tamper-check them (infra-level prompt injection).
+            if any(item.prompt or item.variants for _, item in node_prompts):
+                from contextunity.core.exceptions import ConfigurationError
 
-            prompt_key = f"{node_name}_prompt"
-            prompt_value = get_str(config, prompt_key)
-            if prompt_value:
-                node["prompt_version"] = compute_prompt_version(prompt_value)
-                node["prompt_signature"] = sign_prompt(prompt_value, backend)
-                signed_count += 1
+                raise ConfigurationError(
+                    f"Project '{project_id}' manifest defines LLM prompt(s) but CU_PLATFORM_SECRET "
+                    "is not set. Prompt-integrity signing is mandatory when prompts are present: "
+                    "set CU_PLATFORM_SECRET (no-Shield) or enable services.shield.enabled. "
+                    "Refusing to register unsigned prompts (fail-closed — WS-9)."
+                )
+            logger.debug("No CU_PLATFORM_SECRET and no signable prompts — nothing to sign")
+            return
+        backend = HmacBackend(project_id, platform_secret)
 
-            sub_prompts_key = f"{node_name}_sub_prompts"
-            sub_prompts_dict = get_json_dict(config, sub_prompts_key)
-            if sub_prompts_dict:
-                node["prompt_variants_versions"] = {}
-                for sub_key, sub_text in sub_prompts_dict.items():
-                    if isinstance(sub_text, str):
-                        node["prompt_variants_versions"][sub_key] = compute_prompt_version(sub_text)
-                        signed_count += 1
+    versioned_count = sum(_stamp_node(node, item, backend) for node, item in node_prompts)
 
-    if signed_count:
-        logger.info("Signed %d prompt(s) for project '%s'", signed_count, project_id)
+    if versioned_count:
+        logger.info(
+            "%s %d prompt(s) for project '%s'",
+            "Versioned Shield-backed" if backend is None else "Signed",
+            versioned_count,
+            project_id,
+        )
 
 
-def extract_node_prompts(manifest_dict: JsonDict) -> dict[str, str]:
+def extract_node_prompts(
+    manifest_dict: JsonDict,
+    *,
+    resolved_prompts: ResolvedPrompts = (),
+) -> dict[str, str]:
     """Return prompt texts keyed for Shield publish.
 
     Keys are the path suffix after ``{project_id}/prompts/``:
 
-    - Multi-graph map: ``{graph_key}/{node_name}`` → full path
-      ``{project_id}/prompts/{graph_key}/{node_name}``.
-    - Legacy top-level ``graph.nodes``: ``{node_name}`` (flat path, dual-read
-      at runtime still works).
+    - Multi-graph map: ``{graph_key}/{node_name}``.
+    - Legacy top-level ``graph.nodes``: ``{node_name}``.
 
+    Variant prompts append ``/{variant}`` to their node's key.
     Same node name in two graphs is allowed and does not collide.
     """
-    graph = _router_graph(manifest_dict)
-    if graph is None:
-        return {}
-
-    # (graph_key_or_None, config, nodes)
-    graph_entries: list[tuple[str | None, JsonDict, list[JsonDict]]] = []
-    if "nodes" in graph:
-        graph_entries.append((None, dict(get_json_dict(graph, "config")), get_json_dict_list(graph, "nodes")))
-    else:
-        for graph_key in sorted(graph):
-            entry_dict = _as_json_dict(graph.get(graph_key))
-            if entry_dict is not None and "nodes" in entry_dict:
-                graph_entries.append(
-                    (
-                        graph_key,
-                        dict(get_json_dict(entry_dict, "config")),
-                        get_json_dict_list(entry_dict, "nodes"),
-                    )
-                )
-
     prompts: dict[str, str] = {}
-    for graph_key, config, nodes in graph_entries:
-        for node in nodes:
-            node_name = get_str(node, "name")
-            if not node_name:
-                continue
-            prompt_value = get_str(config, f"{node_name}_prompt")
-            if not prompt_value:
-                continue
-            # Path suffix under {project_id}/prompts/
-            key = f"{graph_key}/{node_name}" if graph_key else node_name
-            prompts[key] = prompt_value
+    for _, item in _node_prompts(manifest_dict, resolved_prompts):
+        key = f"{item.graph_key}/{item.node_name}" if item.graph_key else item.node_name
+        if item.prompt:
+            prompts[key] = item.prompt
+        for variant, text in item.variants:
+            prompts[f"{key}/{variant}"] = text
     return prompts
+
+
+def attach_resolved_prompts_to_bundle(
+    bundle: RouterRegistrationBundle,
+    resolved_prompts: ResolvedPrompts,
+) -> None:
+    """Project resolved prompts onto bundle graph config for no-Shield Router reads.
+
+    Sets ``<node>_prompt`` and ``<node>_sub_prompts`` on the owning graph.
+    """
+    for item in resolved_prompts:
+        entry = bundle.graph.get(item.graph_key or "")
+        config = entry.get("config") if is_object_dict(entry) else None
+        if not is_object_dict(config):
+            continue
+        if item.prompt:
+            config[f"{item.node_name}_prompt"] = item.prompt
+        if item.variants:
+            config[f"{item.node_name}_sub_prompts"] = dict(item.variants)
+
+
+def _strip_referenced_prompts(config: dict[str, object], node: dict[str, object]) -> None:
+    """Drop the graph config text that ``node`` supplies by reference."""
+    node_name = node.get("name")
+    if not isinstance(node_name, str):
+        return
+    for ref_field, suffix in (("prompt_ref", "prompt"), ("prompt_variants_ref", "sub_prompts")):
+        ref = node.get(ref_field)
+        if isinstance(ref, str) and ref.strip():
+            config.pop(f"{node_name}_{suffix}", None)
 
 
 def sanitize_router_registration_bundle(bundle: RouterRegistrationBundle) -> None:
     """Remove Shield-resolved prompt text before Router registration.
 
-    Prompt text remains in the bundle when a node has no non-blank
-    ``prompt_ref``. Malformed graph entries are left untouched.
+    Main and variant text remain in the bundle when a node has no non-blank
+    ``prompt_ref`` or ``prompt_variants_ref`` respectively. Malformed graph
+    entries are left untouched.
     """
     graph_raw: object = bundle.graph
     if not is_object_dict(graph_raw):
@@ -507,12 +494,8 @@ def sanitize_router_registration_bundle(bundle: RouterRegistrationBundle) -> Non
         if not is_object_dict(config) or not is_object_list(nodes):
             continue
         for node_raw in nodes:
-            if not is_object_dict(node_raw):
-                continue
-            node_name = node_raw.get("name")
-            prompt_ref = node_raw.get("prompt_ref")
-            if isinstance(node_name, str) and isinstance(prompt_ref, str) and prompt_ref.strip():
-                config.pop(f"{node_name}_prompt", None)
+            if is_object_dict(node_raw):
+                _strip_referenced_prompts(config, node_raw)
 
 
 _resolve_prompt_refs = resolve_prompt_refs

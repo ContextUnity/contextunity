@@ -169,8 +169,8 @@ def test_atomic_writer_sets_owner_only_mode_before_writing_and_refuses_symlinks(
         def flush(self) -> None:
             self._inner.flush()
 
-    monkeypatch.setattr(atomic_io.os, "chmod", recording_chmod)
-    monkeypatch.setattr(atomic_io.tempfile, "NamedTemporaryFile", _WrappedTemp)
+    monkeypatch.setattr(os, "chmod", recording_chmod)
+    monkeypatch.setattr(tempfile, "NamedTemporaryFile", _WrappedTemp)
 
     target = tmp_path / "secret.json"
     atomic_io.write_atomic_text(target, '{"ok": true}\n')
@@ -202,7 +202,7 @@ def test_save_and_clear_profile_write_atomically_with_mode_0600(
     def failing_replace(_src: Path, _dst: Path) -> None:
         raise OSError("simulated crash during os.replace")
 
-    monkeypatch.setattr(atomic_io.os, "replace", failing_replace)
+    monkeypatch.setattr(os, "replace", failing_replace)
     with pytest.raises(OSError, match="simulated crash"):
         save_profile("local", _sample_profile("tok-new"))
 

@@ -160,6 +160,7 @@ def test_contextunity_core_wheel_ships_isolated_testing_sdk(tmp_path: Path) -> N
         assert len(metadata_paths) == 1, f"Expected one METADATA file, found {metadata_paths}"
         metadata_text = archive.read(metadata_paths[0]).decode("utf-8")
     assert {
+        "contextunity/core/py.typed",
         "contextunity/core/testing/__init__.py",
         "contextunity/core/testing/auth.py",
         "contextunity/core/testing/bundle.py",
