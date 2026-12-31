@@ -20,7 +20,13 @@ owners:
   - packages/core/src/contextunity/core/sdk/bootstrap/api.py
   - packages/core/src/contextunity/core/manifest/router.py
   - packages/core/src/contextunity/core/py.typed
+  - packages/core/src/contextunity/core/engrams.py
   - packages/core/tests/test_bootstrap_prompt_refs.py
+  - packages/core/tests/test_ed25519.py
+  - packages/core/tests/test_operator_auth.py
+  - packages/core/tests/test_tokens.py
+  - services/router/tests/unit/test_ner_transformer.py
+  - tests/integration_inproc/brain/test_knowledge_handlers_search_inproc.py
   - tests/contracts/test_core_testing_distribution_contract.py
   - services/router/src/contextunity/router/service/mixins/stream.py
   - services/router/src/contextunity/router/modules/observability/astream_tracer_replay.py
@@ -124,7 +130,13 @@ scope:
   - packages/core/src/contextunity/core/sdk/bootstrap/api.py
   - packages/core/src/contextunity/core/manifest/router.py
   - packages/core/src/contextunity/core/py.typed
+  - packages/core/src/contextunity/core/engrams.py
   - packages/core/tests/test_bootstrap_prompt_refs.py
+  - packages/core/tests/test_ed25519.py
+  - packages/core/tests/test_operator_auth.py
+  - packages/core/tests/test_tokens.py
+  - services/router/tests/unit/test_ner_transformer.py
+  - tests/integration_inproc/brain/test_knowledge_handlers_search_inproc.py
   - tests/contracts/test_core_testing_distribution_contract.py
 status: planned
 invariants:

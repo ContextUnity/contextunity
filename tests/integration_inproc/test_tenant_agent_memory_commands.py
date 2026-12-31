@@ -32,13 +32,6 @@ _FIXTURES = (
 )
 
 
-_SYNAPSES_GATE_DEFECT = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="DEF-009: the synapses command group does not render disabled Brain feature gates",
-)
-
-
 def _synapses_json(brain_addr: str, *argv: str) -> JsonDict:
     """Run one ``memory synapses`` command that must succeed and return its JSON output."""
     from contextunity.cli.main import app
@@ -82,14 +75,12 @@ class TestTenantCommands:
             "synapses.enabled",
             "CU_BRAIN_SYNAPSES_ENABLED",
             id="query",
-            marks=_SYNAPSES_GATE_DEFECT,
         ),
         pytest.param(
             ("memory", "synapses", "record", "--agent-id", "agent-cli", "--action-type", "tool_call"),
             "synapses.enabled",
             "CU_BRAIN_SYNAPSES_ENABLED",
             id="record",
-            marks=_SYNAPSES_GATE_DEFECT,
         ),
         pytest.param(("debug", "cases"), "udb.enabled", "CU_BRAIN_UDB_ENABLED", id="debug-cases"),
     ],

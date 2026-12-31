@@ -14,6 +14,7 @@ from contextunity.cli.commands.cell_edges import cell_edges_app
 from contextunity.cli.commands.cells import cells_app
 from contextunity.cli.commands.engrams import engrams_app
 from contextunity.cli.commands.retrieve import retrieve_app
+from contextunity.cli.feature_gates import FeatureGateGroup
 from contextunity.core.narrowing import as_str_list
 from contextunity.core.types import JsonDict
 from rich.console import Console
@@ -28,6 +29,7 @@ synapses_app = typer.Typer(
     name="synapses",
     help="BrainSynapse record/query/update-q commands.",
     no_args_is_help=True,
+    cls=FeatureGateGroup,
 )
 outcomes_app = typer.Typer(
     name="outcomes",

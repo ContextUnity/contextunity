@@ -88,7 +88,7 @@ def _local_execution_client(
 ) -> CLIClient:
     """Return a client that forwards a freshly minted local execution bearer for ``graph``.
 
-    The platform-bound operator credential is exchanged only when no ``--token``
+    The platform-bound operator credential is exchanged only when no ``--token-file``
     override is given and ``local_execution_signer`` admits the stored profile for
     its Brain target and the loopback Router target. The graph id is
     ``<project>:<graph>`` or ``project:<project>:<graph>`` with every segment
@@ -119,7 +119,7 @@ def _local_execution_client(
         )
         console.print(
             "  Router graph execution requires a token bound to the graph's project and scoped to one tenant "
-            + "with router:execute (ADR-0017); supply it through --token or CU_TOKEN.",
+            + "with router:execute (ADR-0017); supply it through --token-file or CU_TOKEN.",
             soft_wrap=True,
         )
         raise typer.Exit(1)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -104,7 +105,8 @@ class TestAgentCommands:
         assert result.exit_code == 1
         assert isinstance(result.exception, SystemExit), repr(result.exception)
         assert "platform-bound and cannot execute a graph" in result.output
-        assert "--token or CU_TOKEN" in result.output
+        assert "--token-file or CU_TOKEN" in result.output
+        assert re.search(r"--token(?!-file)\b", result.output) is None
         assert "Traceback" not in result.output
         assert router_clients == []
 
