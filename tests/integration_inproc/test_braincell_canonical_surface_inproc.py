@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from pathlib import Path
+from threading import Event
 from uuid import UUID
 
 import pytest
@@ -28,6 +30,7 @@ from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.sdk import BrainClient
 from contextunity.core.types import ContextUnitPayload, JsonValue
 
+from tests.integration_inproc import router_shield_client_grpc_support as shield_support
 from tests.integration_inproc.brain.harness import BrainHarness
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
@@ -257,10 +260,33 @@ async def test_ingest_document_rejects_payload_tenant_spoofing(
                 tenant_id="tenant-a",
                 query_text="must not persist",
                 scope=SearchScope(mode="tenant"),
-                cell_kinds=("documentation",),
-                source_types=("documentation",),
                 limit=5,
             )
         ).require_applied()
 
     assert persisted == ()
+
+
+def test_shield_harness_start_timeout_leaves_no_live_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    release, finished = Event(), Event()
+    run_worker = shield_support.ShieldGrpcHarness._run  # pyright: ignore[reportPrivateUsage] -- holds the worker
+
+    def held_worker(harness: shield_support.ShieldGrpcHarness) -> None:
+        _ = release.wait(timeout=5)
+        run_worker(harness)
+        finished.set()
+
+    monkeypatch.setattr(shield_support.ShieldGrpcHarness, "_run", held_worker)
+    monkeypatch.setattr(shield_support, "_LIVENESS_TIMEOUT_S", 0.05)
+    harness = shield_support.ShieldGrpcHarness(str(tmp_path / "shield.db"))
+    try:
+        with pytest.raises(RuntimeError, match="never signalled readiness"):
+            harness.start()
+        monkeypatch.setattr(shield_support, "_LIVENESS_TIMEOUT_S", 5.0)
+        release.set()
+        assert finished.wait(timeout=5), "timed-out harness left its server running"
+        with pytest.raises(RuntimeError, match="did not start"):
+            _ = harness.endpoint
+    finally:
+        release.set()
+        harness.close()

@@ -218,6 +218,18 @@ def pytest_command(*arguments: str, all_packages: bool = True, timeout: str | No
     ]
 
 
+def _router_inproc_command(extra: Sequence[str]) -> list[str]:
+    """Select Router's in-process transport suites, which need no Docker or Redis."""
+    modules = sorted((ROOT / "tests/integration_inproc").glob("test_router_*.py"))
+    return pytest_command(
+        "tests/integration_inproc/router",
+        *(module.relative_to(ROOT).as_posix() for module in modules),
+        "-m",
+        "inproc and not integration_live and not slow",
+        *extra,
+    )
+
+
 def run_owners(
     owners: Sequence[str],
     *,
@@ -256,11 +268,14 @@ def run_owners(
     }
     failed = False
     for owner in owners:
-        command, cwd = commands[owner]
-        code = run(command, environment=environment, cwd=cwd)
-        failed |= code != 0
-        if code and not keep_going:
-            return code
+        selected = [commands[owner]]
+        if owner == "router":
+            selected.append((_router_inproc_command(extra), ROOT))
+        for command, cwd in selected:
+            code = run(command, environment=environment, cwd=cwd)
+            failed |= code != 0
+            if code and not keep_going:
+                return code
     return int(failed)
 
 

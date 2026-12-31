@@ -63,6 +63,7 @@ owners:
   - infrastructure/ansible/roles/redis/
   - infrastructure/ansible/roles/cu_service/
   - infrastructure/ansible/tests/test_security_deployment.py
+  - tests/test_infrastructure_operational_contracts.py
   - docs/specs/audit/AUD-001-platform-deferred-defects.md
 invariants:
   - "INV-BOOTSTRAP-PROMPT-REF-PARITY: Manifests declaring prompt_ref and prompt_variants_ref validate cleanly against RouterGraphConfig, upload all prompts and variants to Shield when Shield is enabled while stripping prompt text from the Router registration bundle, and pass prompts directly when Shield is disabled."
@@ -76,7 +77,7 @@ acceptance_criteria:
   - "AC-2 (DEF-011, DEF-017, AUD-002 U2-059): GIVEN a compiled Router graph with runtime_evidence_v1 enabled and disabled WHEN StreamAgent executes THEN each node transitions once without INVALID_ARGUMENT; GIVEN an unauthenticated ToolExecutorStream call or a post-auth reader AbortError (e.g. duplicate executor_ready) THEN unconditional cleanup unregisters the executor and untracks the stream with zero leaks into drain_all."
   - "AC-3 (DEF-009, DEF-010): GIVEN Brain disabled WHEN contextunity memory synapses record|query run THEN exit code 1 and config remedy render cleanly (un-xfailing P-306 rows); agent run refusal names --token-file."
   - "AC-4 (DEF-012..DEF-015, AUD-002 U2-062): GIVEN local test gate, in-proc suites, and live Router tests WHEN executed under load or with guards mutated THEN all wall-clock upper-bound flakes are replaced by structural bounds (0 hits on ARCH-TEST-NO-WALL-CLOCK-UPPER-BOUND), all 4 security tests fail when their guard is removed, local Router lane runs the 11 in-proc Router cases, test_gate_live.py passes Compose env to ps/port, live tests clean up Redis db 15 keys, RouterHarness/conftest clears graph_registry and _brain_clients, and docs/architecture/testing-standards.md aligns with TESTS.md."
-  - "AC-5 (DEF-007, DEF-008): GIVEN infrastructure/scripts/generate-certs.sh, inventory postgres_dsn, and Ansible roles (temporal, postgres, redis, cu_service) WHEN certificates are generated and deployment templates rendered THEN per-host client certs, Redis SAN cert, and PostgreSQL CA cert are issued, inventory postgres_dsn enforces sslmode=verify-full, Temporal runs temporal-server with frontend mTLS/auth rather than start-dev, and worker.yml.j2 sets temporal_tls_enabled and CA/client cert paths."
+  - "AC-5 (DEF-007, DEF-008): GIVEN infrastructure/scripts/generate-certs.sh, inventory postgres_dsn, and Ansible roles (temporal, postgres, redis, cu_service) WHEN certificates are generated and deployment templates rendered THEN per-host client certs, Redis SAN cert, and PostgreSQL CA cert are issued, inventory postgres_dsn enforces sslmode=verify-full, Temporal runs temporal-server with CA-verified frontend/internode mTLS (requireClientAuth) rather than start-dev (per-request JWT authorizer + Worker JWT auth deferred to follow-up), tests/test_infrastructure_operational_contracts.py verifies bindOnIP, and worker.yml.j2 sets temporal_tls_enabled and CA/client cert paths."
 required_skills:
   - acdd
   - contract-planning
@@ -251,7 +252,7 @@ Close `DEF-012`, `DEF-013`, `DEF-014`, and `DEF-015`.
 ```yaml
 task_ref: infra-temporal-mtls-and-pki-certs
 target: "Extend platform PKI to issue per-host client, Redis SAN, and PostgreSQL CA server certs with sslmode=verify-full (DEF-008) and replace Temporal start-dev with mTLS-authenticated temporal-server (DEF-007)"
-contract_revision: 1
+contract_revision: 2
 max_net_loc: 450
 depends_on: []
 tags: [default]
@@ -263,17 +264,18 @@ scope:
   - infrastructure/ansible/roles/redis/
   - infrastructure/ansible/roles/cu_service/
   - infrastructure/ansible/tests/test_security_deployment.py
+  - tests/test_infrastructure_operational_contracts.py
 status: planned
 invariants:
   - "INV-INFRA-AUTHENTICATED-STORES"
 acceptance_criteria:
   - "GIVEN infrastructure/scripts/generate-certs.sh WHEN executed for an inventory of hosts THEN it issues per-host clients/<host>.{crt,key}, a Redis server cert carrying cu_redis_host SANs, and a CA-signed PostgreSQL server cert, and the inventory postgres_dsn enforces sslmode=verify-full."
-  - "GIVEN infrastructure/ansible/roles/temporal/ and roles/cu_service/templates/worker.yml.j2 WHEN deployed THEN temporal-server runs with frontend mTLS and authorization YAML (zero start-dev usage) and worker.yml.j2 sets temporal_tls_enabled and CA/client cert paths."
+  - "GIVEN infrastructure/ansible/roles/temporal/ and roles/cu_service/templates/worker.yml.j2 WHEN deployed THEN temporal-server runs with CA-verified frontend/internode mTLS (requireClientAuth, zero start-dev usage; per-request JWT authorizer + Worker JWT auth deferred to follow-up), tests/test_infrastructure_operational_contracts.py asserts bindOnIP, and worker.yml.j2 sets temporal_tls_enabled and CA/client cert paths."
 subtasks:
   - subtask_ref: platform-pki-per-host-and-store-certs
     title: "Extend generate-certs.sh, inventory postgres_dsn, and postgres/redis/cu_service roles for per-host client, Redis SAN, and Postgres CA certs with sslmode=verify-full"
   - subtask_ref: temporal-frontend-mtls-and-auth
-    title: "Replace temporal server start-dev with temporal-server mTLS/auth YAML config and set temporal_tls_enabled + CA/client cert paths in worker.yml.j2"
+    title: "Replace temporal server start-dev with temporal-server frontend/internode mTLS YAML config, update test_infrastructure_operational_contracts.py bindOnIP check, and set temporal_tls_enabled + CA/client cert paths in worker.yml.j2"
 ```
 
 Close `DEF-007` and `DEF-008` in one cohesive infrastructure security task with

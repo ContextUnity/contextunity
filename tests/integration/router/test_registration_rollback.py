@@ -24,6 +24,7 @@ from contextunity.core.types import JsonDict
 from contextunity.router.core.config import RouterConfig
 
 from .registration_support import registration_server
+from .test_register_manifest_foreign_project import delete_registration_keys
 
 
 @pytest.fixture(autouse=True)
@@ -99,19 +100,22 @@ async def test_register_manifest_rolls_back_partial_two_graph_compilation_and_re
         },
     )
 
-    async with registration_server(live_router_config) as address:
-        async with grpc.aio.insecure_channel(address) as channel:
-            client = router_pb2_grpc.RouterServiceStub(channel)
-            await client.RegisterManifest(
-                ContextUnit(payload={"bundle": baseline_bundle}).to_protobuf(contextunit_pb2),
-                metadata=metadata,
-            )
-            baseline = await _read_graphs(channel, project_id=project_id, metadata=metadata)
-            with pytest.raises(grpc.aio.AioRpcError):
+    try:
+        async with registration_server(live_router_config) as address:
+            async with grpc.aio.insecure_channel(address) as channel:
+                client = router_pb2_grpc.RouterServiceStub(channel)
                 await client.RegisterManifest(
-                    ContextUnit(payload={"bundle": failed_bundle}).to_protobuf(contextunit_pb2),
+                    ContextUnit(payload={"bundle": baseline_bundle}).to_protobuf(contextunit_pb2),
                     metadata=metadata,
                 )
-            readback = await _read_graphs(channel, project_id=project_id, metadata=metadata)
+                baseline = await _read_graphs(channel, project_id=project_id, metadata=metadata)
+                with pytest.raises(grpc.aio.AioRpcError):
+                    await client.RegisterManifest(
+                        ContextUnit(payload={"bundle": failed_bundle}).to_protobuf(contextunit_pb2),
+                        metadata=metadata,
+                    )
+                readback = await _read_graphs(channel, project_id=project_id, metadata=metadata)
+    finally:
+        await delete_registration_keys(live_router_config.redis.url, project_id)
 
     assert readback == baseline

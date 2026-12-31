@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from contextunity.core.exceptions import SecurityError
+from contextunity.core.exceptions import SecurityError, TamperDetectedError
 
 from contextunity.router.core.context import reset_current_access_token, set_current_access_token
 from contextunity.router.cortex.prompt_source import resolve_node_prompt
@@ -36,6 +36,21 @@ def test_shield_enabled_prompt_rejects_invalid_tenant_scope(
             )
     finally:
         reset_current_access_token(token_ref)
+
+
+@pytest.mark.parametrize("shield_value", ["", None])
+@pytest.mark.ordinary
+def test_shield_enabled_empty_prompt_never_falls_back_to_manifest(
+    shield_value: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def empty_secret(path: str, *, tenant_id: str) -> str | None:
+        del path, tenant_id
+        return shield_value
+
+    monkeypatch.setattr("contextunity.router.service.shield_client.shield_get_secret", empty_secret)
+
+    with pytest.raises(TamperDetectedError, match="no canonical prompt"):
+        resolve_node_prompt(_state(), "planner", "Injected manifest prompt")
 
 
 @pytest.mark.ordinary

@@ -21,7 +21,9 @@ manual `export BRAIN_TEST_DSN=…` as the primary path.
 To prevent fragile test suites and reduce test maintenance overhead:
 - **Assert Behavior**: Test what the system *does*, not what it *says*. Assert on side effects, returned structures, schema compliance, or specific exception classes raised.
 - **Avoid Message Assertions**: Never assert on the exact string content of error messages or logs, unless verifying distinct error paths that raise the identical exception type. In such cases, use short keywords in the `match=` parameter.
-- **Failures Fail Openly**: Avoid wrapping assertion assertions in try/except blocks; let exceptions bubble up naturally to provide clean tracebacks.
+- **Failures Fail Openly**: Avoid wrapping assertions in try/except blocks; let exceptions bubble up naturally to provide clean tracebacks.
+- **No wall-clock upper bounds**: Unit and in-process tests prove deadlines and limits structurally (the deadline error is raised while the blocker still holds, concurrency maxima stay within limits). Latency budgets belong in explicit `slow` benchmarks (`ARCH-TEST-NO-WALL-CLOCK-UPPER-BOUND`). A generous liveness timeout that only stops a hang is allowed.
+- **No process-state leaks**: Each test leaves process globals as it found them. An autouse fixture in [`tests/integration_inproc/conftest.py`](../../tests/integration_inproc/conftest.py) restores `graph_registry` and closes cached Router `BrainClient` entries.
 
 ---
 
@@ -53,7 +55,13 @@ Regularly prune the test suite to keep execution times fast and code paths reada
 - Mutation testing is a targeted confidence tool for high-risk policy,
   authentication, security, and branching logic; it is not an unconditional
   gate for every module.
-- Required lanes remain those defined by [`TESTS.md`](../../TESTS.md).
+- Required lanes remain those defined by [`TESTS.md`](../../TESTS.md). The
+  `router` owner of `scripts/test_gate.py` runs the ordinary Router suite and
+  then the local in-process Router suites, excluding `integration_live` and `slow`.
+  The TOON evaluation suite needs its locked Node dependencies:
+  `npm --prefix services/router/tests/toon_reference ci`.
+- Security guards need a mutation proof: the covering test fails when the guard
+  is broken, as described in [`TESTS.md`](../../TESTS.md#mutation-proof-build-self-check--review-gate).
 - See [mutation-testing.md](../runbooks/mutation-testing.md) for the supported
   changed-code workflow and interpretation rules.
 

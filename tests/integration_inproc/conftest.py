@@ -35,6 +35,26 @@ def inproc_auth_isolation(inproc_auth_env: None) -> None:
     _ = inproc_auth_env
 
 
+@pytest.fixture(autouse=True)
+async def inproc_router_state_isolation() -> AsyncIterator[None]:
+    """Leave Router's process-global graph registry and BrainClient cache as found."""
+    from contextunity.router.core.registry import graph_registry
+    from contextunity.router.modules.tools import brain_trace_tools
+
+    graphs_before = set(graph_registry.list_keys())
+    try:
+        yield
+    finally:
+        for key in set(graph_registry.list_keys()) - graphs_before:
+            _ = graph_registry.unregister(key)
+        cache = brain_trace_tools._brain_clients  # pyright: ignore[reportPrivateUsage]
+        clients = list(cache.values())
+        cache.clear()
+        brain_trace_tools._brain_client_token_ids.clear()  # pyright: ignore[reportPrivateUsage]
+        for client in clients:
+            await client.close()
+
+
 if TYPE_CHECKING:
     from contextunity.brain.core.config import BrainConfig
     from contextunity.router.core.config import RouterConfig

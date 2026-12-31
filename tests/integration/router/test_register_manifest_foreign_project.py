@@ -22,8 +22,22 @@ from contextunity.core.signing import HmacBackend, reset_signing_backend, set_si
 from contextunity.core.tokens import ProjectBound
 from contextunity.core.types import JsonDict
 from contextunity.router.core.config import get_core_config as get_router_config
+from contextunity.router.service.registration_redis import (
+    AsyncRegistrationRedisClient,
+    RegistrationRedisStore,
+)
 
 from .registration_support import registration_server
+
+
+async def delete_registration_keys(redis_url: str, project_id: str) -> None:
+    """Remove every Redis key that RegisterManifest wrote for one test project."""
+    client = AsyncRegistrationRedisClient(redis_url)
+    try:
+        key = RegistrationRedisStore(client).project_key(project_id)
+        _ = await client.delete(key, f"{key}:hash", f"{key}:sidecar")
+    finally:
+        await client.aclose()
 
 
 @pytest.fixture(autouse=True)
@@ -97,20 +111,24 @@ async def test_register_manifest_rejects_foreign_project_or_tenant_without_mutat
     )
     bundle = _bundle(project_id, tenant_id)
 
-    async with registration_server(get_router_config()) as address:
-        async with grpc.aio.insecure_channel(address) as channel:
-            client = router_pb2_grpc.RouterServiceStub(channel)
-            await client.RegisterManifest(
-                ContextUnit(payload={"bundle": bundle}).to_protobuf(contextunit_pb2),
-                metadata=valid_metadata,
-            )
-            baseline = await _read_graphs(channel, project_id=project_id, metadata=valid_metadata)
-            with pytest.raises(grpc.aio.AioRpcError) as exc:
+    config = get_router_config()
+    try:
+        async with registration_server(config) as address:
+            async with grpc.aio.insecure_channel(address) as channel:
+                client = router_pb2_grpc.RouterServiceStub(channel)
                 await client.RegisterManifest(
                     ContextUnit(payload={"bundle": bundle}).to_protobuf(contextunit_pb2),
-                    metadata=denied_metadata,
+                    metadata=valid_metadata,
                 )
-            readback = await _read_graphs(channel, project_id=project_id, metadata=valid_metadata)
+                baseline = await _read_graphs(channel, project_id=project_id, metadata=valid_metadata)
+                with pytest.raises(grpc.aio.AioRpcError) as exc:
+                    await client.RegisterManifest(
+                        ContextUnit(payload={"bundle": bundle}).to_protobuf(contextunit_pb2),
+                        metadata=denied_metadata,
+                    )
+                readback = await _read_graphs(channel, project_id=project_id, metadata=valid_metadata)
+    finally:
+        await delete_registration_keys(config.redis.url, project_id)
 
     assert exc.value.code() is grpc.StatusCode.PERMISSION_DENIED
     assert readback == baseline

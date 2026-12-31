@@ -138,7 +138,9 @@ def postgres_context(
             environment=docker_environment,
         ).returncode:
             raise RuntimeError("isolated PostgreSQL did not start")
-        container = docker_command(*compose, "ps", "--quiet", "isolated-postgres", capture=True).stdout.strip()
+        container = docker_command(
+            *compose, "ps", "--quiet", "isolated-postgres", capture=True, environment=docker_environment
+        ).stdout.strip()
         if not container:
             raise RuntimeError("isolated PostgreSQL container is unavailable")
         for _ in range(30):
@@ -152,7 +154,9 @@ def postgres_context(
             time.sleep(1)
         else:
             raise RuntimeError("isolated PostgreSQL health check timed out")
-        address = docker_command(*compose, "port", "isolated-postgres", "5432", capture=True).stdout.strip()
+        address = docker_command(
+            *compose, "port", "isolated-postgres", "5432", capture=True, environment=docker_environment
+        ).stdout.strip()
         match = re.fullmatch(r"127\.0\.0\.1:(\d+)", address)
         if match is None:
             raise RuntimeError("isolated PostgreSQL loopback port is unavailable")

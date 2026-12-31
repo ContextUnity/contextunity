@@ -204,6 +204,27 @@ def test_run_owners_keeps_integration_out_of_ordinary_pytest(
     assert any("--ignore=tests/integration" in command for command in commands)
 
 
+def test_router_owner_adds_the_local_inproc_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    commands: list[tuple[str, ...]] = []
+    monkeypatch.setattr(test_gate, "uv", lambda: ["uv", "run"])
+
+    def capture(command: list[str], **_kwargs: object) -> int:
+        commands.append(tuple(command))
+        return 0
+
+    monkeypatch.setattr(test_gate, "run", capture)
+
+    assert test_gate.run_owners(("router",), keep_going=False, extra=("--collect-only",)) == 0
+
+    ordinary, inproc = commands
+    assert "services/router/tests" in ordinary
+    assert test_gate.MARKERS in ordinary
+    assert "tests/integration_inproc/router" in inproc
+    assert "tests/integration_inproc/test_router_inproc_grpc.py" in inproc
+    assert "inproc and not integration_live and not slow" in inproc
+    assert "--collect-only" in inproc
+
+
 def test_django_package_has_a_focused_test_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     commands: list[tuple[str, ...]] = []
     monkeypatch.setattr(test_gate, "uv", lambda: ["uv", "run"])
@@ -447,7 +468,9 @@ def test_isolated_postgres_owns_one_project_and_always_cleans_up(
     ) -> subprocess.CompletedProcess[str]:
         del capture
         calls.append(arguments)
-        if environment is not None:
+        if arguments[0] == "compose":
+            # Compose validates the required password on every subcommand.
+            assert environment is not None and environment["CU_ISOLATED_POSTGRES_PASSWORD"], arguments
             docker_environments.append(environment)
         stdout = ""
         if "ps" in arguments:

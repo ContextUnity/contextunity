@@ -9,7 +9,12 @@ import grpc
 import pytest
 
 from contextunity.router.core.config.main import RouterConfig, reset_core_config, set_core_config
-from contextunity.router.service.shield_check import check_user_input
+from contextunity.router.service.shield_check import (
+    ShieldCheckTarget,
+    check_user_input,
+    get_shield_check_channel,
+    resolve_shield_check_target,
+)
 from contextunity.router.service.shield_client import shield_verify_secret
 
 from .shield_check_test_support import (
@@ -105,6 +110,28 @@ async def test_public_config_lifecycle_replaces_and_clears_shield_channel(
         assert restored.blocked is True
         assert reset.mode == "passthrough"
         assert shield_channel_recorder.targets == [first_url, first_url, second_url, restored_url]
+    finally:
+        await shield_channel_recorder.close()
+
+
+@pytest.mark.asyncio
+async def test_same_generation_url_change_never_returns_the_stale_channel(
+    shield_channel_recorder: ShieldChannelRecorder,
+    reset_router_config: None,
+) -> None:
+    first_url = "shield-a.internal:50054"
+    second_url = "shield-b.internal:50054"
+    set_core_config(RouterConfig(shield_url=first_url))
+    target = resolve_shield_check_target()
+
+    try:
+        first = get_shield_check_channel(target)
+        second = get_shield_check_channel(
+            ShieldCheckTarget(url=second_url, generation=target.generation)
+        )
+
+        assert second is not first
+        assert shield_channel_recorder.targets == [first_url, second_url]
     finally:
         await shield_channel_recorder.close()
 

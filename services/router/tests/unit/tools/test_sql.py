@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-import time
 
 import pytest
 from contextunity.core.types import JsonDict
@@ -46,7 +45,8 @@ class TestExecuteSqlTimeout:
                 # This is a test-controlled completion signal, not a
                 # cancellation request. The client deadline must return
                 # before this worker is allowed to finish.
-                executor_release_signal.wait()
+                # Bounded so an unenforced deadline fails below instead of hanging.
+                _ = executor_release_signal.wait(timeout=30)
             finally:
                 executor_finished.set()
             return {"columns": [], "rows": [], "row_count": 0}
@@ -55,20 +55,18 @@ class TestExecuteSqlTimeout:
             db_executor=_blocked_executor,
             statement_timeout_ms=50,
         )
-        start = time.monotonic()
         try:
             result = execute_sql("SELECT 1", config=cfg)
-            elapsed = time.monotonic() - start
 
             assert result.get("success") is False
             assert "timed out" in str(result.get("error", "")).lower()
-            assert executor_started.wait(timeout=1)
-            assert not executor_finished.is_set()
+            assert "after 50ms" in str(result.get("error", ""))
+            assert executor_started.wait(timeout=30)
             # The caller returns on the configured deadline, not after the
             # executor's test-controlled cleanup.
-            assert elapsed < 0.3
+            assert not executor_finished.is_set()
         finally:
             # _call_db_executor cannot interrupt a running Python thread.
             # Allow the test worker to finish, then join it in cleanup.
             executor_release_signal.set()
-            assert executor_finished.wait(timeout=1)
+            assert executor_finished.wait(timeout=30)

@@ -215,10 +215,11 @@ def test_heartbeat_stream_propagates_upstream_cancellation_from_empty_relay(
     )
     try:
         assert next(stream) == ("event", {"index": 0}, None)
-        started = time.monotonic()
         with pytest.raises(asyncio.CancelledError, match="upstream cancellation"):
             next(stream)
-        assert time.monotonic() - started < 1.0
+        # The relay is finished, not left waiting on an empty queue.
+        with pytest.raises(StopIteration):
+            next(stream)
     finally:
         stream.close()
 

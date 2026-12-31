@@ -8,7 +8,7 @@ import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
 from secrets import token_urlsafe
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 
 import grpc
 
@@ -33,6 +33,8 @@ from contextunity.shield.service.shield_service import ShieldService
 from services.router.tests.unit.cortex.prompt_source_test_support import PROJECT_ID, TENANT_ID
 
 PROMPT_PATH = f"{PROJECT_ID}/prompts/planner"
+# Only stops a hung server thread; readiness itself is signalled by ``_ready``.
+_LIVENESS_TIMEOUT_S = 30.0
 
 
 def router_config_for_shield_harness(endpoint: str, hmac_secret: str) -> RouterConfig:
@@ -179,6 +181,9 @@ class ShieldGrpcHarness:
             )
         self._ready = Event()
         self._stopped = Event()
+        # Guards the close request against the worker publishing its loop.
+        self._lifecycle_lock = Lock()
+        self._close_requested = False
         self._endpoint = ""
         self._loop: asyncio.AbstractEventLoop | None = None
         self._shutdown: asyncio.Event | None = None
@@ -198,9 +203,9 @@ class ShieldGrpcHarness:
 
     def start(self) -> None:
         self._thread.start()
-        if not self._ready.wait(timeout=1):
+        if not self._ready.wait(timeout=_LIVENESS_TIMEOUT_S):
             self.close()
-            raise RuntimeError("Shield gRPC server did not become ready within one second")
+            raise RuntimeError("Shield gRPC server never signalled readiness")
         if self._startup_error is not None:
             self.close()
             raise RuntimeError("Shield gRPC server failed to start") from self._startup_error
@@ -208,12 +213,15 @@ class ShieldGrpcHarness:
     def close(self) -> None:
         if self._stopped.is_set():
             return
-        loop = self._loop
-        shutdown = self._shutdown
+        with self._lifecycle_lock:
+            self._close_requested = True
+            loop = self._loop
+            shutdown = self._shutdown
         if loop is None or shutdown is None:
+            # The worker reads the request before publishing and never starts a server.
             return
         loop.call_soon_threadsafe(shutdown.set)
-        self._thread.join(timeout=1)
+        self._thread.join(timeout=_LIVENESS_TIMEOUT_S)
         assert not self._thread.is_alive()
         assert self._stopped.is_set()
 
@@ -253,8 +261,12 @@ class ShieldGrpcHarness:
             self._stopped.set()
 
     async def _serve(self) -> None:
-        self._loop = asyncio.get_running_loop()
-        self._shutdown = asyncio.Event()
+        with self._lifecycle_lock:
+            if self._close_requested:
+                self._stopped.set()
+                return
+            self._loop = asyncio.get_running_loop()
+            self._shutdown = asyncio.Event()
         server: grpc.aio.Server | None = None
         try:
             service = ShieldService(self._config)
