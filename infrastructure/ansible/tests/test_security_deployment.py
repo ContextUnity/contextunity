@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from contextunity.core.narrowing import as_json_dict, as_json_dict_list, as_str_list
 from contextunity.worker.config import WorkerConfig
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -681,9 +682,11 @@ def test_temporal_redeploy_completes_an_interrupted_schema_setup(tmp_path: Path)
     (tmp_path / "temporal_visibility.version").write_text("1.0\n", encoding="utf-8")
     schema = role_tasks("temporal")["Install and upgrade the Temporal SQL schema"]
     redirected = yaml.safe_load(yaml.safe_dump(schema).replace("/opt/temporal/bin/temporal-sql-tool", str(tool)))
+    for task in as_json_dict_list(redirected["block"]):
+        # The fixture host has no temporal account; the effective user is asserted separately.
+        assert (task.pop("become"), task.pop("become_user")) == (True, "temporal")
     tables_exist = [{"item": db, "query_result": [{"ready": True}]} for db in ("temporal", "temporal_visibility")]
     variables = {
-        "ansible_become": False,
         "temporal_db_address": "192.0.2.10",
         "vault_temporal_db_password": "secret",
         "temporal_schema": {"results": tables_exist},
@@ -698,12 +701,73 @@ def test_temporal_redeploy_completes_an_interrupted_schema_setup(tmp_path: Path)
     }
 
 
-@pytest.mark.parametrize("tls", [True, False])
-def test_worker_config_presents_its_client_certificate_to_temporal(tmp_path: Path, tls: bool) -> None:
+def test_temporal_executables_stay_outside_the_runtime_account() -> None:
+    tasks = role_tasks("temporal")
+    install = tasks["Create Temporal install directories"]
+    assert install["loop"] == ["/opt/temporal", "/opt/temporal/bin"]
+    modules = [
+        as_json_dict(install["file"]),
+        as_json_dict(tasks["Extract Temporal CLI"]["unarchive"]),
+        as_json_dict(tasks["Extract Temporal server"]["unarchive"]),
+    ]
+    assert all((module["owner"], module["group"], module["mode"]) == ("root", "root", "0755") for module in modules)
+    runtime_owned: set[str] = set()
+    for task in tasks.values():
+        file = as_json_dict(task.get("file"))
+        if file.get("owner") == "temporal":
+            runtime_owned.update(as_str_list(task.get("loop", [file["path"]])))
+    assert runtime_owned and not any(path.startswith("/opt/temporal") for path in runtime_owned)
+    schema = as_json_dict_list(tasks["Install and upgrade the Temporal SQL schema"]["block"])
+    assert [(task["become"], task["become_user"]) for task in schema] == [(True, "temporal")] * 2
+
+
+@pytest.mark.parametrize(
+    ("archive_task", "binaries"),
+    [
+        pytest.param("Extract Temporal server", ("temporal-server", "temporal-sql-tool"), id="server"),
+        pytest.param("Extract Temporal CLI", ("temporal",), id="cli"),
+    ],
+)
+def test_temporal_redeploy_installs_binaries_from_a_cached_archive(
+    tmp_path: Path, archive_task: str, binaries: tuple[str, ...]
+) -> None:
+    release, installed = tmp_path / "release", tmp_path / "bin"
+    release.mkdir()
+    installed.mkdir()
+    for name in binaries:
+        (release / name).write_text("pinned", encoding="utf-8")
+        (release / name).chmod(0o755)
+    archive = tmp_path / "release.tar.gz"
+    subprocess.run(["tar", "-czf", str(archive), "-C", str(release), *binaries], check=True)
+    # The checked archive is already cached, so the download reports no change on this run.
+    task = role_tasks("temporal")[archive_task]
+    task.pop("notify", None)
+    task["become"] = False
+    unarchive = as_json_dict(task["unarchive"])
+    unarchive.update(src=str(archive), dest=str(installed))
+    for key in ("owner", "group"):
+        unarchive.pop(key)  # chown needs root; ownership is asserted separately
+
+    def deploy(expected_changes: int) -> None:
+        run = run_tasks(tmp_path, [task], {})
+        assert run.returncode == 0, run.stdout + run.stderr
+        assert f"changed={expected_changes} " in run.stdout, run.stdout
+        assert {path.name: path.read_text(encoding="utf-8") for path in installed.iterdir()} == dict.fromkeys(
+            binaries, "pinned"
+        )
+
+    deploy(1)
+    deploy(0)
+    (installed / binaries[-1]).unlink()
+    deploy(1)
+
+
+@pytest.mark.parametrize("grpc_tls", [True, False])
+def test_worker_config_presents_its_client_certificate_to_temporal(tmp_path: Path, grpc_tls: bool) -> None:
     rendered = tmp_path / "worker.yml"
     template = {"src": str(ANSIBLE / "roles/cu_service/templates/worker.yml.j2"), "dest": str(rendered)}
     variables = {
-        "grpc_tls_enabled": tls,
+        "grpc_tls_enabled": grpc_tls,
         "service_ports": {"worker": 50052, "brain": 50051, "router": 50050, "shield": 50054},
         "ansible_default_ipv4": {"address": "192.0.2.23"},
         "log_level": "INFO",
@@ -715,8 +779,51 @@ def test_worker_config_presents_its_client_certificate_to_temporal(tmp_path: Pat
     assert run.returncode == 0, run.stdout + run.stderr
     config = WorkerConfig.model_validate(yaml.safe_load(rendered.read_text(encoding="utf-8")))
     certs = "/opt/contextunity/worker/certs"
-    assert config.temporal_tls_enabled is tls
-    assert config.temporal_tls_ca_cert == (f"{certs}/ca.crt" if tls else None)
-    assert config.temporal_tls_client_cert == (f"{certs}/client.crt" if tls else None)
-    assert config.temporal_tls_client_key == (f"{certs}/client.key" if tls else None)
-    assert config.temporal_tls_server_name == ("temporal" if tls else None)
+    assert config.tls_enabled is grpc_tls
+    assert config.temporal_tls_enabled is True
+    assert config.temporal_tls_ca_cert == f"{certs}/ca.crt"
+    assert config.temporal_tls_client_cert == f"{certs}/client.crt"
+    assert config.temporal_tls_client_key == f"{certs}/client.key"
+    assert config.temporal_tls_server_name == "temporal"
+
+
+@pytest.mark.parametrize("grpc_tls", [True, False])
+@pytest.mark.parametrize("service", ["brain", "worker", "router"])
+def test_store_tls_material_is_deployed_independently_of_the_grpc_listener(
+    tmp_path: Path, service: str, grpc_tls: bool
+) -> None:
+    source, install = tmp_path / "pki", tmp_path / "install"
+    store_files = {"ca.crt": "ca.crt", "client.crt": "clients/localhost.crt", "client.key": "clients/localhost.key"}
+    listener_files = {name: name for name in (f"{service}.crt", f"{service}.key")}
+    for name in (*store_files.values(), *listener_files.values()):
+        (source / name).parent.mkdir(parents=True, exist_ok=True)
+        (source / name).write_text(name, encoding="utf-8")
+    deploy = yaml.safe_load((ANSIBLE / "roles/cu_service/tasks/deploy_one.yml").read_text(encoding="utf-8"))
+    include = next(task for task in deploy if task["name"] == "{{ svc }} - Deploy TLS certificates")
+    include["include_tasks"] = str(tmp_path / "tls.yml")
+    tls = yaml.safe_load((ANSIBLE / "roles/cu_service/tasks/tls.yml").read_text(encoding="utf-8"))
+    for task in tls:
+        task["become"] = False
+        task.pop("notify", None)
+        for module in ("file", "copy"):
+            for key in ("owner", "group"):
+                task.get(module, {}).pop(key, None)
+    (tmp_path / "tls.yml").write_text(yaml.safe_dump(tls), encoding="utf-8")
+    services = yaml.safe_load((ANSIBLE / "inventory/group_vars/all/vars.yml").read_text(encoding="utf-8"))
+    variables = {
+        "svc": service,
+        "svc_cfg": {"credentials": services["cu_service_config"][service].get("credentials", [])},
+        "svc_install_dir": str(install),
+        "tls_cert_source_dir": str(source),
+        "grpc_tls_enabled": grpc_tls,
+    }
+
+    run = run_tasks(tmp_path, [include], variables)
+
+    assert run.returncode == 0, run.stdout + run.stderr
+    expected: set[str] = set()
+    if grpc_tls or service != "router":
+        expected.update(store_files)
+    if grpc_tls:
+        expected.update(listener_files)
+    assert {path.name for path in install.rglob("*") if path.is_file()} == expected

@@ -112,4 +112,4 @@ uv run python app.py
 uv run contextunity agent run triage --input "Where is order 1042?"
 ```
 
-`GRAPH` is positional. Optional flags: `--tenant`, `--profile`, `--url`, `--token`, `--json`.
+`GRAPH` is positional. Optional flags: `--tenant`, `--profile`, `--url`, `--token-file`, `--json`.

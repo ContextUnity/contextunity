@@ -175,7 +175,7 @@ unit/transport/live modules at the behavioral seam before moving them.
 | `unit` | Fast isolated behavior | included |
 | `contract` | Fast deterministic static/runtime contract without real service TCP | included |
 | `ordinary` | Hermetic ordinary test | included |
-| `integration`, `inproc` | Real in-process transport | excluded; run explicitly |
+| `integration`, `inproc` | Real in-process transport | excluded, except the Router suites run by the `router` owner |
 | `integration` | Cross-process or external integration | excluded; run explicitly |
 | `integration_live` | Real PostgreSQL, Redis, Temporal, Docker, or external state | excluded; named gate only |
 | `slow` | Timing/performance contract or explicit operator/provider evaluation | excluded; run explicitly |
@@ -198,7 +198,7 @@ metadata-only test is not transport proof.
 
 ## Ordinary And Staged Gates
 
-`scripts/test_gate.py pre-push` runs every lightweight owner (`core`, `cli`, `django`, `brain`, `forge`, `router`, `shield`, `worker`, `root`) serially excluding `integration`, `integration_live`, and `slow`, then runs ACDD workspace gates (`acdd build`, `acdd validate`, `acdd docs check`, `acdd lint --categories all --severity error`, `acdd lint eval`) when `acdd` is installed (fail-closed when `CU_REQUIRE_ACDD=1`). Resource paths launch Docker only when `CU_REQUIRE_LIVE=1`; ordinary push remains infrastructure-free. A manual clean-worktree invocation runs the all-lightweight baseline.
+`scripts/test_gate.py pre-push` runs every lightweight owner (`core`, `cli`, `django`, `brain`, `forge`, `router`, `shield`, `worker`, `root`) serially excluding `integration`, `integration_live`, and `slow` (the `router` owner adds a second pass over Router's in-process transport suites, selected with `inproc and not integration_live and not slow`), then runs ACDD workspace gates (`acdd build`, `acdd validate`, `acdd docs check`, `acdd lint --categories all --severity error`, `acdd lint eval`) when `acdd` is installed (fail-closed when `CU_REQUIRE_ACDD=1`). Resource paths launch Docker only when `CU_REQUIRE_LIVE=1`; ordinary push remains infrastructure-free. A manual clean-worktree invocation runs the all-lightweight baseline.
 
 Pre-commit uses `scripts/test_gate.py staged`: it runs lint, staged-owner lightweight tests, and type checking for every staged Python file. Pulumi files use their own project environment and BasedPyright configuration. Unknown or shared staged paths and malformed or unavailable ordinary push ranges fall back to all lightweight owners. Required-live pre-push fails on an unavailable range.
 

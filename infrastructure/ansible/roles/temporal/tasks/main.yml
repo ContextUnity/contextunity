@@ -19,18 +19,27 @@
     shell: /usr/sbin/nologin
     create_home: false
 
-- name: Create Temporal directories
+# Executables belong to the deployment authority, never to the runtime account.
+- name: Create Temporal install directories
   become: true
   file:
     path: "{{ item }}"
     state: directory
-    owner: temporal
-    group: temporal
+    owner: root
+    group: root
     mode: "0755"
   loop:
     - /opt/temporal
     - /opt/temporal/bin
-    - /var/log/temporal
+
+- name: Create Temporal log directory
+  become: true
+  file:
+    path: /var/log/temporal
+    state: directory
+    owner: temporal
+    group: temporal
+    mode: "0755"
 
 # -- Install Temporal CLI (pinned release, checksum-verified) --
 - name: Download Temporal CLI
@@ -42,15 +51,18 @@
     checksum: "{{ temporal_cli_sha256 | default('sha256:' + temporal_cli_release + '/checksums.txt') }}"
     dest: /tmp/temporal-cli.tar.gz
     mode: "0644"
-  register: temporal_cli_download
 
+# Extraction runs every deploy: unarchive compares the pinned archive with the installed
+# files, so an interrupted deploy self-heals and an unchanged install reports no change.
 - name: Extract Temporal CLI
   become: true
   unarchive:
     src: /tmp/temporal-cli.tar.gz
     dest: /opt/temporal/bin
     remote_src: true
-  when: temporal_cli_download.changed
+    owner: root
+    group: root
+    mode: "0755"
 
 - name: Symlink temporal CLI to PATH
   become: true
@@ -70,7 +82,6 @@
     checksum: "{{ temporal_server_sha256 | default('sha256:' + temporal_release + '/checksums.txt') }}"
     dest: /tmp/temporal-server.tar.gz
     mode: "0644"
-  register: temporal_server_download
 
 - name: Extract Temporal server
   become: true
@@ -78,7 +89,9 @@
     src: /tmp/temporal-server.tar.gz
     dest: /opt/temporal/bin
     remote_src: true
-  when: temporal_server_download.changed
+    owner: root
+    group: root
+    mode: "0755"
   notify: restart temporal
 
 # -- PostgreSQL databases --
@@ -210,12 +223,14 @@
     # Safe to repeat: temporal-sql-tool keeps a newer recorded version and completes an interrupted setup.
     - name: Initialize Temporal schema versioning
       become: true
+      become_user: temporal
       command: /opt/temporal/bin/temporal-sql-tool --db {{ item }} setup-schema -v 0.0
       loop: [temporal, temporal_visibility]
       changed_when: false
 
     - name: Update Temporal schema
       become: true
+      become_user: temporal
       command: >
         /opt/temporal/bin/temporal-sql-tool --db {{ item.db }}
         update-schema --schema-name postgresql/v12/{{ item.schema }}

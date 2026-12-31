@@ -21,9 +21,14 @@
   when: svc == "shield"
 
 # -- TLS certificates --
+# Store clients need TLS material with or without gRPC TLS: PostgreSQL verify-full
+# (services holding postgres_dsn) and the Temporal frontend mTLS (worker).
 - name: "{{ svc }} - Deploy TLS certificates"
   include_tasks: tls.yml
-  when: grpc_tls_enabled | default(false) | bool
+  when: >-
+    grpc_tls_enabled | default(false) | bool
+    or svc == 'worker'
+    or 'postgres_dsn' in (svc_cfg.credentials | default([]) | map(attribute='name'))
   tags: [tls]
 
 # -- Key Rotation (Optional) --

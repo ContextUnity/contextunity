@@ -22,10 +22,11 @@
     mode: "{{ item.mode }}"
   loop:
     - { src: "ca.crt",          dest: "ca.crt",          mode: "0644" }
-    - { src: "{{ svc }}.crt",   dest: "{{ svc }}.crt",   mode: "0644" }
-    - { src: "{{ svc }}.key",   dest: "{{ svc }}.key",   mode: "0600" }
+    - { src: "{{ svc }}.crt",   dest: "{{ svc }}.crt",   mode: "0644", listener: true }
+    - { src: "{{ svc }}.key",   dest: "{{ svc }}.key",   mode: "0600", listener: true }
     - { src: "clients/{{ inventory_hostname }}.crt", dest: "client.crt", mode: "0644" }
     - { src: "clients/{{ inventory_hostname }}.key", dest: "client.key", mode: "0600" }
+  when: grpc_tls_enabled | default(false) | bool or not item.listener | default(false)
   loop_control:
     label: "{{ item.dest }}"
   no_log: "{{ item.mode == '0600' }}"

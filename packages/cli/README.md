@@ -56,18 +56,19 @@ The CLI package orchestrates locally managed core services (Brain, Router, Worke
 The Brain `engrams.enabled` gate defaults to `false`. Propose and curate require
 `brain:write` and `admin:write`; show and list
 require `brain:read`. Brain verifies the bearer tenant, user, and project
-binding. Use a local environment variable loaded through the existing
-credential workflow. `--token` remains a process argument.
+binding. Export `CU_TOKEN` through the existing credential workflow, or pass
+`--token-file PATH` (`-` reads stdin) to keep the bearer out of process
+arguments.
 
 ```bash
 : "${CU_TOKEN:?Load an operator bearer through your credential workflow}"
 
-contextunity memory engrams propose --input FILE --profile remote --url HOST --token "$CU_TOKEN" --json
-contextunity memory engrams curate --input FILE --profile remote --url HOST --token "$CU_TOKEN" --json
-contextunity memory engrams show --engram-id UUID --scope-mode exact --scope-path PATH --profile remote --url HOST --token "$CU_TOKEN" --json
-contextunity memory engrams list --limit N --profile remote --url HOST --token "$CU_TOKEN" --json
-contextunity memory engrams view --engram-id UUID --scope-mode exact --scope-path PATH --profile remote --url HOST --token "$CU_TOKEN" --json
-contextunity memory engrams focus --engram-id UUID --scope-mode exact --scope-path PATH --line-id LINE_ID --profile remote --url HOST --token "$CU_TOKEN" --json
+contextunity memory engrams propose --input FILE --profile remote --url HOST --json
+contextunity memory engrams curate --input FILE --profile remote --url HOST --json
+contextunity memory engrams show --engram-id UUID --scope-mode exact --scope-path PATH --profile remote --url HOST --json
+contextunity memory engrams list --limit N --profile remote --url HOST --json
+contextunity memory engrams view --engram-id UUID --scope-mode exact --scope-path PATH --profile remote --url HOST --json
+contextunity memory engrams focus --engram-id UUID --scope-mode exact --scope-path PATH --line-id LINE_ID --profile remote --url HOST --json
 ```
 
 `propose --input` accepts a validated JSON

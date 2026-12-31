@@ -186,7 +186,7 @@ non-loopback.
 
 ## Token resolution order (`CLIClient`)
 
-1. Explicit `--token` / constructor override
+1. Explicit `--token-file PATH` (`-` reads stdin) / constructor override
 2. `CU_TOKEN` env
 3. Profile entry from credentials file (with audience validation): `--profile`, else
    `CU_OPERATOR_PROFILE` / `CU_PROFILE`, else `local`
@@ -282,11 +282,11 @@ introspection forwards the stored bearer unchanged and never signs.
 No CLI-minted profile carries `router:execute`. Router execution RPCs
 (`contextunity agent run`) derive the tenant from a single-tenant token and
 require a `ProjectBound` token for the graph's project (ADR-0017). A
-project-bound, tenant-scoped bearer supplied through `--token` or `CU_TOKEN` is
+project-bound, tenant-scoped bearer supplied through `--token-file` or `CU_TOKEN` is
 forwarded unchanged.
 
 When the resolved credential is platform-bound, `agent run` exchanges it for a
-local execution bearer only if no `--token` is given and `local_execution_signer`
+local execution bearer only if no `--token-file` is given and `local_execution_signer`
 admits the stored profile under the conditions above.
 [`mint_local_execution_bearer`](../../packages/cli/src/contextunity/cli/auth.py)
 then mints a root token that is held in memory for the one call and never
@@ -305,9 +305,9 @@ A missing `--tenant`, a bare graph name, or a graph id with an empty project or
 graph segment exits 1 before any Router call. Router still enforces the registered project, its
 `allowed_tenants`, and the graph registry. A graph whose nodes attenuate to
 further caller scopes, such as `tool:<name>` bindings, needs a project bearer
-through `--token` or `CU_TOKEN`.
+through `--token-file` or `CU_TOKEN`.
 
-In every other case, including `CU_TOKEN` or `--token` holding a platform-bound
+In every other case, including `CU_TOKEN` or `--token-file` holding a platform-bound
 bearer, a `remote:` or non-loopback Router target, a `local-scoped` profile, and
 any posture other than `local-no-shield`, the CLI rejects the platform-bound
 credential before any Router call and exits 1.

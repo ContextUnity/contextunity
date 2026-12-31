@@ -192,15 +192,15 @@ Prompt handling has two explicit modes. Both compute `prompt_version` from promp
 
 ### No-Shield Mode
 
-1. **SDK Bootstrap** (`sign_prompt_integrity` in `sdk/bootstrap/manifest.py`): after `prompt_ref` resolution, each prompt text is hashed (`prompt_version`) and HMAC-signed (`prompt_signature`) with `CU_PLATFORM_SECRET`.
+1. **SDK Bootstrap** (`sign_prompt_integrity` in `sdk/bootstrap/manifest.py`): after `prompt_ref` resolution, each main prompt is hashed (`prompt_version`) and HMAC-signed (`prompt_signature`) with `CU_PLATFORM_SECRET`; `prompt_variants_ref` texts are hashed into `prompt_variants_versions`. Resolved text stays outside the validated manifest until the registration bundle is generated.
 2. **RegisterManifest** sends resolved prompt text plus signature to Router.
 3. **SecureNode** verifies `prompt_signature` against the runtime prompt text before LLM invocation. Mismatch raises `TamperDetectedError` → `grpc.StatusCode.ABORTED`.
 
 ### Shield Mode
 
 1. A project enables Shield explicitly with `services.shield.enabled: true` and `CU_SHIELD_GRPC_URL`.
-2. SDK bootstrap publishes canonical node prompts to Shield at `{project_id}/prompts/{node_name}` for every `allowed_tenants` entry, using only coarse `shield:secrets:write`.
-3. SDK strips resolved prompt text from the Router registration bundle and keeps `prompt_ref` + `prompt_version`.
+2. SDK bootstrap publishes canonical node prompts to Shield at `{project_id}/prompts/{graph_key}/{node_name}` (`{project_id}/prompts/{node_name}` for a flat `router.graph.nodes` manifest), and each variant under its node path as `/{variant}`, for every `allowed_tenants` entry, using only coarse `shield:secrets:write`.
+3. SDK strips resolved main and variant text from the Router registration bundle and keeps the refs and versions. Router's [`resolve_node_prompt`](../../services/router/src/contextunity/router/cortex/prompt_source.py) reads the main node path; variant sub-prompts reach graph execution only through inline graph config, so they are unavailable to nodes in Shield mode.
 4. Router attenuates execution tokens per node to the effective tenant set, project-qualified `agent_id=node:{project_id}:{node_name}`, and coarse `shield:secrets:read`.
 5. Router fetches the prompt from Shield using the explicitly active request tenant. If no tenant is selected, the effective scope must contain exactly one tenant; empty, ambiguous, or out-of-scope resolution fails closed.
 6. Shield permits prompt reads only when tenant scope matches, verified token `project_id` owns the prompt path, and `agent_id` matches the owning node. No prompt-specific read permission is required.

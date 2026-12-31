@@ -42,8 +42,9 @@ lint_guard:
 finding_id: DEF-007
 category: security
 severity: critical
-status: active
+status: completed
 discovered_at: "2026-12-03"
+verified_in: "P-309 (24172771, c851537e): replaced temporal server start-dev with temporal-server + production.yaml.j2 enforcing CA-verified frontend/internode mTLS (requireClientAuth: true), bindOnIP internal binding, root-owned binaries, convergent archive extraction, non-root temporal schema setup, and mandatory Worker Temporal mTLS decoupled from grpc_tls_enabled; per-request Temporal JWT authorizer + Worker JWT client auth explicitly deferred per #286/#287."
 owner_spec: P-309
 owner_task: infra-temporal-mtls-and-pki-certs
 affected_paths:
@@ -66,8 +67,9 @@ lint_guard:
 finding_id: DEF-008
 category: security
 severity: high
-status: active
+status: completed
 discovered_at: "2026-12-03"
+verified_in: "P-309 (24172771, c851537e): extended generate-certs.sh for recursive nested-inventory per-host clientAuth certs, CA:TRUE, Redis/Postgres/Temporal SANs, and atomic SAN pre-validation; deployed Postgres CA/server SAN checks and sslmode=verify-full with store TLS decoupled from grpc_tls_enabled."
 owner_spec: P-309
 owner_task: infra-temporal-mtls-and-pki-certs
 affected_paths:
@@ -95,8 +97,9 @@ lint_guard:
 finding_id: DEF-009
 category: ux_parity
 severity: medium
-status: active
+status: completed
 discovered_at: "2026-12-25"
+verified_in: "P-309 (d8254bf2): wired memory synapses_app to FeatureGateGroup and removed both strict P-306 xfail marks in test_tenant_agent_memory_commands.py."
 owner_spec: P-309
 owner_task: cli-and-django-parity-fixes
 affected_paths:
@@ -120,8 +123,9 @@ lint_guard:
 finding_id: DEF-010
 category: ux_parity
 severity: low
-status: active
+status: completed
 discovered_at: "2026-12-25"
+verified_in: "P-309 (d8254bf2, ea86bf53): updated agent.py refusal copy/docstring and docs (operator-auth.md, packages/cli/README.md, quickstart.md.in) to name --token-file and asserted absence of obsolete --token flag in test_agent_run_admission_commands.py."
 owner_spec: P-309
 owner_task: cli-and-django-parity-fixes
 affected_paths:
@@ -144,8 +148,9 @@ lint_guard:
 finding_id: DEF-011
 category: concurrency
 severity: medium
-status: active
+status: completed
 discovered_at: "2026-12-25"
+verified_in: "P-309 (d4114185): StreamMixin.ToolExecutorStream checks auth before track_stream, unregisters before await in finally, and untracks unconditionally; per-test manager workaround removed from test_router_stream_executors_inproc.py."
 owner_spec: P-309
 owner_task: router-stream-auth-and-evidence-replay
 affected_paths:
@@ -168,8 +173,9 @@ lint_guard:
 finding_id: DEF-012
 category: reliability
 severity: medium
-status: active
+status: completed
 discovered_at: "2026-12-25"
+verified_in: "P-309 (cee0efcc): replaced p95 wall-clock assertion in test_brain_read_control_plane.py and brittle 1s deadline in ShieldGrpcHarness.start with structural bounds and deterministic readiness/shutdown signaling (0 hits on ARCH-TEST-NO-WALL-CLOCK-UPPER-BOUND)."
 owner_spec: P-309
 owner_task: test-hygiene-security-coverage-and-gate-lanes
 affected_paths:
@@ -191,8 +197,9 @@ lint_guard:
 finding_id: DEF-013
 category: security
 severity: high
-status: active
+status: completed
 discovered_at: "2026-12-25"
+verified_in: "P-309 (cee0efcc): hardened all 4 security tests (test_braincell_canonical_surface_inproc.py, test_introspection.py, test_prompt_source.py, test_shield_check.py) and confirmed all 4 kill mutations of their underlying production guards."
 owner_spec: P-309
 owner_task: test-hygiene-security-coverage-and-gate-lanes
 affected_paths:
@@ -218,8 +225,9 @@ lint_guard:
 finding_id: DEF-014
 category: reliability
 severity: medium
-status: active
+status: completed
 discovered_at: "2026-12-25"
+verified_in: "P-309 (cee0efcc): added runtime-discovered 128-test Router in-proc pass to local Router lane in scripts/test_gate.py, forwarded docker_environment to compose ps/port in scripts/test_gate_live.py, and cleaned up Redis db 15 registration keys in live Router tests (verified 0 leftover keys)."
 owner_spec: P-309
 owner_task: test-hygiene-security-coverage-and-gate-lanes
 affected_paths:
@@ -245,8 +253,9 @@ lint_guard:
 finding_id: DEF-015
 category: hygiene
 severity: medium
-status: active
+status: completed
 discovered_at: "2026-12-25"
+verified_in: "P-309 (cee0efcc): added autouse teardown in tests/integration_inproc/conftest.py clearing graph_registry and brain_trace_tools._brain_clients/_brain_client_token_ids (leaked state reduced from 633 to 0)."
 owner_spec: P-309
 owner_task: test-hygiene-security-coverage-and-gate-lanes
 affected_paths:
@@ -269,8 +278,9 @@ lint_guard:
 finding_id: DEF-016
 category: correctness
 severity: critical
-status: active
+status: completed
 discovered_at: "2026-12-25"
+verified_in: "P-309 (665074dc): carried resolved main + variant prompts out-of-band in immutable NodePrompts/ResolvedPrompts while keeping RouterGraphConfig extra='forbid', uploaded main + variant prompts to Shield and stripped both from Router bundle when Shield is enabled, attached both when disabled, and verified quoted Shield 'true' and graph named 'nodes'."
 owner_spec: P-309
 owner_task: core-bootstrap-prompt-refs-and-py-typed
 affected_paths:
@@ -296,8 +306,9 @@ lint_guard:
 finding_id: DEF-017
 category: correctness
 severity: critical
-status: active
+status: completed
 discovered_at: "2026-12-25"
+verified_in: "P-309 (d4114185): deduplicated astream_tracer_replay end/error events via per-stream replay_owned run tracking and verified compiled-graph StreamAgent execution with runtime_evidence_v1 on and off in test_router_stream_agent_inproc.py."
 owner_spec: P-309
 owner_task: router-stream-auth-and-evidence-replay
 affected_paths:
@@ -319,8 +330,9 @@ lint_guard:
 finding_id: DEF-018
 category: typing
 severity: high
-status: active
+status: completed
 discovered_at: "2026-12-25"
+verified_in: "P-309 (665074dc): shipped packages/core/src/contextunity/core/py.typed verified in built wheel by test_core_testing_distribution_contract.py, exported engram_evidence_identity/requires_engram_owner_receipt in core/engrams.py:__all__, and passed full-workspace basedpyright --warnings with 0 errors."
 owner_spec: P-309
 owner_task: core-bootstrap-prompt-refs-and-py-typed
 affected_paths:
