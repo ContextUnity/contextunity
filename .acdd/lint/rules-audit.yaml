@@ -1,0 +1,1614 @@
+# Consolidated non-blocking (`severity: warn`) audit ratchet rules backing
+# `lint_guard.rules` in `docs/specs/audit/AUD-002-codebase-deep-audit.md`.
+# Merged from the 3-model deep audit (Fable + Carbon + Astra) with overlapping rules
+# deduplicated and calibrated to 0 false positives on live production code.
+# Every rule includes `fail`, `pass`, and `skip` fixtures verified by `acdd lint eval`.
+# Owning specs promote each rule to `error` once its finding closes with 0 live hits.
+rules:
+  # ---------------------------------------------------------------------------
+  # 1. Typing, Parsing & Boundary Contract Ratchets
+  # ---------------------------------------------------------------------------
+  - id: AUDIT-TYPING-NO-CAST
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      # core service_health is already enforced at error by ARCH-CORE-SERVICE-HEALTH-NO-CAST-AST.
+      exclude_paths:
+        - "packages/core/src/contextunity/core/service_health/**"
+      languages: ["python"]
+    ast_pattern:
+      any_of:
+        - "cast($TYPE, $VALUE)"
+        - "typing.cast($TYPE, $VALUE)"
+    message: "Production code must narrow values with a runtime TypeGuard/narrowing check or Pydantic model instead of typing.cast(...)"
+    fix: "Replace cast(...) with an explicit narrowing helper from contextunity.core.narrowing or a validated Pydantic/Literal guard."
+    examples:
+      fail:
+        - name: runtime_cast_escape_hatch
+          files:
+            - path: services/brain/src/contextunity/brain/storage/sample.py
+              code: |
+                from typing import Literal, cast
+                Status = Literal["ok", "failed"]
+                def parse_status(raw: str) -> Status:
+                    return cast(Status, raw)
+      pass:
+        - name: explicit_runtime_narrowing
+          files:
+            - path: services/brain/src/contextunity/brain/storage/sample.py
+              code: |
+                from typing import Literal
+                Status = Literal["ok", "failed"]
+                def parse_status(raw: str) -> Status:
+                    if raw in ("ok", "failed"):
+                        return raw
+                    raise ValueError("invalid status")
+      skip:
+        - name: test_suite_excluded_from_prod_zones
+          files:
+            - path: services/brain/tests/test_sample.py
+              code: |
+                from typing import cast
+                x = cast(object, "ok")
+
+  - id: AUDIT-PARSING-JSON-LOADS-SINGLE-OWNER
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [cli, django, brain, router, shield, worker, forge]
+      languages: ["python"]
+    # Matches 1-arg json.loads(raw); multi-arg stdlib decoder-hook calls (e.g. Brain
+    # catalog duplicate-key/float validators) are unaffected because core.parsing.json_loads
+    # accepts only (raw: bytes | str).
+    ast_pattern: "json.loads($RAW)"
+    message: "Route single-argument JSON deserialization through contextunity.core.parsing.json_loads so wire/storage text enters as WireValue (object) instead of stdlib typing.Any (parity with ARCH-CORE-JSON-LOADS-THROUGH-PARSING)"
+    fix: "Import and call json_loads from contextunity.core.parsing, then narrow with is_json_value / is_json_dict (which enforce L2 NaN/Infinity rejection) or validate via Pydantic."
+    examples:
+      fail:
+        - name: bare_stdlib_json_loads
+          files:
+            - path: services/router/src/contextunity/router/sample.py
+              code: |
+                import json
+                def decode(raw: str) -> object:
+                    return json.loads(raw)
+      pass:
+        - name: canonical_core_parsing_json_loads
+          files:
+            - path: services/router/src/contextunity/router/sample.py
+              code: |
+                from contextunity.core.parsing import json_loads
+                def decode(raw: str) -> object:
+                    return json_loads(raw)
+      skip:
+        - name: unit_test_json_loads_excluded
+          files:
+            - path: services/router/tests/test_sample.py
+              code: |
+                import json
+                data = json.loads("{}")
+
+  - id: AUDIT-PARSING-YAML-SAFE-LOAD-SINGLE-OWNER
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      exclude_paths:
+        - "packages/core/src/contextunity/core/parsing.py"
+      languages: ["python"]
+    ast_pattern: "yaml.safe_load($$$ARGS)"
+    message: "Route YAML loading through contextunity.core.parsing.yaml_load instead of direct yaml.safe_load(...)"
+    fix: "Call yaml_load(...) from contextunity.core.parsing and fail closed on malformed or unreadable policy/config files."
+    examples:
+      fail:
+        - name: direct_yaml_safe_load_in_service
+          files:
+            - path: services/shield/src/contextunity/shield/firewall/sample.py
+              code: |
+                import yaml
+                def load(raw: str) -> object:
+                    return yaml.safe_load(raw)
+      pass:
+        - name: canonical_core_yaml_load
+          files:
+            - path: services/shield/src/contextunity/shield/firewall/sample.py
+              code: |
+                from contextunity.core.parsing import yaml_load
+                def load(raw: str) -> object:
+                    return yaml_load(raw)
+      skip:
+        - name: canonical_parsing_owner_allowed
+          files:
+            - path: packages/core/src/contextunity/core/parsing.py
+              code: |
+                import yaml
+                def yaml_load(raw: str) -> object:
+                    return yaml.safe_load(raw)
+
+  - id: AUDIT-CONFIG-NO-EXTRA-IGNORE
+    severity: warn
+    kind: ast_pattern
+    from:
+      paths:
+        - "packages/*/src/**/config.py"
+        - "packages/*/src/**/config/**"
+        - "services/*/src/**/config.py"
+        - "services/*/src/**/config/**"
+      languages: ["python"]
+    ast_pattern:
+      any_of:
+        - 'ConfigDict(extra="ignore")'
+        - "ConfigDict(extra='ignore')"
+        - 'ConfigDict($A, extra="ignore")'
+        - "ConfigDict($A, extra='ignore')"
+        - 'ConfigDict(extra="ignore", $A)'
+        - "ConfigDict(extra='ignore', $A)"
+    message: "Pydantic C0 and SDK configuration models must fail closed with extra='forbid' instead of silently dropping unknown settings via extra='ignore'"
+    fix: "Set ConfigDict(extra='forbid', frozen=True) and declare explicit fields for admitted configuration keys."
+    examples:
+      fail:
+        - name: permissive_extra_ignore_config
+          files:
+            - path: services/router/src/contextunity/router/core/config/sample.py
+              code: |
+                from pydantic import BaseModel, ConfigDict
+                class SampleConfig(BaseModel):
+                    model_config = ConfigDict(extra="ignore")
+      pass:
+        - name: fail_closed_extra_forbid_config
+          files:
+            - path: services/router/src/contextunity/router/core/config/sample.py
+              code: |
+                from pydantic import BaseModel, ConfigDict
+                class SampleConfig(BaseModel):
+                    model_config = ConfigDict(extra="forbid", frozen=True)
+      skip:
+        - name: non_config_read_projection_excluded
+          files:
+            - path: packages/core/src/contextunity/core/trace_inspection.py
+              code: |
+                from pydantic import BaseModel, ConfigDict
+                class ReadProjection(BaseModel):
+                    model_config = ConfigDict(extra="ignore", frozen=True)
+
+  - id: AUDIT-CONTRACTS-NO-STDLIB-EXCEPTION-SUBCLASS
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      exclude_paths:
+        - "packages/core/src/contextunity/core/exceptions.py"
+      visibility: ["public"]
+      languages: ["python"]
+    ast_pattern:
+      any_of:
+        - "class $NAME(Exception): $$$BODY"
+        - "class $NAME(ValueError): $$$BODY"
+        - "class $NAME(RuntimeError): $$$BODY"
+        - "class $NAME(ConnectionError): $$$BODY"
+    message: "Public domain and boundary exceptions must inherit from ContextUnityError subclasses with a registered error code"
+    fix: "Subclass ContextUnityError (or ValidationError/SecurityError/StorageError) and register its stable error code for gRPC classification."
+    examples:
+      fail:
+        - name: bare_stdlib_exception_subclass
+          files:
+            - path: services/brain/src/contextunity/brain/sample_errors.py
+              code: |
+                class InvalidSearchRequest(Exception):
+                    pass
+      pass:
+        - name: typed_contextunity_error_or_private_sentinel
+          files:
+            - path: services/brain/src/contextunity/brain/sample_errors.py
+              code: |
+                from contextunity.core.exceptions import ContextUnityError
+                class InvalidSearchRequest(ContextUnityError):
+                    code = "BRAIN_VALIDATION_ERROR"
+                class _LocalControlFlowSentinel(RuntimeError):
+                    pass
+      skip:
+        - name: root_exceptions_owner_allowed
+          files:
+            - path: packages/core/src/contextunity/core/exceptions.py
+              code: |
+                class ContextUnityError(Exception):
+                    pass
+
+  - id: AUDIT-CONTRACTS-NO-RAW-UNIT-PAYLOAD-GET
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      languages: ["python"]
+    ast_pattern: "$UNIT.payload.get($$$ARGS)"
+    message: "Read ContextUnit.payload via StrictPayloadModel or contextunity.core.sdk.payload typed getters instead of raw .payload.get(...)"
+    fix: "Validate unit.payload with a StrictPayloadModel (extra='forbid') or read fields through contextunity.core.sdk.payload getters."
+    examples:
+      fail:
+        - name: raw_contextunit_payload_get_in_rpc
+          files:
+            - path: services/worker/src/contextunity/worker/sample_rpc.py
+              code: |
+                def handle(unit: object) -> object:
+                    return unit.payload.get("task_queue")
+      pass:
+        - name: typed_sdk_payload_getter
+          files:
+            - path: services/worker/src/contextunity/worker/sample_rpc.py
+              code: |
+                from contextunity.core.sdk.payload import get_optional_str
+                def handle(payload: dict[str, object]) -> str | None:
+                    return get_optional_str(payload, "task_queue")
+      skip:
+        - name: unit_test_payload_inspection_excluded
+          files:
+            - path: services/worker/tests/test_sample_rpc.py
+              code: |
+                def assert_status(unit: object) -> object:
+                    return unit.payload.get("status")
+
+  - id: ARCH-BRAIN-HANDLERS-NO-RAW-RESULT-GET
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [brain_handlers]
+      languages: ["python"]
+    ast_pattern: "result.get($$$ARGS)"
+    message: "Brain handlers must project storage rows through a typed contract, not raw result.get(...) reads that turn a missing key into null"
+    fix: "Return a typed row model from the storage port and read its attributes; fail at the handler boundary when a required key is absent."
+    examples:
+      fail:
+        - name: untyped_storage_projection
+          path: services/brain/src/contextunity/brain/service/handlers/example_write.py
+          code: |
+            def project(result: dict[str, object]) -> dict[str, object]:
+                return {"id": result.get("id"), "tenant_id": result.get("tenant_id")}
+      pass:
+        - name: typed_row_projection
+          path: services/brain/src/contextunity/brain/service/handlers/example_write.py
+          code: |
+            from dataclasses import dataclass
+
+            @dataclass(frozen=True)
+            class CellRow:
+                id: str
+                tenant_id: str
+
+            def project(row: CellRow) -> dict[str, object]:
+                return {"id": row.id, "tenant_id": row.tenant_id}
+      skip:
+        - name: storage_layer_is_out_of_scope
+          path: services/brain/src/contextunity/brain/storage/example_rows.py
+          code: |
+            def read_id(result: dict[str, object]) -> object:
+                return result.get("id")
+
+  - id: ARCH-CONFIG-NO-GET-CORE-CONFIG-ALIAS
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [cli, django, brain, router, shield, worker, forge]
+      languages: ["python"]
+    ast_pattern: "get_core_config = $ACCESSOR"
+    message: "A service accessor named get_core_config shadows contextunity.core.config.get_core_config and returns a different singleton"
+    fix: "Name the service accessor get_config, as shield/config.py and worker/config.py do."
+    examples:
+      fail:
+        - name: service_alias_shadows_core_accessor
+          path: services/router/src/contextunity/router/core/config/example_main.py
+          code: |
+            class _Registry:
+                def get(self) -> object:
+                    return object()
+
+            _registry = _Registry()
+            get_core_config = _registry.get
+      pass:
+        - name: service_specific_accessor_name
+          path: services/router/src/contextunity/router/core/config/example_main.py
+          code: |
+            class _Registry:
+                def get(self) -> object:
+                    return object()
+
+            _registry = _Registry()
+            get_config = _registry.get
+      skip:
+        - name: core_owner_is_out_of_scope
+          path: packages/core/src/contextunity/core/config/example_factory.py
+          code: |
+            def _load() -> object:
+                return object()
+
+            get_core_config = _load
+
+  - id: ARCH-JSON-NO-SERIALIZED-SLICE
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      languages: ["python"]
+    ast_pattern:
+      any_of:
+        - "json_dumps($$$ARGS)[:$LIMIT]"
+        - "json.dumps($$$ARGS)[:$LIMIT]"
+    message: "Slicing serialized JSON at a character offset produces invalid JSON with no truncation signal"
+    fix: "Bound the data before serialization and set an explicit truncated/total field."
+    examples:
+      fail:
+        - name: sliced_json_payload
+          path: services/router/src/contextunity/router/cortex/compiler/platform_tools/example_sql.py
+          code: |
+            from contextunity.core.parsing import json_dumps
+
+            def render(rows: list[dict[str, object]]) -> str:
+                return json_dumps(rows, ensure_ascii=False)[:4000]
+      pass:
+        - name: bounded_before_serialization
+          path: services/router/src/contextunity/router/cortex/compiler/platform_tools/example_sql.py
+          code: |
+            from contextunity.core.parsing import json_dumps
+
+            def render(rows: list[dict[str, object]]) -> str:
+                return json_dumps({"rows": rows[:20], "truncated": len(rows) > 20})
+      skip:
+        - name: test_code_is_out_of_scope
+          path: services/router/tests/unit/test_example_sql.py
+          code: |
+            import json
+
+            def test_render() -> None:
+                assert json.dumps({"a": 1})[:1] == "{"
+
+  - id: AUDIT-CLI-NO-RICH-CONSOLE-PRINT-JSON-DUMPS
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [forge]
+      languages: ["python"]
+    ast_pattern: "console.print(json.dumps($$$ARGS))"
+    message: "Passing json.dumps(...) to Rich console.print(...) interprets Rich markup brackets and wraps long strings with literal newlines, corrupting machine-readable JSON"
+    fix: "Write serialized JSON directly to stdout (sys.stdout.write / typer.echo) or use console.print_json(data=...) without markup or wrapping."
+    examples:
+      fail:
+        - name: rich_console_print_json_dumps
+          path: services/forge/src/contextunity/forge/cli/example_traces.py
+          code: |
+            import json
+            from rich.console import Console
+            console = Console()
+            def emit(payload: dict[str, object]) -> None:
+                console.print(json.dumps(payload, indent=2))
+      pass:
+        - name: raw_stdout_json_write
+          path: services/forge/src/contextunity/forge/cli/example_traces.py
+          code: |
+            import json
+            import sys
+            def emit(payload: dict[str, object]) -> None:
+                sys.stdout.write(json.dumps(payload, indent=2) + "\n")
+      skip:
+        - name: test_code_is_out_of_scope
+          path: services/forge/tests/test_example_traces.py
+          code: |
+            import json
+            from rich.console import Console
+            Console().print(json.dumps({"ok": True}))
+
+  - id: AUDIT-DJANGO-NO-UNTYPED-ENVELOPE-OK-BOOL
+    severity: warn
+    kind: ast_pattern
+    from:
+      paths:
+        - "packages/django/src/contextunity/django/tools/**"
+      languages: ["python"]
+    ast_pattern: 'bool($ENV.get("ok"))'
+    message: "Coercing envelope.get('ok') with bool(...) treats missing 'ok' as failure while treating non-empty strings like 'false' as truthy success, diverging from cu_tools CLI"
+    fix: "Validate tool outcomes through one typed outcome contract with a strict boolean ok field shared by cu_tools and MCP."
+    examples:
+      fail:
+        - name: truthy_bool_envelope_ok
+          path: packages/django/src/contextunity/django/tools/example_mcp.py
+          code: |
+            def is_error(envelope: dict[str, object]) -> bool:
+                return not bool(envelope.get("ok"))
+      pass:
+        - name: typed_outcome_flag
+          path: packages/django/src/contextunity/django/tools/example_mcp.py
+          code: |
+            def is_error(ok: bool) -> bool:
+                return not ok
+      skip:
+        - name: tests_out_of_scope
+          path: packages/django/tests/test_example_mcp.py
+          code: |
+            def check(envelope: dict[str, object]) -> bool:
+                return bool(envelope.get("ok"))
+
+  - id: AUDIT-BRAIN-ANALYTICS-NO-LEGACY-TOTAL-COST
+    severity: warn
+    kind: ast_pattern
+    from:
+      paths:
+        - "services/brain/src/contextunity/brain/storage/sqlite/admin_analytics_ops.py"
+      languages: ["python"]
+    ast_pattern: '$USAGE.get("total_cost")'
+    message: "Terminal v1 traces persist integer cost_micros, not legacy total_cost; reading total_cost reports $0 in analytics totals"
+    fix: "Aggregate canonical integer cost_micros (with explicit legacy fallback only if required) and convert to USD once."
+    examples:
+      fail:
+        - name: legacy_total_cost_read
+          path: services/brain/src/contextunity/brain/storage/sqlite/admin_analytics_ops.py
+          code: |
+            def extract_cost(usage: dict[str, object]) -> object:
+                return usage.get("total_cost")
+      pass:
+        - name: canonical_cost_micros_read
+          path: services/brain/src/contextunity/brain/storage/sqlite/admin_analytics_ops.py
+          code: |
+            def extract_cost(usage: dict[str, object]) -> object:
+                return usage.get("cost_micros")
+      skip:
+        - name: other_modules_out_of_scope
+          path: services/forge/src/contextunity/forge/dashboard/pages/builders.py
+          code: |
+            def render(analytics: dict[str, object]) -> object:
+                return analytics.get("total_cost")
+
+  - id: AUDIT-BRAIN-ANALYTICS-NO-LEGACY-SECURITY-EVENTS
+    severity: warn
+    kind: ast_pattern
+    from:
+      paths:
+        - "services/brain/src/contextunity/brain/storage/sqlite/admin_analytics_ops.py"
+      languages: ["python"]
+    ast_pattern: '$FLAGS.get("events")'
+    message: "Terminal trace storage writes security_flags as {'codes': [...]}, not {'events': [...]}; reading 'events' permanently reports 0 security events"
+    fix: "Read canonical security_flags['codes'] and filter against the defined security-event code contract."
+    examples:
+      fail:
+        - name: legacy_security_events_read
+          path: services/brain/src/contextunity/brain/storage/sqlite/admin_analytics_ops.py
+          code: |
+            def count_events(flags: dict[str, object]) -> object:
+                return flags.get("events")
+      pass:
+        - name: canonical_security_codes_read
+          path: services/brain/src/contextunity/brain/storage/sqlite/admin_analytics_ops.py
+          code: |
+            def count_events(flags: dict[str, object]) -> object:
+                return flags.get("codes")
+      skip:
+        - name: tests_out_of_scope
+          path: services/brain/tests/test_admin_analytics.py
+          code: |
+            def check(flags: dict[str, object]) -> object:
+                return flags.get("events")
+
+  - id: AUDIT-BRAIN-SQLITE-HOUR-BUCKET-NO-MINUTES
+    severity: warn
+    kind: ast_pattern
+    from:
+      paths:
+        - "services/brain/src/contextunity/brain/storage/sqlite/admin_analytics_ops.py"
+      languages: ["python"]
+    ast_pattern: '$DT.strftime("%H:%M")'
+    message: "Grouping SQLite hourly analytics by '%H:%M' creates per-minute buckets instead of hourly buckets and breaks chronological sorting across midnight"
+    fix: "Group and sort by complete UTC hour timestamp before formatting one shared display label matching PostgreSQL."
+    examples:
+      fail:
+        - name: minute_bucket_key
+          path: services/brain/src/contextunity/brain/storage/sqlite/admin_analytics_ops.py
+          code: |
+            from datetime import datetime
+            def bucket(created_at: datetime) -> str:
+                return created_at.strftime("%H:%M")
+      pass:
+        - name: utc_hour_bucket_key
+          path: services/brain/src/contextunity/brain/storage/sqlite/admin_analytics_ops.py
+          code: |
+            from datetime import datetime
+            def bucket(created_at: datetime) -> str:
+                return created_at.replace(minute=0, second=0, microsecond=0).isoformat()
+      skip:
+        - name: other_formatters_out_of_scope
+          path: services/forge/src/contextunity/forge/dashboard/pages/formatters.py
+          code: |
+            from datetime import datetime
+            def fmt(ts: datetime) -> str:
+                return ts.strftime("%H:%M")
+
+  - id: AUDIT-FORGE-CHART-NO-HARDCODED-ZERO-OUTCOMES
+    severity: warn
+    kind: ast_pattern
+    from:
+      paths:
+        - "services/forge/src/contextunity/forge/dashboard/pages/builders.py"
+      languages: ["python"]
+    ast_pattern:
+      any_of:
+        - '$PAYLOAD["failed"].append(0)'
+        - '$PAYLOAD["running"].append(0)'
+    message: "chart_data_payload must not fabricate failed=0/running=0 series while attributing all unclassified traces to completed"
+    fix: "Consume real status-grouped aggregates from Brain or emit only the measured total series."
+    examples:
+      fail:
+        - name: fabricated_zero_failed_series
+          path: services/forge/src/contextunity/forge/dashboard/pages/builders.py
+          code: |
+            def append_row(payload: dict[str, list[int]], count: int) -> None:
+                payload["completed"].append(count)
+                payload["failed"].append(0)
+      pass:
+        - name: measured_status_counts
+          path: services/forge/src/contextunity/forge/dashboard/pages/builders.py
+          code: |
+            def append_row(payload: dict[str, list[int]], completed: int, failed: int) -> None:
+                payload["completed"].append(completed)
+                payload["failed"].append(failed)
+      skip:
+        - name: tests_out_of_scope
+          path: services/forge/tests/test_builders.py
+          code: |
+            def make_fixture(payload: dict[str, list[int]]) -> None:
+                payload["failed"].append(0)
+
+  # ---------------------------------------------------------------------------
+  # 2. Security & Credential Boundary Ratchets
+  # ---------------------------------------------------------------------------
+  - id: AUDIT-SEC-FORGE-AUTH-SINGLE-VERIFIER
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [forge]
+      languages: ["python"]
+    ast_pattern:
+      any_of:
+        - "extract_and_verify_token_from_http_request($$$ARGS)"
+        - "verify_token_string($$$ARGS)"
+    message: "Forge HTTP auth must not call sync non-revocation token helpers directly; route through one async verifier enforcing is_token_revoked and project binding"
+    fix: "Verify Forge tokens through a single async Forge auth verifier that checks is_token_revoked, project binding, and exact matched token string."
+    examples:
+      fail:
+        - name: sync_http_token_helper_in_forge
+          files:
+            - path: services/forge/src/contextunity/forge/auth/sample.py
+              code: |
+                from contextunity.core.token_utils import extract_and_verify_token_from_http_request
+                def check(req: object) -> object:
+                    return extract_and_verify_token_from_http_request(req)
+      pass:
+        - name: unified_async_verifier_call
+          files:
+            - path: services/forge/src/contextunity/forge/auth/sample.py
+              code: |
+                async def check(req: object, verifier: object) -> None:
+                    _ = (req, verifier)
+      skip:
+        - name: core_token_utils_outside_forge_zone
+          files:
+            - path: packages/core/src/contextunity/core/token_utils/sample.py
+              code: |
+                def run(token_str: str, backend: object) -> object:
+                    return verify_token_string(token_str, backend)
+
+  - id: AUDIT-SEC-NO-RAW-PROJECT-SECRET-ENV
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      exclude_paths:
+        - "packages/core/src/contextunity/core/config/**"
+        - "packages/core/src/contextunity/core/signing/**"
+      languages: ["python"]
+    ast_pattern:
+      any_of:
+        - 'get_env("CU_PROJECT_SECRET")'
+        - "get_env('CU_PROJECT_SECRET')"
+    message: "CU_PROJECT_SECRET is a Shield session bootstrap credential (ADR-0017) and must never be read directly outside Core config/signing"
+    fix: "Authenticate runtime HTTP/MCP requests with scoped short-lived tokens or dedicated MCP credentials, never raw CU_PROJECT_SECRET."
+    examples:
+      fail:
+        - name: django_mcp_reads_raw_project_secret
+          files:
+            - path: packages/django/src/contextunity/django/tools/sample.py
+              code: |
+                from contextunity.core.config.env import get_env
+                def expected() -> str:
+                    return get_env("CU_PROJECT_SECRET") or ""
+      pass:
+        - name: dedicated_scoped_verifier
+          files:
+            - path: packages/django/src/contextunity/django/tools/sample.py
+              code: |
+                def expected(configured_token: str) -> str:
+                    return configured_token.strip()
+      skip:
+        - name: core_config_owner_allowed
+          files:
+            - path: packages/core/src/contextunity/core/config/sample.py
+              code: |
+                from contextunity.core.config.env import get_env
+                secret = get_env("CU_PROJECT_SECRET")
+
+  - id: AUDIT-SEC-NO-ENVIRON-MUTATION-IN-SERVICES
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [django, brain, router, shield, worker, forge]
+      languages: ["python"]
+    ast_pattern: "os.environ[$KEY] = $VAL"
+    message: "Service and Django production modules must not mutate process-global os.environ (e.g. auto-injecting untrusted CWD .env files)"
+    fix: "Load configuration explicitly from validated C0 config paths or explicit --env-file options without mutating os.environ from Path.cwd()."
+    examples:
+      fail:
+        - name: shield_cli_mutates_os_environ
+          files:
+            - path: services/shield/src/contextunity/shield/sample_cli.py
+              code: |
+                import os
+                def load_cwd_env(key: str, value: str) -> None:
+                    os.environ[key] = value
+      pass:
+        - name: explicit_immutable_config_load
+          files:
+            - path: services/shield/src/contextunity/shield/sample_cli.py
+              code: |
+                def load_cfg(values: dict[str, str], key: str) -> str | None:
+                    return values.get(key)
+      skip:
+        - name: service_tests_excluded
+          files:
+            - path: services/shield/tests/test_sample.py
+              code: |
+                import os
+                os.environ["TEST_KEY"] = "1"
+
+  - id: ARCH-SHIELD-NO-SECRET-VALUE-IN-LOG
+    severity: warn
+    kind: ast_pattern
+    from:
+      paths:
+        - "services/shield/src/contextunity/shield/service/handlers/**"
+      languages: ["python"]
+    ast_pattern: "safe_log_value($$$ARGS)"
+    message: "Shield secret handlers must not pass payload values to a log preview; pattern redaction does not cover bare secrets"
+    fix: "Log the secret path, tenant, and value length only."
+    examples:
+      fail:
+        - name: secret_value_preview_in_log
+          path: services/shield/src/contextunity/shield/service/handlers/example_secrets.py
+          code: |
+            import logging
+            from contextunity.core.logging import safe_log_value
+            logger = logging.getLogger(__name__)
+            def put_secret(path: str, value: str) -> None:
+                logger.info("PutSecret path=%s value=%s", path, safe_log_value(value))
+      pass:
+        - name: metadata_only_log
+          path: services/shield/src/contextunity/shield/service/handlers/example_secrets.py
+          code: |
+            import logging
+            logger = logging.getLogger(__name__)
+            def put_secret(path: str, value: str) -> None:
+                logger.info("PutSecret path=%s value_len=%d", path, len(value))
+      skip:
+        - name: non_handler_module_is_out_of_scope
+          path: services/shield/src/contextunity/shield/firewall/example_scan.py
+          code: |
+            import logging
+            from contextunity.core.logging import safe_log_value
+            logger = logging.getLogger(__name__)
+            def scan(text: str) -> None:
+                logger.debug("scan input=%s", safe_log_value(text))
+
+  - id: ARCH-NET-NO-RAW-HTTP-CONNECTION
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      languages: ["python"]
+    ast_pattern:
+      any_of:
+        - "http.client.HTTPSConnection($$$ARGS)"
+        - "http.client.HTTPConnection($$$ARGS)"
+    message: "Raw http.client connections re-resolve hostnames after URL validation (DNS-rebinding SSRF) and block asyncio service event loops"
+    fix: "Fetch through contextunity.core.security.fetch.fetch_safe_url (pinned peer, no redirects, byte cap, async-safe)."
+    examples:
+      fail:
+        - name: reconnect_by_hostname
+          path: services/router/src/contextunity/router/cortex/compiler/platform_tools/example_ingest.py
+          code: |
+            import http.client
+            def download(host: str, path: str) -> bytes:
+                connection = http.client.HTTPSConnection(host, timeout=10)
+                connection.request("GET", path)
+                return connection.getresponse().read()
+      pass:
+        - name: pinned_peer_fetch
+          path: services/router/src/contextunity/router/cortex/compiler/platform_tools/example_ingest.py
+          code: |
+            from contextunity.core.security.fetch import fetch_safe_url
+            async def download(url: str) -> object:
+                return await fetch_safe_url(url, max_bytes=1024)
+      skip:
+        - name: test_code_is_out_of_scope
+          path: services/router/tests/unit/test_example_ingest.py
+          code: |
+            import http.client
+            def test_download() -> None:
+                connection = http.client.HTTPConnection("localhost", timeout=1)
+                connection.close()
+
+  - id: ARCH-ROUTER-PLAINTEXT-PII-BACKEND-GATED
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [router]
+      exclude_paths:
+        - "services/router/src/contextunity/router/cortex/utils/pii.py"
+      languages: ["python"]
+    ast_pattern: "PlaintextBackend($$$ARGS)"
+    message: "PlaintextBackend may be constructed only behind the privacy.allow_plaintext_pii gate in cortex/utils/pii.py"
+    fix: "Require an explicit encryption backend, or raise ConfigurationError when cryptography is unavailable."
+    examples:
+      fail:
+        - name: ungated_plaintext_fallback
+          path: services/router/src/contextunity/router/cortex/shadower/masking/example_store.py
+          code: |
+            from contextunity.router.cortex.shadower.masking.encryption import PlaintextBackend
+            def default_encryption() -> object:
+                return PlaintextBackend()
+      pass:
+        - name: explicit_backend_required
+          path: services/router/src/contextunity/router/cortex/shadower/masking/example_store.py
+          code: |
+            from contextunity.core.exceptions import ConfigurationError
+            def default_encryption() -> object:
+                raise ConfigurationError("cryptography is required for PII encryption")
+      skip:
+        - name: privacy_gate_owner
+          path: services/router/src/contextunity/router/cortex/utils/pii.py
+          code: |
+            from contextunity.router.cortex.shadower.masking.encryption import PlaintextBackend
+            def create(allow_plaintext: bool) -> object:
+                if not allow_plaintext:
+                    raise RuntimeError("plaintext PII is not allowed")
+                return PlaintextBackend(suppress_warning=True)
+
+  # ---------------------------------------------------------------------------
+  # 3. Async Concurrency, Lifecycle, Redis & Test-Hygiene Ratchets
+  # ---------------------------------------------------------------------------
+  - id: AUDIT-PERF-NO-REDIS-KEYS-COMMAND
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      languages: ["python"]
+    ast_pattern: "$CLIENT.keys($PATTERN)"
+    message: "Unbounded single-argument Redis .keys(pattern) scans block the Redis server in O(N) time; iterate via cursor-bounded SCAN"
+    fix: "Replace client.keys(pattern) with cursor-bounded scan(cursor=..., match=..., count=...) or scan_iter pagination."
+    examples:
+      fail:
+        - name: unbounded_redis_keys_glob
+          files:
+            - path: packages/core/src/contextunity/core/discovery/sample_redis.py
+              code: |
+                def list_service_keys(client: object, pattern: str) -> object:
+                    return client.keys(pattern)
+      pass:
+        - name: cursor_bounded_scan_and_zero_arg_dict_keys
+          files:
+            - path: packages/core/src/contextunity/core/discovery/sample_redis.py
+              code: |
+                def list_service_keys(client: object, mapping: dict[str, int], pattern: str) -> object:
+                    _ = list(mapping.keys())
+                    return client.scan(cursor=0, match=pattern, count=100)
+      skip:
+        - name: test_fakeredis_inspection_excluded
+          files:
+            - path: packages/core/tests/test_sample_redis.py
+              code: |
+                def dump(client: object) -> object:
+                    return client.keys("contextunity:*")
+
+  - id: ARCH-ASYNC-NO-BLOCKING-SLEEP
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      languages: ["python"]
+    ast_pattern:
+      pattern: "time.sleep($$$ARGS)"
+      inside:
+        any_of:
+          - "async def $NAME($$$PARAMS): $$$BODY"
+          - "async def $NAME($$$PARAMS) -> $RET: $$$BODY"
+    message: "time.sleep(...) inside async def blocks the service event loop"
+    fix: "Use await asyncio.sleep(...), or move the blocking work to asyncio.to_thread(...)."
+    examples:
+      fail:
+        - name: sleep_in_async_retry_loop
+          path: services/router/src/contextunity/router/cortex/example_download.py
+          code: |
+            import time
+            async def download(retries: int) -> None:
+                for attempt in range(retries):
+                    time.sleep(attempt)
+      pass:
+        - name: asyncio_sleep
+          path: services/router/src/contextunity/router/cortex/example_download.py
+          code: |
+            import asyncio
+            async def download(retries: int) -> None:
+                for attempt in range(retries):
+                    await asyncio.sleep(attempt)
+        - name: sync_function_may_sleep
+          path: packages/core/src/contextunity/core/sdk/example_loop.py
+          code: |
+            import time
+            def wait_for_retry(delay: float) -> None:
+                time.sleep(delay)
+      skip:
+        - name: test_code_is_out_of_scope
+          path: services/router/tests/unit/test_example_download.py
+          code: |
+            import time
+            async def test_download() -> None:
+                time.sleep(0)
+
+  - id: ARCH-ASYNC-NO-DISCARDED-TASK
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      languages: ["python"]
+    ast_pattern:
+      any_of:
+        - "_ = $OWNER.create_task($$$ARGS)"
+        - "_ = asyncio.ensure_future($$$ARGS)"
+    message: "A task assigned to `_` has no strong reference and its exception is never retrieved"
+    fix: "Keep the task in an owned set with a done-callback, as auto_extract_runtime._track_background_task does."
+    examples:
+      fail:
+        - name: discarded_loop_task
+          path: services/router/src/contextunity/router/modules/tools/example_index.py
+          code: |
+            import asyncio
+            async def index() -> None:
+                return None
+            def schedule() -> None:
+                loop = asyncio.get_running_loop()
+                _ = loop.create_task(index())
+      pass:
+        - name: tracked_task
+          path: services/router/src/contextunity/router/modules/tools/example_index.py
+          code: |
+            import asyncio
+            _TASKS: set[asyncio.Task[None]] = set()
+            async def index() -> None:
+                return None
+            def schedule() -> None:
+                task = asyncio.get_running_loop().create_task(index())
+                _TASKS.add(task)
+                task.add_done_callback(_TASKS.discard)
+      skip:
+        - name: test_code_is_out_of_scope
+          path: services/router/tests/unit/test_example_index.py
+          code: |
+            import asyncio
+            async def test_schedule() -> None:
+                _ = asyncio.get_running_loop().create_task(asyncio.sleep(0))
+
+  - id: AUDIT-CONC-NO-SUPPRESS-CANCELLED-ERROR
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      languages: ["python"]
+    ast_pattern:
+      any_of:
+        - "suppress(asyncio.CancelledError)"
+        - "suppress($A, asyncio.CancelledError)"
+        - "suppress(asyncio.CancelledError, $A)"
+        - "suppress(CancelledError)"
+        - "suppress($A, CancelledError)"
+        - "suppress(CancelledError, $A)"
+        - "contextlib.suppress(asyncio.CancelledError)"
+        - "contextlib.suppress($A, asyncio.CancelledError)"
+        - "contextlib.suppress(asyncio.CancelledError, $A)"
+        - "contextlib.suppress(CancelledError)"
+        - "contextlib.suppress($A, CancelledError)"
+        - "contextlib.suppress(CancelledError, $A)"
+    message: "contextlib.suppress(..., asyncio.CancelledError) swallows outer caller task cancellation and breaks structured cancellation propagation"
+    fix: "Catch asyncio.CancelledError explicitly and re-raise when asyncio.current_task().cancelling() > 0 (or use brain/service/_shutdown.py stop_owned_task)."
+    examples:
+      fail:
+        - name: suppress_cancelled_error_swallows_parent_cancel
+          files:
+            - path: services/router/src/contextunity/router/service/sample.py
+              code: |
+                import asyncio
+                from contextlib import suppress
+                async def stop_worker(task: asyncio.Task[None]) -> None:
+                    task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await task
+        - name: contextlib_qualified_suppress_cancelled
+          files:
+            - path: services/router/src/contextunity/router/service/sample.py
+              code: |
+                import asyncio
+                import contextlib
+                async def stop_worker(task: asyncio.Task[None]) -> None:
+                    task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await task
+      pass:
+        - name: cancellation_preserving_await
+          files:
+            - path: services/router/src/contextunity/router/service/sample.py
+              code: |
+                import asyncio
+                async def stop_worker(task: asyncio.Task[None]) -> None:
+                    task.cancel()
+                    try:
+                        await task
+                    except asyncio.CancelledError:
+                        current = asyncio.current_task()
+                        if current is not None and current.cancelling() > 0:
+                            raise
+      skip:
+        - name: test_teardown_excluded
+          files:
+            - path: services/router/tests/test_sample.py
+              code: |
+                import asyncio
+                from contextlib import suppress
+                async def cleanup(task: asyncio.Task[None]) -> None:
+                    with suppress(asyncio.CancelledError):
+                        await task
+
+  - id: AUDIT-CONC-NO-SYNC-GRPC-CHANNEL-IN-ASYNC-SERVICES
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [brain, router, shield, worker]
+      exclude_paths:
+        - "services/shield/src/contextunity/shield/admin.py"
+      languages: ["python"]
+    ast_pattern: "create_channel_sync($$$ARGS)"
+    message: "Async service runtimes must use grpc.aio channels (create_channel / SDK async clients) instead of blocking create_channel_sync(...)"
+    fix: "Migrate service-to-service RPCs to async ShieldClient/BrainClient/WorkerClient or create_channel with explicit timeouts and lifecycle closure."
+    examples:
+      fail:
+        - name: sync_grpc_channel_in_router_runtime
+          files:
+            - path: services/router/src/contextunity/router/service/sample_shield.py
+              code: |
+                from contextunity.core.grpc_utils import create_channel_sync
+                def open_shield(url: str) -> object:
+                    return create_channel_sync(url)
+      pass:
+        - name: async_grpc_channel_in_router_runtime
+          files:
+            - path: services/router/src/contextunity/router/service/sample_shield.py
+              code: |
+                from contextunity.core.grpc_utils import create_channel
+                def open_shield(url: str) -> object:
+                    return create_channel(url)
+      skip:
+        - name: shield_sync_admin_cli_entrypoint_allowed
+          files:
+            - path: services/shield/src/contextunity/shield/admin.py
+              code: |
+                from contextunity.core.grpc_utils import create_channel_sync
+                ch = create_channel_sync("localhost:50053")
+
+  - id: AUDIT-SHIELD-NO-SYNC-SQLITE-IN-ASYNC
+    severity: warn
+    kind: ast_pattern
+    from:
+      paths:
+        - "services/shield/src/contextunity/shield/secrets/sqlite_store.py"
+      languages: ["python"]
+    ast_pattern:
+      any_of:
+        - pattern: "self._connect($$$ARGS)"
+          inside:
+            any_of:
+              - "async def $NAME($$$PARAMS): $$$BODY"
+              - "async def $NAME($$$PARAMS) -> $RET: $$$BODY"
+        - pattern: "sqlite3.connect($$$ARGS)"
+          inside:
+            any_of:
+              - "async def $NAME($$$PARAMS): $$$BODY"
+              - "async def $NAME($$$PARAMS) -> $RET: $$$BODY"
+    message: "Direct sqlite3 connections inside async Shield secret-store methods block the Shield gRPC event loop through SQLite busy timeouts"
+    fix: "Offload each complete SQLite operation (connect, execute, commit, close) via asyncio.to_thread(...)."
+    examples:
+      fail:
+        - name: sync_sqlite_in_async_put
+          path: services/shield/src/contextunity/shield/secrets/sqlite_store.py
+          code: |
+            class Store:
+                def _connect(self) -> object:
+                    return object()
+                async def put(self) -> None:
+                    _ = self._connect()
+      pass:
+        - name: offloaded_sync_helper
+          path: services/shield/src/contextunity/shield/secrets/sqlite_store.py
+          code: |
+            import asyncio
+            class Store:
+                def _connect(self) -> object:
+                    return object()
+                def _put_sync(self) -> object:
+                    return self._connect()
+                async def put(self) -> object:
+                    return await asyncio.to_thread(self._put_sync)
+      skip:
+        - name: tests_out_of_scope
+          path: services/shield/tests/test_sqlite_store.py
+          code: |
+            import sqlite3
+            async def test_db() -> None:
+                _ = sqlite3.connect(":memory:")
+
+  - id: ARCH-GRPC-NO-ABORT-UNDER-ERROR-HANDLER
+    severity: warn
+    kind: ast_pattern
+    from:
+      zones: [core, brain, router, shield, worker]
+      decorators: ["grpc_error_handler", "grpc_stream_error_handler"]
+      languages: ["python"]
+    ast_pattern: "await context.abort($$$ARGS)"
+    message: "context.abort(...) inside a grpc_error_handler-wrapped RPC is re-classified as a handler failure and aborted twice"
+    fix: "Raise the matching ContextUnityError subclass and let the central mapper abort, or re-raise grpc.aio.AbortError in the wrapper before classification."
+    examples:
+      fail:
+        - name: abort_inside_wrapped_handler
+          path: services/shield/src/contextunity/shield/service/example_service.py
+          code: |
+            import grpc
+            from contextunity.core.grpc_errors import grpc_error_handler
+            class ExampleService:
+                @grpc_error_handler
+                async def Scan(self, request: object, context: grpc.aio.ServicerContext) -> object:
+                    await context.abort(grpc.StatusCode.UNAUTHENTICATED, "denied")
+                    return request
+      pass:
+        - name: typed_error_inside_wrapped_handler
+          path: services/shield/src/contextunity/shield/service/example_service.py
+          code: |
+            import grpc
+            from contextunity.core.exceptions import SecurityError
+            from contextunity.core.grpc_errors import grpc_error_handler
+            class ExampleService:
+                @grpc_error_handler
+                async def Scan(self, request: object, context: grpc.aio.ServicerContext) -> object:
+                    raise SecurityError("denied")
+        - name: abort_in_undecorated_handler
+          path: services/router/src/contextunity/router/service/example_stream.py
+          code: |
+            import grpc
+            class ExampleService:
+                async def Stream(self, request: object, context: grpc.aio.ServicerContext) -> object:
+                    await context.abort(grpc.StatusCode.UNAUTHENTICATED, "denied")
+                    return request
+      skip:
+        - name: test_code_is_out_of_scope
+          path: services/shield/tests/test_example_service.py
+          code: |
+            import grpc
+            from contextunity.core.grpc_errors import grpc_error_handler
+            class FakeService:
+                @grpc_error_handler
+                async def Scan(self, request: object, context: grpc.aio.ServicerContext) -> object:
+                    await context.abort(grpc.StatusCode.UNAUTHENTICATED, "denied")
+                    return request
+
+  - id: AUDIT-SDK-BOOTSTRAP-NO-GLOBAL-WORKER-BINDINGS
+    severity: warn
+    kind: ast_pattern
+    from:
+      paths:
+        - "packages/core/src/contextunity/core/sdk/bootstrap/loop.py"
+      languages: ["python"]
+    ast_pattern: "get_worker_bindings()"
+    message: "Reading process-global get_worker_bindings() inside SDK bootstrap loops allows a second project bootstrap to overwrite or wipe the first project's Worker schedules"
+    fix: "Pass the project-scoped WorkerBindingsBundle explicitly into each bootstrap loop invocation and retry."
+    examples:
+      fail:
+        - name: global_worker_bindings_read
+          path: packages/core/src/contextunity/core/sdk/bootstrap/loop.py
+          code: |
+            def sync_step() -> object:
+                return get_worker_bindings()
+      pass:
+        - name: explicit_bundle_parameter
+          path: packages/core/src/contextunity/core/sdk/bootstrap/loop.py
+          code: |
+            def sync_step(worker_bindings: object) -> object:
+                return worker_bindings
+      skip:
+        - name: tests_out_of_scope
+          path: packages/core/tests/sdk/test_bootstrap.py
+          code: |
+            def check() -> object:
+                return get_worker_bindings()
+
+  - id: AUDIT-DJANGO-NO-DISCARDED-RUNTIME-SHUTDOWN
+    severity: warn
+    kind: ast_pattern
+    from:
+      paths:
+        - "packages/django/src/contextunity/django/asgi.py"
+        - "packages/django/src/contextunity/django/wsgi.py"
+      languages: ["python"]
+    ast_pattern:
+      any_of:
+        - "_ = await asyncio.to_thread(close_contextunity_runtimes)"
+        - "_ = close_contextunity_runtimes($$$ARGS)"
+    message: "Discarding the boolean result of close_contextunity_runtimes() hides timed-out runtime teardown and falsely acknowledges ASGI lifespan.shutdown.complete"
+    fix: "Inspect the returned boolean, emit lifespan.shutdown.failed on False in ASGI, and surface failed teardown in WSGI."
+    examples:
+      fail:
+        - name: discarded_asgi_shutdown
+          path: packages/django/src/contextunity/django/asgi.py
+          code: |
+            import asyncio
+            async def shutdown(close_contextunity_runtimes: object) -> None:
+                _ = await asyncio.to_thread(close_contextunity_runtimes)
+      pass:
+        - name: checked_asgi_shutdown
+          path: packages/django/src/contextunity/django/asgi.py
+          code: |
+            import asyncio
+            async def shutdown(close_contextunity_runtimes: object) -> bool:
+                return bool(await asyncio.to_thread(close_contextunity_runtimes))
+      skip:
+        - name: tests_out_of_scope
+          path: packages/django/tests/test_asgi.py
+          code: |
+            import asyncio
+            async def cleanup(close_contextunity_runtimes: object) -> None:
+                _ = await asyncio.to_thread(close_contextunity_runtimes)
+
+  - id: ARCH-TEST-NO-WALL-CLOCK-UPPER-BOUND
+    severity: warn
+    kind: ast_pattern
+    include_tests: true
+    from:
+      zones: [tests_service_suites, tests_inproc, tests_integration]
+      languages: ["python"]
+    ast_pattern:
+      any_of:
+        - "assert time.monotonic() - $START < $LIMIT"
+        - "assert $RESULT.latency_ms < $LIMIT"
+        - "assert min($ITEM.latency_ms for $VAR in $SAMPLES) < $LIMIT"
+        - "assert elapsed < $LIMIT"
+    message: "A wall-clock upper-bound assertion fails under CI load with no code defect (AUD-001 DEF-012 class)"
+    fix: "Assert structure (deadline error raised, executor not finished) or move the latency budget to the benchmark lane."
+    examples:
+      fail:
+        - name: monotonic_delta_bound
+          path: services/router/tests/unit/cortex/test_example_control_plane.py
+          code: |
+            import time
+            def test_fast() -> None:
+                started = time.monotonic()
+                assert time.monotonic() - started < 0.08
+        - name: latency_field_bound
+          path: services/shield/tests/firewall/test_example_shield.py
+          code: |
+            def test_latency(result: object) -> None:
+                assert result.latency_ms < 5.0
+        - name: best_sample_latency_bound
+          path: services/shield/tests/firewall/test_example_evasion.py
+          code: |
+            def test_best_sample(samples: list[object]) -> None:
+                assert min(result.latency_ms for result in samples) < 1.0
+      pass:
+        - name: structural_assertion
+          path: services/router/tests/unit/cortex/test_example_control_plane.py
+          code: |
+            import pytest
+            def test_deadline() -> None:
+                with pytest.raises(TimeoutError):
+                    raise TimeoutError
+      skip:
+        - name: production_code_is_out_of_scope
+          path: services/router/src/contextunity/router/cortex/example_budget.py
+          code: |
+            import time
+            def within_budget(started: float, limit: float) -> None:
+                assert time.monotonic() - started < limit
+
+  # ---------------------------------------------------------------------------
+  # 4. Package Dependency & Intra-Service Layering Ratchets
+  # ---------------------------------------------------------------------------
+  - id: AUDIT-ARCH-CORE-NO-UNDECLARED-HTTPX
+    severity: warn
+    kind: forbid_dependency
+    from:
+      zones: [core]
+    to:
+      external_symbols: ["httpx"]
+    message: "packages/core does not declare httpx in dependencies; importing httpx in Core crashes standalone Core/Forge/CLI environments"
+    fix: "Use stdlib http.client / urllib.request in Core health probes or declare httpx explicitly if admitted into contextunity-core base dependencies."
+    examples:
+      fail:
+        - name: core_imports_undeclared_httpx
+          files:
+            - path: packages/core/src/contextunity/core/service_health/probe.py
+              code: |
+                import httpx
+                def check() -> object:
+                    return httpx
+      pass:
+        - name: core_uses_stdlib_http_client
+          files:
+            - path: packages/core/src/contextunity/core/service_health/probe.py
+              code: |
+                import http.client
+                def check() -> object:
+                    return http.client
+      skip:
+        - name: router_declares_httpx
+          files:
+            - path: services/router/src/contextunity/router/probe.py
+              code: |
+                import httpx
+                client = httpx
+
+  - id: AUDIT-ARCH-CORE-KERNEL-NO-PROJECT-SDK
+    severity: warn
+    kind: forbid_dependency
+    from:
+      zones: [core]
+      exclude_paths:
+        - "packages/core/src/contextunity/core/__init__.py"
+        - "packages/core/src/contextunity/core/sdk/**"
+        - "packages/core/src/contextunity/core/testing/**"
+    to:
+      paths:
+        - "packages/core/src/contextunity/core/sdk/bootstrap/**"
+        - "packages/core/src/contextunity/core/sdk/streaming/**"
+        - "packages/core/src/contextunity/core/sdk/clients/**"
+        - "packages/core/src/contextunity/core/sdk/client.py"
+        - "packages/core/src/contextunity/core/sdk/toolkit.py"
+        - "packages/core/src/contextunity/core/sdk/identity.py"
+    message: "Core kernel modules outside core/sdk and core/testing must not import project-facing SDK runtime modules slated for packages/sdk extraction (P-205)"
+    fix: "Invert the dependency via a Core kernel contract/protocol or pass project identity explicitly from the SDK layer."
+    examples:
+      fail:
+        - name: core_tokens_imports_project_sdk_identity
+          files:
+            - path: packages/core/src/contextunity/core/tokens.py
+              code: |
+                from .sdk.identity import get_project_id
+                def current() -> str:
+                    return get_project_id()
+            - path: packages/core/src/contextunity/core/sdk/identity.py
+              code: |
+                def get_project_id() -> str:
+                    return "proj"
+      pass:
+        - name: core_tokens_reads_kernel_contract
+          files:
+            - path: packages/core/src/contextunity/core/tokens.py
+              code: |
+                from .sdk.types import ProjectBound
+                def current(b: ProjectBound) -> str:
+                    return b.project_id
+            - path: packages/core/src/contextunity/core/sdk/types.py
+              code: |
+                class ProjectBound:
+                    project_id: str = "proj"
+      skip:
+        - name: sdk_internal_imports_allowed
+          files:
+            - path: packages/core/src/contextunity/core/sdk/bootstrap/api.py
+              code: |
+                from ..identity import get_project_id
+                pid = get_project_id()
+            - path: packages/core/src/contextunity/core/sdk/identity.py
+              code: |
+                def get_project_id() -> str:
+                    return "proj"
+
+  - id: AUDIT-ARCH-BRAIN-DOMAIN-NO-SERVICE
+    severity: warn
+    kind: forbid_dependency
+    from:
+      paths:
+        - "services/brain/src/contextunity/brain/core/**"
+        - "services/brain/src/contextunity/brain/engrams/**"
+        - "services/brain/src/contextunity/brain/graph_enrichment/**"
+        - "services/brain/src/contextunity/brain/modules/**"
+        - "services/brain/src/contextunity/brain/search_cells.py"
+    to:
+      paths:
+        - "services/brain/src/contextunity/brain/service/**"
+    message: "Brain config and domain modules must not depend upward on Brain gRPC service/transport modules"
+    fix: "Extract shared ports or runtime hooks into brain/core or brain/storage contracts and inject them from brain/service composition."
+    examples:
+      fail:
+        - name: brain_config_imports_service_bulkhead
+          files:
+            - path: services/brain/src/contextunity/brain/core/config/main.py
+              code: |
+                from ...service.read_bulkhead import reset_brain_read_bulkhead
+                def reset() -> None:
+                    reset_brain_read_bulkhead()
+            - path: services/brain/src/contextunity/brain/service/read_bulkhead.py
+              code: |
+                def reset_brain_read_bulkhead() -> None:
+                    return None
+      pass:
+        - name: service_imports_brain_config_unidirectionally
+          files:
+            - path: services/brain/src/contextunity/brain/core/config/main.py
+              code: |
+                class BrainConfig:
+                    pass
+            - path: services/brain/src/contextunity/brain/service/read_bulkhead.py
+              code: |
+                from ..core.config.main import BrainConfig
+                cfg = BrainConfig()
+      skip:
+        - name: service_to_service_import_allowed
+          files:
+            - path: services/brain/src/contextunity/brain/service/server.py
+              code: |
+                from .read_bulkhead import reset_brain_read_bulkhead
+                reset_brain_read_bulkhead()
+            - path: services/brain/src/contextunity/brain/service/read_bulkhead.py
+              code: |
+                def reset_brain_read_bulkhead() -> None:
+                    return None
+
+  - id: AUDIT-ARCH-ROUTER-CONFIG-NO-UPPER-LAYERS
+    severity: warn
+    kind: forbid_dependency
+    from:
+      paths:
+        - "services/router/src/contextunity/router/core/config/**"
+    to:
+      paths:
+        - "services/router/src/contextunity/router/modules/**"
+        - "services/router/src/contextunity/router/cortex/**"
+        - "services/router/src/contextunity/router/service/**"
+    message: "Router C0 core/config must preserve config parse purity (router-architecture.md) and avoid upward runtime dependencies on router/modules, router/cortex, or router/service"
+    fix: "Move release-catalog or runtime validators into leaf core contracts or validate them at composition startup."
+    examples:
+      fail:
+        - name: router_core_config_imports_models_module
+          files:
+            - path: services/router/src/contextunity/router/core/config/main.py
+              code: |
+                from ...modules.models.agentic_guidance import resolve_release
+                def check(rid: str) -> object:
+                    return resolve_release(rid)
+            - path: services/router/src/contextunity/router/modules/models/agentic_guidance.py
+              code: |
+                def resolve_release(rid: str) -> str:
+                    return rid
+      pass:
+        - name: router_modules_import_router_core_config
+          files:
+            - path: services/router/src/contextunity/router/core/config/main.py
+              code: |
+                class RouterConfig:
+                    pass
+            - path: services/router/src/contextunity/router/modules/models/agentic_guidance.py
+              code: |
+                from ...core.config.main import RouterConfig
+                cfg = RouterConfig()
+      skip:
+        - name: router_cortex_imports_router_modules
+          files:
+            - path: services/router/src/contextunity/router/cortex/runner.py
+              code: |
+                from ..modules.models.agentic_guidance import resolve_release
+                r = resolve_release("v1")
+            - path: services/router/src/contextunity/router/modules/models/agentic_guidance.py
+              code: |
+                def resolve_release(rid: str) -> str:
+                    return rid
+
+  - id: AUDIT-ARCH-ROUTER-CORE-NO-CORTEX
+    severity: warn
+    kind: forbid_dependency
+    from:
+      paths:
+        - "services/router/src/contextunity/router/core/**"
+      exclude_paths:
+        - "services/router/src/contextunity/router/core/config/**"
+        - "services/router/src/contextunity/router/core/interfaces.py"
+    to:
+      paths:
+        - "services/router/src/contextunity/router/cortex/**"
+    message: "Router core/ layer must not depend upward on router/cortex/ execution/compiler types"
+    fix: "Move shared protocol/contract types down into router/core and have router/cortex depend downward on them."
+    examples:
+      fail:
+        - name: router_core_registry_imports_cortex_types
+          files:
+            - path: services/router/src/contextunity/router/core/registry.py
+              code: |
+                from ..cortex.types import GraphSpec
+                def register(spec: GraphSpec) -> object:
+                    return spec
+            - path: services/router/src/contextunity/router/cortex/types.py
+              code: |
+                class GraphSpec:
+                    pass
+      pass:
+        - name: router_cortex_imports_router_core
+          files:
+            - path: services/router/src/contextunity/router/core/registry.py
+              code: |
+                class GraphSpec:
+                    pass
+            - path: services/router/src/contextunity/router/cortex/types.py
+              code: |
+                from ..core.registry import GraphSpec
+                spec = GraphSpec()
+      skip:
+        - name: router_service_imports_cortex
+          files:
+            - path: services/router/src/contextunity/router/service/dispatcher.py
+              code: |
+                from ..cortex.types import GraphSpec
+                spec = GraphSpec()
+            - path: services/router/src/contextunity/router/cortex/types.py
+              code: |
+                class GraphSpec:
+                    pass
+
+  - id: AUDIT-ARCH-ROUTER-LOWER-NO-SERVICE
+    severity: warn
+    kind: forbid_dependency
+    from:
+      paths:
+        - "services/router/src/contextunity/router/core/**"
+        - "services/router/src/contextunity/router/cortex/**"
+        - "services/router/src/contextunity/router/modules/**"
+      exclude_paths:
+        - "services/router/src/contextunity/router/core/config/**"
+    to:
+      paths:
+        - "services/router/src/contextunity/router/service/**"
+    message: "Router core/cortex/modules layers must not depend upward on router/service transport/mixin modules (R-104 R14)"
+    fix: "Move request-scoped evidence/context access below the transport layer and bind it from router/service composition."
+    examples:
+      fail:
+        - name: router_modules_imports_service_setup
+          files:
+            - path: services/router/src/contextunity/router/modules/models/runtime_gateway.py
+              code: |
+                from ...service.mixins.execution.runtime_evidence_setup import get_active_run_recorder
+                def active() -> object:
+                    return get_active_run_recorder()
+            - path: services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_setup.py
+              code: |
+                def get_active_run_recorder() -> object:
+                    return object()
+      pass:
+        - name: router_service_imports_modules
+          files:
+            - path: services/router/src/contextunity/router/modules/models/runtime_gateway.py
+              code: |
+                def get_active_run_recorder() -> object:
+                    return object()
+            - path: services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_setup.py
+              code: |
+                from ....modules.models.runtime_gateway import get_active_run_recorder
+                rec = get_active_run_recorder()
+      skip:
+        - name: router_service_internal_import
+          files:
+            - path: services/router/src/contextunity/router/service/server.py
+              code: |
+                from .mixins.execution.runtime_evidence_setup import get_active_run_recorder
+                rec = get_active_run_recorder()
+            - path: services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_setup.py
+              code: |
+                def get_active_run_recorder() -> object:
+                    return object()
+
+  - id: AUDIT-ARCH-WORKER-CONFIG-NO-CORE
+    severity: warn
+    kind: forbid_dependency
+    from:
+      paths:
+        - "services/worker/src/contextunity/worker/config.py"
+    to:
+      paths:
+        - "services/worker/src/contextunity/worker/core/**"
+    message: "Worker config.py must remain a leaf C0 module and never import worker/core/** (which creates a worker/config <-> worker/core import cycle)"
+    fix: "Move pure tenant-name helpers into a leaf module below worker/config.py (or into contextunity.core) so worker/core/** depends unidirectionally on worker/config.py."
+    examples:
+      fail:
+        - name: worker_config_imports_worker_core_tenant_gate
+          files:
+            - path: services/worker/src/contextunity/worker/config.py
+              code: |
+                from contextunity.worker.core.tenant_gate import is_reserved_worker_tenant
+                def check(tenant: str) -> bool:
+                    return is_reserved_worker_tenant(tenant)
+            - path: services/worker/src/contextunity/worker/core/tenant_gate.py
+              code: |
+                def is_reserved_worker_tenant(tenant: str) -> bool:
+                    return tenant == "system"
+      pass:
+        - name: worker_core_imports_worker_config_unidirectionally
+          files:
+            - path: services/worker/src/contextunity/worker/config.py
+              code: |
+                def get_config() -> object:
+                    return object()
+            - path: services/worker/src/contextunity/worker/core/tenant_gate.py
+              code: |
+                from ..config import get_config
+                cfg = get_config()
+      skip:
+        - name: worker_server_imports_worker_core_allowed
+          files:
+            - path: services/worker/src/contextunity/worker/server.py
+              code: |
+                from .core.tenant_gate import is_reserved_worker_tenant
+                ok = is_reserved_worker_tenant("a")
+            - path: services/worker/src/contextunity/worker/core/tenant_gate.py
+              code: |
+                def is_reserved_worker_tenant(tenant: str) -> bool:
+                    return tenant == "system"
+
+  - id: AUDIT-ARCH-FORGE-AUTH-NO-DASHBOARD
+    severity: warn
+    kind: forbid_dependency
+    from:
+      paths:
+        - "services/forge/src/contextunity/forge/auth/**"
+    to:
+      paths:
+        - "services/forge/src/contextunity/forge/dashboard/**"
+    message: "Forge auth layer must not depend upward on Forge dashboard template helpers"
+    fix: "Move shared Jinja environment initialization to a lower web/template leaf module or inject templates into login routes from app composition."
+    examples:
+      fail:
+        - name: forge_login_imports_dashboard_jinja
+          files:
+            - path: services/forge/src/contextunity/forge/auth/login.py
+              code: |
+                from ..dashboard.jinja_env import dashboard_templates
+                tpl = dashboard_templates()
+            - path: services/forge/src/contextunity/forge/dashboard/jinja_env.py
+              code: |
+                def dashboard_templates() -> object:
+                    return object()
+      pass:
+        - name: dashboard_imports_forge_auth
+          files:
+            - path: services/forge/src/contextunity/forge/auth/login.py
+              code: |
+                LOGIN_ROUTE_NAME = "forge_login"
+            - path: services/forge/src/contextunity/forge/dashboard/page.py
+              code: |
+                from ..auth.login import LOGIN_ROUTE_NAME
+                route = LOGIN_ROUTE_NAME
+      skip:
+        - name: dashboard_internal_import_allowed
+          files:
+            - path: services/forge/src/contextunity/forge/dashboard/page.py
+              code: |
+                from .jinja_env import dashboard_templates
+                tpl = dashboard_templates()
+            - path: services/forge/src/contextunity/forge/dashboard/jinja_env.py
+              code: |
+                def dashboard_templates() -> object:
+                    return object()
