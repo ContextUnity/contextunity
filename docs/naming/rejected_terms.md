@@ -35,4 +35,4 @@ Legacy names are allowed ONLY when documenting verified current implementation p
 
 ## Preferred owner vocabulary
 
-For definitions of the canonical targets, see the [Canonical Vocabulary](./canonical_vocabulary.md).
+For definitions of the canonical targets, see the [Canonical Vocabulary](canonical_vocabulary.md).

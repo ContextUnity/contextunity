@@ -1,5 +1,5 @@
 # External Spec schema for long-lived backlog ideas, deferred designs, research, and open questions.
-# Lives under docs/plans/backlog/** and extensions/*/docs/plans/backlog/** (ignored by `plans`).
+# Lives under docs/specs/backlog/** and extensions/*/docs/specs/backlog/**.
 roadmap: false
 prefixes: []
 digits: 3

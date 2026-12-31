@@ -379,7 +379,8 @@ def test_run_acdd_gates_runs_build_validate_docs_and_lint(monkeypatch: pytest.Mo
         ("/usr/local/bin/acdd", "build"),
         ("/usr/local/bin/acdd", "validate"),
         ("/usr/local/bin/acdd", "docs", "check"),
-        ("/usr/local/bin/acdd", "lint", "--categories", "arch,docs"),
+        ("/usr/local/bin/acdd", "lint", "--categories", "all", "--severity", "error"),
+        ("/usr/local/bin/acdd", "lint", "eval"),
     ]
 
 

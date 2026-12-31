@@ -14,10 +14,11 @@ All workspace packages ship under strict lockstep versioning (`v0.X.Y`) so cross
 
 ## How to read the ids
 
-- **Milestones** are planned work packages in [`docs/milestones/`](milestones/). The letter says which part of the platform owns the work:
-  `P-` platform-wide (Core types, CLI, SDK, tests, deployment), `R-` ContextRouter, `B-` ContextBrain, `S-` ContextShield, `W-` ContextWorker, `F-` ContextForge.
+- **Domain specs** are planned work packages organized by domain in [`docs/specs/`](specs/README.md) (`platform/`, `router/`, `brain/`, `shield/`, `worker/`, `forge/`). The letter says which domain owns the work:
+  `P-` platform-wide (Core types, CLI, SDK, Django, tests, deployment), `R-` ContextRouter, `B-` ContextBrain, `S-` ContextShield, `W-` ContextWorker, `F-` ContextForge.
   The number groups related work: the first digit is the layer, the last digit counts slices in that layer (`P-001`, `P-002`, then `P-101`).
-- **`BKL-…`** ids are backlog ideas, research, and open questions in [`docs/plans/backlog/`](plans/backlog/) (`acdd roadmap --spec backlog`). They are not scheduled yet.
+- **`BKL-…`** ids are backlog ideas, research, and open questions in [`docs/specs/backlog/`](specs/backlog/) (`acdd roadmap --spec backlog`). They are not scheduled yet.
+- **`AUD-…`** ids are structured codebase audits in [`docs/specs/audit/`](specs/audit/README.md).
 - Commerce (`EC-`) and Knowledge Base (`BS-`) milestones live in their own repositories.
 
 ## Release order
@@ -91,7 +92,7 @@ These have no milestone yet and are tracked as backlog specs:
 
 ## Evolutionary Horizon (`0.15+`)
 
-Long-term research and decentralized ecosystem capabilities follow the `0.6 → 0.14` foundation and are tracked as backlog specs in `docs/plans/backlog/` (`acdd roadmap --spec backlog`) and detailed in the [ContextUnity Manifesto](https://contextunity.dev/docs/getting-started/manifesto/):
+Long-term research and decentralized ecosystem capabilities follow the `0.6 → 0.14` foundation and are tracked as backlog specs in `docs/specs/backlog/` (`acdd roadmap --spec backlog`) and detailed in the [ContextUnity Manifesto](https://contextunity.dev/docs/getting-started/manifesto/):
 
 - **Teacher–Student RLM & LoRA Hot-Swapping:** Distilling high-Q-value trajectories into lightweight LoRA adapters served with zero-downtime hot-swapping (`BKL-WORKER-003`).
 - **Wire CodecNegotiation & Dialectic Memory:** Immutable-envelope payload codec negotiation (`BKL-CORE-008`), iterative depth-escalating retrieval with Spreading Activation (`BKL-BRAIN-008`), and inter-agent Peer Representations (`BKL-BRAIN-009`).

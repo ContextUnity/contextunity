@@ -36,7 +36,7 @@ compile_files() {
 }
 
 # 1. Documentation
-mapfile -t docs_files < <(find docs -path docs/contextunity-llm-context -prune -o -path docs/audit -prune -o -path docs/handoff -prune -o -path docs/plans -prune -o -name '*.md' -type f -print | sort || true)
+mapfile -t docs_files < <(find docs -path docs/contextunity-llm-context -prune -o -path docs/audit -prune -o -path docs/handoff -prune -o -path docs/plans -prune -o -path docs/specs -prune -o -path docs/memories -prune -o -name '*.md' -type f -print | sort || true)
 compile_files "01_docs.md" "${docs_files[@]}"
 
 # 2. Website Docs
@@ -47,6 +47,9 @@ compile_files "02_website_docs.md" "${website_docs[@]}"
 rules_skills_agents=()
 [[ -f "README.md" ]] && rules_skills_agents+=("README.md")
 [[ -f "AGENTS.md" ]] && rules_skills_agents+=("AGENTS.md")
+[[ -f "docs/specs/README.md" ]] && rules_skills_agents+=("docs/specs/README.md")
+[[ -f "docs/specs/AGENTS.md" ]] && rules_skills_agents+=("docs/specs/AGENTS.md")
+[[ -f "docs/specs/audit/README.md" ]] && rules_skills_agents+=("docs/specs/audit/README.md")
 
 mapfile -t rules_skills < <(find rules .agents/skills -name '*.md' -type f 2>/dev/null | sort || true)
 for rs in "${rules_skills[@]}"; do

@@ -31,12 +31,12 @@ The following actor split and gates are planned and not implemented:
 
 | Planned actor / mechanism | Planned responsibility | Milestone |
 |---|---|---|
-| **`ShieldVault`** | Multi-instance PostgreSQL secret custody with project/tenant/path isolation and `SecurityAudit` records | [S-001](../milestones/S-001-shieldvault-pg-auth-parity-and-audit.md) (0.7) |
-| **`ShieldSigner`** | Ed25519/KMS signer with key epochs, revocation generations, and `platform-admin` cross-tenant grants | [S-002](../milestones/S-002-signer-cross-tenant-policy-and-recovery.md) (0.7) |
-| **`ShieldCipher`** | `ADR-0015` envelope encryption with KEK-wrapped per-object DEKs | [S-101](../milestones/S-101-effect-authorization-and-encrypted-offload.md) (0.10) |
-| **`Effect Authorization`** | Pre-provider `EffectAuthorizationDecision` + `SecurityAuditRecord` before external side effects (offload PUT, sandbox launch, tenant erasure); model confidence, guidance envelopes, Forge review, or AOT compilation never substitute for it | [S-101](../milestones/S-101-effect-authorization-and-encrypted-offload.md) (0.10) |
-| **`Constitution`** | Deterministic rule/AST classification of autonomous candidates (`allow_sandbox \| require_human_review \| deny`) | [S-202](../milestones/S-202-constitution-lab-artifact-gate.md) (0.10) |
-| **`AtomicShadowSwap`** | O(1) KEK epoch re-wrap rotation | [S-201](../milestones/S-201-atomic-shadow-swap-and-security-evidence.md) (0.11) |
+| **`ShieldVault`** | Multi-instance PostgreSQL secret custody with project/tenant/path isolation and `SecurityAudit` records | [S-001](../specs/shield/S-001-shieldvault-pg-auth-parity-and-audit.md) (0.7) |
+| **`ShieldSigner`** | Ed25519/KMS signer with key epochs, revocation generations, and `platform-admin` cross-tenant grants | [S-002](../specs/shield/S-002-signer-cross-tenant-policy-and-recovery.md) (0.7) |
+| **`ShieldCipher`** | `ADR-0015` envelope encryption with KEK-wrapped per-object DEKs | [S-101](../specs/shield/S-101-effect-authorization-and-encrypted-offload.md) (0.10) |
+| **`Effect Authorization`** | Pre-provider `EffectAuthorizationDecision` + `SecurityAuditRecord` before external side effects (offload PUT, sandbox launch, tenant erasure); model confidence, guidance envelopes, Forge review, or AOT compilation never substitute for it | [S-101](../specs/shield/S-101-effect-authorization-and-encrypted-offload.md) (0.10) |
+| **`Constitution`** | Deterministic rule/AST classification of autonomous candidates (`allow_sandbox \| require_human_review \| deny`) | [S-202](../specs/shield/S-202-constitution-lab-artifact-gate.md) (0.10) |
+| **`AtomicShadowSwap`** | O(1) KEK epoch re-wrap rotation | [S-201](../specs/shield/S-201-atomic-shadow-swap-and-security-evidence.md) (0.11) |
 
 
 ## Key symbols and inputs/outputs

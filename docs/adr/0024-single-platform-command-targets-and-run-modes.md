@@ -10,8 +10,8 @@ date: 2026-12-03
 ## Status
 
 Proposed. Delivery is planned in
-[P-103](../milestones/P-103-contextunity-control-centre-service-commands-and-targets.md) and
-[P-104](../milestones/P-104-service-owned-local-start-run-modes-and-launch-lock.md).
+[P-103](../specs/platform/P-103-contextunity-control-centre-service-commands-and-targets.md) and
+[P-104](../specs/platform/P-104-service-owned-local-start-run-modes-and-launch-lock.md).
 
 This ADR replaces an earlier local-mode proposal (each service starts on
 loopback under a CLI supervisor), which was rejected before acceptance because
@@ -104,11 +104,11 @@ How it works:
   service. The TUI is the `[tui]` extra. The `[local]` extra installs all five
   services, the Brain embedding and vector extras, the TUI, and the reload
   watcher. The CLI's own source never imports a service package, so the
-  isolation rule of [P-102](../milestones/archive/P-102-cli-operator-credential-hardening.md)
+  isolation rule of [P-102](../specs/platform/archive/P-102-cli-operator-credential-hardening.md)
   holds with no exclusions.
 - **Each package that ships commands declares its own command-line library.**
   Worker and Shield get theirs through Core today.
-  [P-205](../milestones/P-205-lightweight-sdk-packaging-and-lazy-imports.md)
+  [P-205](../specs/platform/P-205-lightweight-sdk-packaging-and-lazy-imports.md)
   makes `typer` and `rich` optional in Core, so those two services state the
   dependency themselves.
 
@@ -148,7 +148,7 @@ targets:
   then `local`.
 - **Existing credential and target-binding mechanisms apply unchanged.**
   `K4` and `K10` are already closed by
-  [P-102](../milestones/archive/P-102-cli-operator-credential-hardening.md)
+  [P-102](../specs/platform/archive/P-102-cli-operator-credential-hardening.md)
   (`credentials.json` profiles, `auth login`, `resolve_profile`, and
   `operator_policy` endpoint / `.env` provenance checks). Targets only replace
   separate `--url` flags as the single source of service addresses; no new
@@ -182,7 +182,7 @@ run_mode: light     # SQLite, no external infrastructure
 | Brain | SQLite with sqlite-vec | PostgreSQL with pgvector and row-level security |
 | Worker | Huey over SQLite | Temporal |
 | Router | Registrations, checkpoints, and coordination in a file store on the host | The same in Redis |
-| Shield | SQLite secret store | PostgreSQL secret store ([S-001](../milestones/S-001-shieldvault-pg-auth-parity-and-audit.md)) |
+| Shield | SQLite secret store | PostgreSQL secret store ([S-001](../specs/shield/S-001-shieldvault-pg-auth-parity-and-audit.md)) |
 | Forge | Nothing of its own | Nothing of its own |
 
 Rules:
@@ -214,8 +214,8 @@ What light mode must gain to get there:
 
 | Service | Work | Owner |
 |---|---|---|
-| Brain | Same search results and ordering, typed timestamp comparison, per-tenant vector search, non-blocking I/O (`B4`, `B10`, `B11`) | [B-002](../milestones/B-002-brain-storage-and-handler-hardening.md) fixes them; P-104 adds the suite that keeps them fixed |
-| Worker | Huey as a real queue: start once per workflow id, return before the job runs, keep a durable run record, run schedules with the same cron, timezone, and overlap rules (`W4`) | [W-001](../milestones/W-001-worker-actors-registry-and-dual-runtime-parity.md) does the work; P-104 adds the suite it must pass against Huey and Temporal |
+| Brain | Same search results and ordering, typed timestamp comparison, per-tenant vector search, non-blocking I/O (`B4`, `B10`, `B11`) | [B-002](../specs/brain/B-002-brain-storage-and-handler-hardening.md) fixes them; P-104 adds the suite that keeps them fixed |
+| Worker | Huey as a real queue: start once per workflow id, return before the job runs, keep a durable run record, run schedules with the same cron, timezone, and overlap rules (`W4`) | [W-001](../specs/worker/W-001-worker-actors-registry-and-dual-runtime-parity.md) does the work; P-104 adds the suite it must pass against Huey and Temporal |
 | Router | Memory auto-extraction and registrations that survive a restart, without Redis | P-104 |
 | Shield | A master key is always required; revocation is checked in light mode instead of skipped | P-104 |
 
@@ -228,7 +228,7 @@ that `local init` generated. The only change is who sets it: the service's own
 start command (§4) instead of the CLI reaching into the service.
 
 Worker's existing names map directly: `PATH L` is light and `PATH T` is full.
-[P-303](../milestones/P-303-local-prod-parity-and-baseline-gate.md) remains
+[P-303](../specs/platform/P-303-local-prod-parity-and-baseline-gate.md) remains
 the combined release gate, now read as light against full.
 
 *Why.* "Same features, proven by one suite" is something a test can check, and
@@ -295,23 +295,23 @@ What already covers each way a laptop could hurt production:
 
 | Risk | Existing control |
 |---|---|
-| A laptop service registers itself in production service discovery, or reads it | Discovery lives in the production Redis. The Redis address and password are not on the laptop ([P-302](../milestones/archive/P-302-deployment-infrastructure-hardening.md) requires authenticated Redis). A started service uses the addresses in the target |
-| A laptop Router or project registers, replaces, or deletes a project on the production Router | Registration needs a token whose signed project binding matches the project, plus the registration permission ([R-104](../milestones/R-104-router-runtime-hardening.md)). A token without them is refused |
+| A laptop service registers itself in production service discovery, or reads it | Discovery lives in the production Redis. The Redis address and password are not on the laptop ([P-302](../specs/platform/archive/P-302-deployment-infrastructure-hardening.md) requires authenticated Redis). A started service uses the addresses in the target |
+| A laptop Router or project registers, replaces, or deletes a project on the production Router | Registration needs a token whose signed project binding matches the project, plus the registration permission ([R-104](../specs/router/R-104-router-runtime-hardening.md)). A token without them is refused |
 | A laptop Worker schedules or starts jobs in production | Schedules need `worker:schedule`, starts need `worker:execute`, both limited to the token's tenants. The Temporal address and certificates are not on the laptop |
-| A laptop service writes to the production Brain | Writes need `brain:write` for a tenant listed in the token; PostgreSQL row-level security enforces the tenant again ([B-002](../milestones/B-002-brain-storage-and-handler-hardening.md)). A read-only token cannot write |
+| A laptop service writes to the production Brain | Writes need `brain:write` for a tenant listed in the token; PostgreSQL row-level security enforces the tenant again ([B-002](../specs/brain/B-002-brain-storage-and-handler-hardening.md)). A read-only token cannot write |
 | Someone runs Brain migrations against production from a laptop | Migrations need the database address and password, which exist only on the database host |
 | A token minted on a laptop is accepted by production | It is signed with the laptop's own `CU_PLATFORM_SECRET`, which `local init` generates. Production verifies with its own key and rejects it |
-| A laptop service reads production secrets from Shield | Secret reads need `shield:secrets:read` and pass Shield's project, path, tenant, and node checks ([S-001](../milestones/S-001-shieldvault-pg-auth-parity-and-audit.md)). Writes need `shield:secrets:write` |
+| A laptop service reads production secrets from Shield | Secret reads need `shield:secrets:read` and pass Shield's project, path, tenant, and node checks ([S-001](../specs/shield/S-001-shieldvault-pg-auth-parity-and-audit.md)). Writes need `shield:secrets:write` |
 | A token given to a laptop must be withdrawn | Shield-issued tokens expire and can be revoked; production checks its own revocation list |
 | A stored token is sent to the wrong host | Tokens are tied to one target and one service (§2) |
-| A valid token sends far too many requests | Router runs are bounded by the run budget (R-104) and Brain has a read bulkhead, but there is no request limit per token. This gap is owned by [P-005](../milestones/P-005-per-token-request-limit.md), a separate milestone outside this design |
+| A valid token sends far too many requests | Router runs are bounded by the run budget (R-104) and Brain has a read bulkhead, but there is no request limit per token. This gap is owned by [P-005](../specs/platform/P-005-per-token-request-limit.md), a separate milestone outside this design |
 
 **Production without Shield.** There, every holder of `CU_PLATFORM_SECRET` can
 mint any token (ADR-0017 states this). The rule until a proper mechanism
 exists: **copy a token to the laptop, never the platform secret.** Issuing
 scoped tokens for this case needs a separate authorization mechanism that is
 planned but not for now; the gap is recorded as
-[BKL-CORE-015](../plans/backlog/core/scoped-operator-tokens-without-shield.md)
+[BKL-CORE-015](../specs/backlog/core/scoped-operator-tokens-without-shield.md)
 and is not designed here.
 
 **Moving data from a local Brain to a remote Brain.** In a target with a local
@@ -320,7 +320,7 @@ never calls the laptop. To move what was built locally, use the existing Brain
 API with a token that may write to the destination tenant: read from the local
 target, write to the remote one. A convenience command for this is a possible
 later addition and is recorded as backlog item
-[BKL-BRAIN-010](../plans/backlog/brain/memory-copy-between-targets-command.md);
+[BKL-BRAIN-010](../specs/backlog/brain/memory-copy-between-targets-command.md);
 it is not part of this design.
 
 ### 7. Order of work

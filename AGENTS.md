@@ -2,7 +2,7 @@
 # ContextUnity — Agent Instructions
 
 - Load the shared `acdd` skill (plus [`.agents/skills/acdd/ADDON.md`](.agents/skills/acdd/ADDON.md)) for generic ACDD MCP, CLI, and state lifecycle guidance.
-- **ACDD-First navigation**: Start code and docs lookups with ACDD MCP (`code_map_*`, `ast_grep_search`, `acdd_read`, `search_docs`, `get_doc`) when registered, or exact `acdd` CLI equivalents (`acdd query search <pat> [--path <p>]`, `acdd read --selector <Sym> [<path>]`, `acdd docs get <path> [--detail compact|--section <h>]`, `acdd ast grep`, `acdd lint --categories arch,docs`) when MCP is absent (e.g. `swarm` workers). Avoid `cat`/`sed`/`sqlite3` on indexed files; reserve `rg -n` for unadmitted paths, exhaustive rename/removal sweeps, or fallback, and `read_file` for unadmitted files or narrow edit-prep fallback. Omit `-C` when already in the target worktree CWD (or export `ACDD_WORKSPACE_ROOT` / `ACDD_RUN`) and batch read-only CLI queries.
+- **ACDD-First navigation**: Start code and docs lookups with ACDD MCP (`code_map_*`, `ast_grep_search`, `acdd_read`, `acdd_search`, `get_doc`) when registered, or exact `acdd` CLI equivalents (`acdd search <pat> [--path <p>]`, `acdd read --selector <Sym> [<path>]`, `acdd docs get <path> [--detail compact|--section <h>]`, `acdd ast grep`, `acdd lint --categories arch,docs`) when MCP is absent (e.g. `swarm` workers). Avoid `cat`/`sed`/`sqlite3` on indexed files; reserve `rg -n` for unadmitted paths, exhaustive rename/removal sweeps, or fallback, and `read_file` for unadmitted files or narrow edit-prep fallback. Omit `-C` when already in the target worktree CWD (or export `ACDD_WORKSPACE_ROOT` / `ACDD_RUN`) and batch read-only CLI queries.
 - Load `contract-planning` when authoring, auditing, or revising specs, plans, and task contracts.
 - Load `test-suite-rules` before authoring, modifying, or refactoring tests.
 - Load `code-quality` (plus [`.agents/skills/code-quality/ADDON.md`](.agents/skills/code-quality/ADDON.md)) before non-trivial code, schema, configuration, or test changes.
@@ -14,15 +14,15 @@
 
 ## Spec and contract planning
 
-When creating or revising milestones (`docs/milestones/`) and plans (`docs/plans/`), load `contract-planning`:
+When creating or revising domain specs (`docs/specs/<domain>/`), audits (`docs/specs/audit/`), backlog items (`docs/specs/backlog/`), and plans (`docs/plans/`), load `contract-planning` and follow [docs/specs/AGENTS.md](docs/specs/AGENTS.md):
 - Read [docs/adr/index.md](docs/adr/index.md) and relevant accepted ADRs before choosing an approach; record their numbers and constraints in the task plan or Contract and recheck them during review.
 - Audit architectural viability and essential complexity before drafting tasks; verify target owners, callers, and failure semantics against live source and tests.
 - Complete `blueprint_synthesis` (recording architectural decisions on `acdd_blackboard` and populating `proof.tasks`) before claiming tasks.
-- Inspect [`docs/plans/deferred-backlog.md`](docs/plans/deferred-backlog.md) when planning milestones in an owning domain.
+- Inspect [`docs/specs/audit/`](docs/specs/audit/README.md) (`AUD-*.md`) when planning specs in an owning domain so open findings matching `owner_spec` or `affected_paths` are adopted and closed.
 
 ## Documentation scan before handoff
 
-Before final `handoff`, reconcile affected documentation against the final diff and admitted scope using `agent-instructions`, run `./scripts/collect-llm-context.sh`, run `acdd validate && acdd docs check && acdd lint --categories arch,docs`, and write the structured retrospective to gitignored `docs/memories/<spec.name>.md`. Review edits independently before verification.
+Before final `handoff`, reconcile affected documentation against the final diff and admitted scope using `agent-instructions`, run `./scripts/collect-llm-context.sh`, run `acdd validate && acdd docs check && acdd lint --categories arch,docs`, and write the schema-validated retrospective (`RETRO-*`, `.acdd/specs/retrospective.yaml`) to gitignored `<primary_root>/docs/memories/.retro/<workflow>/<spec_id>.md` (validated explicitly with `acdd validate <retro_rel_path>`). Never write free-form Markdown into tracked `docs/memories/` (`base: memory` collection). Review edits independently before verification.
 
 ## Worktrees and Git permissions
 
@@ -56,7 +56,7 @@ Worktrees live at `.worktrees/<run_name>` (or `.worktrees/<milestone-prefix>-<sl
 
 ## Repository authority and contracts
 
-- **Active workflows**: `.acdd/workflows/default.yaml` (platform milestones `P-`/`R-`/`B-`/`S-`/`W-`/`F-`), `.acdd/workflows/hotfix.yaml` (`--workflow hotfix`), `.acdd/workflows/docs_update.yaml` (`--workflow docs_update`), and `.acdd/specs/backlog.yaml` (`docs/plans/backlog/`). Explicit `/acdd` requests require successful runtime admission before dispatching work.
+- **Active workflows**: `.acdd/workflows/default.yaml` (domain specs in `docs/specs/{platform,router,brain,shield,worker,forge}/`), `.acdd/workflows/audit.yaml` (`--workflow audit`, structured `AUD-NNN` findings in `docs/specs/audit/`), `.acdd/workflows/hotfix.yaml` (`--workflow hotfix`), `.acdd/workflows/memory_optimize.yaml` (`--workflow memory_optimize`), `.acdd/workflows/debloat.yaml` (`--workflow debloat`), and `.acdd/workflows/docs_update.yaml` (`--workflow docs_update`). Explicit `/acdd` requests require successful runtime admission before dispatching work.
 - **Readiness & boundaries**: Satisfy [delivery-readiness.md](docs/architecture/delivery-readiness.md) (production caller, runtime gate, fail-closed config/boundaries, fail-path tests) and [code-quality.md](docs/architecture/code-quality.md).
 - **Type, module & error seams**: Enforce full static typing (`basedpyright --warnings`), forbid `typing.Any` and `cast()`, create explicit typed contracts/validation models wherever boundary or payload validation is needed instead of untyped dicts, split modules into single-purpose layered units ([code-quality.md](docs/architecture/code-quality.md)), and inherit shared JSON/gRPC types and `ContextUnityError` base classes from `contextunity.core` (`types.py`, `narrowing.py`, `sdk/payload.py`, [type-boundaries.md](docs/architecture/type-boundaries.md)).
 - **Shield prompt boundary**: Router prompt reads use attenuated node tokens (`shield:secrets:read` + Shield-side project/node/tenant checks); bootstrap writes require `shield:secrets:write`.

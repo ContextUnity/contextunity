@@ -94,7 +94,7 @@ Every CLI command declares its required capability in `CommandContract` (`packag
 
 ### Planned (S-102, 0.11): audited platform-admin authority
 
-Cross-tenant `admin:all` operations through a `contextunity shield` group (grant/rotate/revoke) are planned to require a verified `platform-admin` principal backed by atomic Shield `SecurityAuditRecord` entries ([S-102](../milestones/S-102-shield-cli-admin-and-audit-otlp-export.md)). Neither the `shield` group nor `SecurityAuditRecord` exists today; Shield administration uses the `contextshield` CLI ([shield-policy-sync.md](../runbooks/shield-policy-sync.md)).
+Cross-tenant `admin:all` operations through a `contextunity shield` group (grant/rotate/revoke) are planned to require a verified `platform-admin` principal backed by atomic Shield `SecurityAuditRecord` entries ([S-102](../specs/shield/S-102-shield-cli-admin-and-audit-otlp-export.md)). Neither the `shield` group nor `SecurityAuditRecord` exists today; Shield administration uses the `contextshield` CLI ([shield-policy-sync.md](../runbooks/shield-policy-sync.md)).
 
 ## CLI command groups
 
@@ -115,11 +115,11 @@ Use each command's `--help` output as the exact flag authority.
 
 | Group / extension | Planned scope | Milestone |
 |---|---|---|
-| `docs`, `lab` | `_doc` ingestion and Headless Lab blueprint queries | [B-101](../milestones/B-101-headless-lab-memory-kernel.md) (0.8) |
-| `lab` planning | `RouterArchitect` candidate planning | [R-301](../milestones/R-301-routerarchitect-goal-to-dag-planning-and-neuropath.md) (0.9) |
-| `tenant` lifecycle | Provisioning, suspension, resume | [S-301](../milestones/S-301-tenant-lifecycle-authority.md) (0.10) |
-| `shield` | Key/status inspection, rotation, security-evidence queries | [S-102](../milestones/S-102-shield-cli-admin-and-audit-otlp-export.md) (0.11) |
-| `worker` | Actor status, workflow runs, cancellation, `WorkerTestMan` summaries | [W-202](../milestones/W-202-candidate-execution-and-worker-surface.md) (0.11) |
-| `forge status\|docs\|review\|lab` | `ForgeLibrarian` docs sync, Review Queues, supervised Lab Mode | [F-202](../milestones/F-202-forge-supervised-lab-mode-adapters-and-cli.md) (0.13) |
-| `governance` | Memory promotion/deprecation, Memory Linter, `ProblemThread`, `ContextSnapshot`, `ContextSeed` | [B-202](../milestones/B-202-contextrank-procedures-eval-governance-and-cli.md) (0.13), [B-501](../milestones/B-501-contextseed-universal-package-and-ecosystem-registry.md) (0.14) |
-| `tenant` retirement | Verified retirement and legal holds | [S-302](../milestones/S-302-tenant-erasure-authority.md) (0.14) |
+| `docs`, `lab` | `_doc` ingestion and Headless Lab blueprint queries | [B-101](../specs/brain/B-101-headless-lab-memory-kernel.md) (0.8) |
+| `lab` planning | `RouterArchitect` candidate planning | [R-301](../specs/router/R-301-routerarchitect-goal-to-dag-planning-and-neuropath.md) (0.9) |
+| `tenant` lifecycle | Provisioning, suspension, resume | [S-301](../specs/shield/S-301-tenant-lifecycle-authority.md) (0.10) |
+| `shield` | Key/status inspection, rotation, security-evidence queries | [S-102](../specs/shield/S-102-shield-cli-admin-and-audit-otlp-export.md) (0.11) |
+| `worker` | Actor status, workflow runs, cancellation, `WorkerTestMan` summaries | [W-202](../specs/worker/W-202-candidate-execution-and-worker-surface.md) (0.11) |
+| `forge status\|docs\|review\|lab` | `ForgeLibrarian` docs sync, Review Queues, supervised Lab Mode | [F-202](../specs/forge/F-202-forge-supervised-lab-mode-adapters-and-cli.md) (0.13) |
+| `governance` | Memory promotion/deprecation, Memory Linter, `ProblemThread`, `ContextSnapshot`, `ContextSeed` | [B-202](../specs/brain/B-202-contextrank-procedures-eval-governance-and-cli.md) (0.13), [B-501](../specs/brain/B-501-contextseed-universal-package-and-ecosystem-registry.md) (0.14) |
+| `tenant` retirement | Verified retirement and legal holds | [S-302](../specs/shield/S-302-tenant-erasure-authority.md) (0.14) |

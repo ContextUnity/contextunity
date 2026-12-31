@@ -14,20 +14,15 @@ docs:
   - "services/*/README.md"
   - "services/*/AGENTS.md"
 specs:
-  milestones:
-    path: docs/milestones
+  platform:
+    path: docs/specs/platform
     base: contract
     workflow: default
     roadmap: true
     prefixes:
       - P
-      - R
-      - B
-      - S
-      - W
-      - F
     digits: 3
-    fields:
+    fields: &organ_spec_fields
       services:
         type: array
         items:
@@ -36,6 +31,82 @@ specs:
       release:
         type: string
         enum: ["0.6", "0.7", "0.8", "0.9", "0.10", "0.11", "0.12", "0.13", "0.14", "0.15+"]
+      supersedes:
+        type: array
+        items:
+          type: string
+    items: &organ_spec_items
+      tasks:
+        item: task
+        fields:
+          max_net_loc:
+            type: integer
+            minimum: 1
+  router:
+    path: docs/specs/router
+    base: contract
+    workflow: default
+    roadmap: true
+    prefixes:
+      - R
+    digits: 3
+    fields: *organ_spec_fields
+    items: *organ_spec_items
+  brain:
+    path: docs/specs/brain
+    base: contract
+    workflow: default
+    roadmap: true
+    prefixes:
+      - B
+    digits: 3
+    fields: *organ_spec_fields
+    items: *organ_spec_items
+  shield:
+    path: docs/specs/shield
+    base: contract
+    workflow: default
+    roadmap: true
+    prefixes:
+      - S
+    digits: 3
+    fields: *organ_spec_fields
+    items: *organ_spec_items
+  worker:
+    path: docs/specs/worker
+    base: contract
+    workflow: default
+    roadmap: true
+    prefixes:
+      - W
+    digits: 3
+    fields: *organ_spec_fields
+    items: *organ_spec_items
+  forge:
+    path: docs/specs/forge
+    base: contract
+    workflow: default
+    roadmap: true
+    prefixes:
+      - F
+    digits: 3
+    fields: *organ_spec_fields
+    items: *organ_spec_items
+  backlog:
+    path: docs/specs/backlog
+    ref: backlog
+    roadmap: false
+    ignore:
+      - archive
+      - ".*"
+      - README.md
+  audits:
+    path: docs/specs/audit
+    ref: audit
+    roadmap: false
+    ignore:
+      - README.md
+      - archive
   plans:
     paths:
       - docs/plans
@@ -44,7 +115,6 @@ specs:
     roadmap: false
     ignore:
       - archive
-      - backlog
       - ".*"
       - README.md
       - AGENTS.md
@@ -57,11 +127,34 @@ specs:
         items:
           type: string
           enum: [core, sdk, cli, django, router, brain, shield, worker, forge]
-  backlog:
-    paths:
-      - docs/plans/backlog
-    ref: backlog
+    items: *organ_spec_items
+  memories:
+    path: docs/memories
+    base: memory
     roadmap: false
+    ignore:
+      - .retro
+      - archive
+      - README.md
+  retrospectives:
+    path: docs/memories/.retro
+    ref: retrospective
+    roadmap: false
+  # Keep while .acdd/state.sqlite holds historical run tombstones referencing docs/milestones/archive/*.md.
+  legacy_milestones:
+    path: docs/milestones
+    base: contract
+    roadmap: false
+    prefixes:
+      - P
+      - R
+      - B
+      - S
+      - W
+      - F
+    digits: 3
+    fields: *organ_spec_fields
+    items: *organ_spec_items
 roadmap:
   color: auto
   badges:
@@ -117,3 +210,17 @@ aliases:
   router: router
   shield: shield
   worker: worker
+limits:
+  max_metadata_bytes: 2048
+response:
+  detail: compact
+  page_size: 20
+  max_output_bytes: 98304
+  source_context:
+    enabled_by_default: false
+    leading_lines: 5
+    max_body_lines: 35
+hooks:
+  enabled: true
+  mode: advisory
+  scope_guard: true

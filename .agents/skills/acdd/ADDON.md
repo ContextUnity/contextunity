@@ -27,25 +27,22 @@ canonical ContextUnity repository authority and does not duplicate it.
 - **Selector Precision & Discovery**:
   - ACDD MCP resolves file paths (e.g. `packages/core/src/types.py`), path:symbol (`src/file.py:func`), and path:line (`src/file.py:42`) seamlessly.
   - Bare symbol names never get hijacked into modules; if multiple symbols match, ACDD prompts with candidate IDs.
-  - Markdown documents (`docs/*.md`) should be read with `get_doc` or `search_docs` (or `acdd_read`).
-  - For graph queries in `code_map_query`, use `operation="cypher"` or supply `MATCH ...` directly. Aliases `doctor` -> overview and `search` -> code_map_search are supported.
+  - Markdown documents (`docs/*.md`) should be read with `get_doc` or `acdd_search(scope="docs")` (or `acdd_read`).
+  - For graph queries in `code_map_query`, use `operation="sql"` (or `acdd_search` for symbol/doc lookups).
 - **Component Topography**:
   - `packages/core`: Canonical shared types, narrowing, payload contracts, and gRPC protos.
-  - `services/<service>`: Service domains (`brain`, `router`, `shield`, `worker`, `commerce`).
+  - `services/<service>`: Service domains (`brain`, `router`, `shield`, `worker`, `forge`).
   - `tests/`: Integration, contract, and architecture verification suites.
   - `docs/`: Architecture contracts, ADRs, and guidelines.
 - **Cross-Service Impact Analysis**:
   - When modifying shared contracts in `packages/core`, run `code_map_impact`
     with `depth=1` to uncover all dependent services before editing.
   - Never remove public symbols in `packages/core` without running
-    `code_map_prove_removal`.
+    `code_map_query(operation="prove_removal")`.
 - **Test Routing & ACDD Gates**:
-  - Use `code_map_tests(selector="...", direction="inbound")` to locate
+  - Use `code_map_query(operation="tests", selector="...")` to locate
     specific unit or integration tests covering a changed symbol or module.
-  - Follow the ACDD 0.7.0 task gates (`build`, `review`, `deliver`, plus
-    `rearchitect` on architectural drift) and run stages (`blueprint_synthesis.synthesize`,
-    `blueprint_synthesis.review`, `tasks`, `run_tests`, `polish`,
-    `integration_review`, `handoff`).
+  - Follow the `.acdd/workflows/default.yaml` task gates (`build`, `arch_review`, `impl_review`, `quick_fix`, `deliver`, plus `rearchitect` on architectural drift) and run stages (`blueprint_synthesis.synthesize`, `blueprint_synthesis.review`, `tasks`, `reconcile`, `run_tests`, `polish`/`quick_polish`, `integration_review`, `handoff`).
   - Route tests through [`TESTS.md`](../../../TESTS.md).
 - **Brain SQLite Boundary**:
   - ACDD uses its own independent code-graph index and state database (`.acdd/state.sqlite`). It must never directly

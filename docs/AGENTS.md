@@ -9,24 +9,26 @@ Describe the current monorepository in present tense. Verify runtime claims
 against live source and tests. Use this file for documentation editing rules,
 plan taxonomy, and gate order. Use [README.md](README.md) to navigate the documentation.
 
-## Plans, backlog, and milestones
+## Plans, specs, audits, and backlog
 
 `docs/roadmap.md` summarizes the incremental `0.6 → 0.14` platform release track (with `0.15+` as the backlog horizon); run `acdd roadmap` or `acdd roadmap --group-by release` for the live dependency graph.
-`acdd.yaml` registers three spec collections (`milestones`, `plans`, `backlog`) for the ACDD 0.8 release line (run `acdd --version` for the installed patch):
+`acdd.yaml` registers domain spec collections (`platform`, `router`, `brain`, `shield`, `worker`, `forge`) alongside `backlog`, `audits`, `plans`, `memories`, `retrospectives`, and `legacy_milestones` (read-only historical tombstone schema) for ACDD `0.9.x` (run `acdd --version` for the installed patch):
 
-- **Milestones (`roadmap: true`)**:
-  - `docs/milestones/` (`P-`, `R-`, `B-`, `S-`, `W-`, `F-`) using `.acdd/workflows/default.yaml`.
-  - Frontmatter carries `id`, `title`, `doc_type: contract`, `status`, `services` (`core`, `sdk`, `cli`, `django`, `router`, `brain`, `shield`, `worker`, `forge`), `release` (`"0.6"`..`"0.14"` or `"0.15+"`), `owners`, `depends_on`, and `invariants` (no `priority` field).
-  - A milestone depends only on milestones in the same or an earlier release. Its `services` list names the owners of its task `scope` paths.
-- **Operational plans (`roadmap: false`)**: `docs/plans/` holds short-lived current operational lists (such as `docs/plans/deferred-backlog.md`). Frontmatter uses a descriptive slug `id`, `title`, `doc_type: plan`, `status` (`planned`, `active`, `completed`, `cancelled`), and `services` (no `priority` or `release`). Directories `archive/` and `backlog/` are ignored by `plans`.
-- **Backlog (`roadmap: false`)**: `docs/plans/backlog/<service>/` holds ideas, deferred work, research spikes, and open questions validated against `.acdd/specs/backlog.yaml` (`doc_type: backlog`, `services`, `kind: idea | deferred | research | question`, optional `priority`, `problem`, `trigger`, `depends_on`, `owners`; no `release`). Run `acdd roadmap --spec backlog` to inspect them.
+- **Domain specs (`roadmap: true`)**:
+  - `docs/specs/platform/` (`P-`), `docs/specs/router/` (`R-`), `docs/specs/brain/` (`B-`), `docs/specs/shield/` (`S-`), `docs/specs/worker/` (`W-`), and `docs/specs/forge/` (`F-`) using `.acdd/workflows/default.yaml`. See [docs/specs/AGENTS.md](specs/AGENTS.md) for the exact frontmatter and parallel-safety contract.
+  - Frontmatter carries `id`, `title`, `doc_type: contract`, `status`, `services` (`core`, `sdk`, `cli`, `django`, `router`, `brain`, `shield`, `worker`, `forge`), `release` (`"0.6"`..`"0.14"` or `"0.15+"`), `owners`, `depends_on`, `guidance`, and `invariants` (optional `supersedes`, `acceptance_criteria`, `required_skills`; task items accept integer `max_net_loc`).
+  - A spec depends only on specs in the same or an earlier release. Its `owners` list covers every task `scope` path (`0` `SCOPE_OUTSIDE_OWNERS` warnings).
+- **Audits (`roadmap: false`)**: `docs/specs/audit/AUD-NNN-*.md` holds structured codebase audit findings validated against `.acdd/specs/audit.yaml` (`finding_id`, `category`, `severity`, `owner_spec`, `owner_task`, `affected_paths`, `locations`, `summary`, `remediation`, and mandatory `lint_guard`). Open cross-domain defects live in [AUD-001](specs/audit/AUD-001-platform-deferred-defects.md).
+- **Backlog (`roadmap: false`)**: `docs/specs/backlog/<service>/` holds ideas, deferred designs, research spikes, and open questions validated against `.acdd/specs/backlog.yaml` (`doc_type: backlog`, `services`, `kind: idea | deferred | research | question`, optional `priority`, `problem`, `trigger`, `depends_on`, `owners`; no `release`). Run `acdd roadmap --spec backlog` to inspect them.
+- **Operational plans (`roadmap: false`)**: `docs/plans/` holds short-lived operational notes (such as [platform-cli-local-topology-summary.md](plans/platform-cli-local-topology-summary.md)).
+- **Memories & retrospectives (`roadmap: false`)**: Git-tracked consolidated domain memory specs live in `docs/memories/<domain>.md` (`base: memory`); gitignored raw per-run retrospectives (`RETRO-NNN`, `.acdd/specs/retrospective.yaml`) live in `docs/memories/.retro/<workflow>/<spec_id>.md`.
 
 Do not add unknown frontmatter keys (`area`, `project`, `repository`) or legacy statuses (`queued`, `deferred`, `idea` as `status`) — ACDD rejects unknown schema fields fail-closed.
 
-`docs/plans/deferred-backlog.md` records out-of-scope defects, technical debt, and findings discovered during task execution or reviews that cannot be fixed under the discovering task's scope.
-- **On discovery**: When an out-of-scope defect is identified, record it in `docs/plans/deferred-backlog.md` with domain, location, failure condition, and discovering task. Do not make unauthorized cross-domain edits.
-- **Before admission**: Milestone authors must inspect `docs/plans/deferred-backlog.md` for unclosed findings in their domain and admit them into relevant milestones.
-- **On resolution**: When a finding is admitted into an active milestone scope or verified fixed in code, remove its entry from `docs/plans/deferred-backlog.md`.
+Out-of-scope defects and architectural findings are tracked in `docs/specs/audit/AUD-*.md` (authored via `.acdd/workflows/audit.yaml` or recorded in [AUD-001](specs/audit/AUD-001-platform-deferred-defects.md)):
+- **Before admission**: Spec authors and `blueprint_synthesis` inspect `docs/specs/audit/AUD-*.md` for open findings matching `owner_spec` or overlapping `affected_paths`.
+- **On verification**: `integration_review` verifies live fixes and `0` violations on backing `lint_guard.rules`.
+- **On closure**: `handoff` flips verified findings to `status: completed` with `verified_in`, archiving an `AUD-*.md` file to `docs/specs/audit/archive/` once all its findings are closed.
 
 Admit a plan by writing a milestone that names the plan and carries its commitments as tasks.
 Keep one to five tasks in a milestone. Each task is one production seam with real paths in `scope`.
@@ -74,24 +76,27 @@ Record `depends_on` as milestone ids or task coordinates. Put the same prerequis
 
 ## Gates
 
-ACDD defines task and run stages governed by `.acdd/workflows/default.yaml` (and `.acdd/workflows/hotfix.yaml` / `.acdd/workflows/docs_update.yaml`).
+ACDD defines task and run stages governed by `.acdd/workflows/default.yaml` (plus `audit.yaml`, `hotfix.yaml`, `memory_optimize.yaml`, `debloat.yaml`, and `docs_update.yaml`).
 `acdd_claim` / `acdd claim` returns `ClaimResp.contract` and `ClaimResp.guidance` for the claimed gate. Follow that guidance.
 
 | Task Gate | Role | Proof |
 | --- | --- | --- |
-| `build` | `builder` | `proof: command` executing `build_check` with compiling, passing seam tests (`code.seam`, `exit_code == 0`) |
-| `review` | `independent_reviewer` | `proof: review` over `paths`, `claims`, `architecture`, `concurrency`, `project_isolation`, `administration` (`fail: build`, `fail_drift: rearchitect`) |
-| `deliver` | `independent_reviewer` | delivery commit/snapshot and durable task receipt (`save.immutable: true`, `save.post: commit`) |
+| `build` | `builder` | `proof: command` executing `build_check` plus 6-category `lint.lint` (`arch, syntax, docs, duplicates, dead_tails, cycles`) with compiling, passing seam tests (`code.seam`, `exit_code == 0`) |
+| `arch_review` | `arch_reviewer` | `proof: review` over architecture, boundaries, single owners, typed seams, and ADR compliance (delta-only fast-pass on `rev > 1`) |
+| `impl_review` | `impl_reviewer` | `proof: review` over implementation correctness (`paths`, `claims`, `concurrency`), routing small local fixes via `minor_defect -> quick_fix` or larger defects to `build` |
+| `quick_fix` | `builder` | bounded local fix (`<= 200` changed lines, no new files) after `minor_defect` |
+| `deliver` | `deliverer` | delivery commit/snapshot and durable task receipt (`save.immutable: true`, `save.post: commit`) |
 | `rearchitect` | `architect` | architectural recovery after `architectural_drift` (`fail_drift`), recording decision on `acdd_blackboard` before routing to `build` |
 
 Run stages encompass:
 1. `blueprint_synthesis.synthesize` (role: `architect`, `proof: blueprint`)
-2. `blueprint_synthesis.review` (role: `independent_reviewer`, `proof: review`)
-3. `tasks` (the task gates above)
-4. `run_tests` (executes `verify_all`: `python3 scripts/test_gate.py pre-push`; routes to `polish` on failure)
-5. `polish` (role: `builder`, scoped remediation when `run_tests` or `integration_review` fails)
-6. `integration_review` (role: `independent_reviewer`, `proof: review` across integrated tree)
-7. `handoff` (role: `coordinator`, archives spec to `docs/milestones/archive/` with `save.post: commit` and writes `docs/memories/<spec.name>.md`)
+2. `blueprint_synthesis.review` (role: `blueprint_reviewer`, `proof: review`)
+3. `tasks` (the task gates above, `max_concurrency: 4`)
+4. `reconcile` (pre-verification doc, lint rule-gap, instruction-sufficiency, and audit-readiness check via `reconcile_check`)
+5. `run_tests` (executes `verify_all`: `python3 scripts/test_gate.py pre-push`; routes to `polish` on failure)
+6. `polish` / `quick_polish` (role: `builder`, scoped remediation when `run_tests` or `integration_review` fails)
+7. `integration_review` (role: `integration_reviewer`, `proof: review` across integrated tree and audit finding closure)
+8. `handoff` (role: `coordinator`, flips verified `AUD-*.md` findings, writes validated `RETRO-*` to gitignored `<primary_root>/docs/memories/.retro/<workflow>/<spec_id>.md`, and archives completed spec into `docs/specs/<domain>/archive/`)
 
 Review and deliver use a worker id distinct from the accepted builder (`independent_from: [build]`).
 With `save.post: commit`, deliver creates the task commit. Do not create a second commit for the same receipt.
@@ -113,8 +118,8 @@ doc_type: architecture # ordinary docs: architecture | adr | api | guide; spec c
 ---
 ```
 
-- `doc_type` enables precise scoping in `search_docs`.
-- Ordinary documentation uses `architecture`, `adr`, `api`, or `guide` (default `guide`). Spec collections registered in `acdd.yaml` use their schema-governed values (`contract` for milestones, `plan` for `docs/plans/`, `backlog` for `docs/plans/backlog/`).
+- `doc_type` enables precise scoping in `acdd_search(scope="docs")`.
+- Ordinary documentation uses `architecture`, `adr`, `api`, or `guide` (default `guide`). Spec collections registered in `acdd.yaml` use their schema-governed values (`contract` for domain specs in `docs/specs/<domain>/`, `plan` for `docs/plans/`, `backlog` for `docs/specs/backlog/`).
 
 ### 2. Sectioning and Headings
 - ACDD splits markdown files into distinct searchable sections (`doc:<path>:<section_index>`) by headings (`#`, `##`, `###`).
@@ -157,7 +162,7 @@ doc_type: architecture # ordinary docs: architecture | adr | api | guide; spec c
   `acdd show --run <run>`
   `acdd roadmap <spec-id>`
 - Search and verify specific sections:
-  `search_docs` or `get_doc` (or `acdd_read`)
+  `acdd_search(scope="docs")` or `get_doc` (or `acdd_read`)
 - Verify a changed page's commands and paths against current source and tests.
 - Check local links and run documentation validation.
 - After code and docs settle, run `scripts/collect-llm-context.sh` from the repository root and review the resulting diff.

@@ -11,7 +11,7 @@ handlers own the exact contract.
 
 Manifest contract: see [Project Manifest contract](manifest-v1alpha8-migration.md) (`contextunity/v1alpha10`; `v1alpha8` is still accepted).
 
-**Router layout & import rules:** [router-architecture.md](./router-architecture.md) · **Agent checklist:** [services/router/AGENTS.md](../../services/router/AGENTS.md)
+**Router layout & import rules:** [router-architecture.md](router-architecture.md) · **Agent checklist:** [services/router/AGENTS.md](../../services/router/AGENTS.md)
 
 ## Terminology
 
@@ -94,7 +94,7 @@ without those tenants in its token.
 
 Router startup: `restore_registrations` in `service/mixins/persistence.py` rebuilds in-memory graphs/tools from `router:registrations:{project_id}` via `service/registration_redis.py` and `service/registration_projection.py`.
 
-**Source map:** Redis I/O → `service/registration_redis.py`; projection → `service/registration_projection.py`; RegisterManifest handler → `service/mixins/registration.py`; startup restore → `service/mixins/persistence.py`; stream/execute → `service/mixins/execution/`. See [router-architecture.md](./router-architecture.md) and [services/router/AGENTS.md](../../services/router/AGENTS.md).
+**Source map:** Redis I/O → `service/registration_redis.py`; projection → `service/registration_projection.py`; RegisterManifest handler → `service/mixins/registration.py`; startup restore → `service/mixins/persistence.py`; stream/execute → `service/mixins/execution/`. See [router-architecture.md](router-architecture.md) and [services/router/AGENTS.md](../../services/router/AGENTS.md).
 
 ## Tool binding
 

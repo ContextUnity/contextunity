@@ -1,0 +1,194 @@
+version: 2
+inherit: base
+
+tags: [default, docs]
+
+modules:
+  required: [code, docs, spec]
+
+default_tools:
+  - code_map_overview
+  - code_map_inspect
+  - code_map_impact
+  - code_map_analyze
+  - code_map_explain
+  - code_map_query
+  - code_map_lint
+  - ast_grep_search
+  - get_doc
+  - acdd_search
+  - acdd_read
+  - acdd_guide
+  - acdd_state
+  - acdd_claim
+  - acdd_verify
+  - acdd_submit
+  - acdd_blackboard
+
+protected_paths:
+  - ".acdd/workflows/**"
+  - "pyproject.toml"
+  - "uv.lock"
+
+commands:
+  audit_verify:
+    command: "{ out=$(acdd validate 2>&1) || { printf '%s\\n' \"$out\" >&2; exit 1; }; } && { out=$(acdd lint eval 2>&1) || { printf '%s\\n' \"$out\" >&2; exit 1; }; } && acdd docs check"
+    description: "Validate audit spec schema, lint_guard ratchet fixtures, and Markdown doc links."
+    timeout_seconds: 300
+
+agents:
+  auditor:
+    mode: subagent
+    reuse: on_reject
+    models:
+      - gemini-4-neon-high
+      - openai-codex/gpt-6.2-sol
+    guidance: "Spawn a read-only auditor subagent for one parallel audit lens. Cite exact file:line coordinates and live snippets; never edit files."
+  architect:
+    mode: subagent
+    reuse: on_reject
+    models:
+      - gemini-4-neon-xhigh
+      - gemini-4-neon-high
+    guidance: "Spawn an architect to triage findings adversarially, author docs/specs/audit/AUD-NNN-*.md with mandatory lint_guard entries, and add non-blocking warn ratchet rules where static lint applies."
+  independent_reviewer:
+    mode: subagent
+    reuse: never
+    models:
+      - openai-codex/gpt-6.2-sol
+      - gemini-4-neon-xhigh
+    guidance: "Spawn a fresh independent_reviewer (distinct worker_id) to verify every audit finding is code-grounded, every lint_guard is honest, and every new lint rule has zero false positives."
+  coordinator:
+    mode: inline
+    reuse: on_reject
+    models:
+      - gemini-4-neon-xhigh
+    guidance: "Coordinate terminal audit handoff once verify_audit and review pass."
+
+guidance:
+  audit.tools:
+    description: "ACDD-FIRST AUDIT NAVIGATION & ANTI-SLOP REFERENCE"
+    criteria:
+      - "Use ACDD MCP/CLI tools first (`code_map_overview`, `code_map_analyze(mode=\"file_domains\"|\"hotspots\"|\"score\")`, `ast_grep_search`, `code_map_lint`, `code_map_query(operation=\"duplicates\"|\"dead_tails\")`, `acdd_read`)."
+      - "Every finding must cite exact `file:line`, live code snippet, concrete failure mode, and whether an active spec already owns it. Zero generic prose or speculative noise."
+  audit.lens.architecture:
+    description: "LENS 1 — ARCHITECTURE, BOUNDARIES, SINGLE OWNERS & DOMAIN HONESTY"
+    criteria:
+      - "Check package/service isolation DAG violations (`packages/core` leaf purity, peer service isolation, `packages/cli` and `packages/django` boundaries), bidirectional cycles, oversized multi-domain files (>600 prod LOC), and callables above cognitive complexity 20."
+      - "Hunt duplicate single-owners (parallel manifest/token/payload parsers, shadow config loaders, duplicate gRPC channel builders), shadow 1-to-1 wrapper abstractions hiding dead concepts, retired compat shims, and undeclared dependencies."
+      - "Verify domain honesty: silent default zeros or fallback `None` returns masking real failures (e.g. `graceful_fallback`), divergent policy/token checks across HTTP/gRPC/CLI surfaces, and dead modules."
+  audit.lens.security:
+    description: "LENS 2 — SECURITY, TENANT ISOLATION, SECRETS & RESOURCE BOUNDS"
+    criteria:
+      - "Audit authentication and authorization boundaries: Shield token verification, project binding, tenant isolation (PostgreSQL RLS / SQLite scoping), permission attenuation, and fail-closed defaults when Shield or Brain is disabled."
+      - "Verify secret hygiene: raw `os.getenv`/`os.environ`, unredacted tokens/secrets/DSNs in logs/traces/exceptions, world-readable secret files, unsafe `yaml.load`/`eval`/`exec`/`os.system`, and unauthenticated/plaintext internal endpoints."
+      - "Hunt OOM/DoS vectors: unbounded scans/queries/payloads, unbounded streams or caches without TTL/eviction, missing gRPC deadlines, and missing input length caps."
+  audit.lens.correctness:
+    description: "LENS 3 — CORRECTNESS, CONCURRENCY, LIFECYCLE & RUNTIME SAFETY"
+    criteria:
+      - "Audit async/gRPC/DB concurrency: blocking I/O inside `async def`, leaked streams/channels/clients on exception paths before `try`/`finally`, event-loop starvation, `asyncio.CancelledError` swallowing, and SQLite/PostgreSQL transaction/pool leaks."
+      - "Hunt runtime lifecycle bugs: process-wide mutable registries/caches leaking across tenants or tests, double-emission of tracer/recorder events, partial failures leaving inconsistent state in Redis/Postgres/Shield, and missing graceful shutdown drains."
+      - "Verify test/CI honesty: wall-clock flaky assertions, tests that still pass when the security check they claim to cover is removed, and suites silently skipped by local gates."
+  audit.lens.contracts_db_antislop:
+    description: "LENS 4 — CONTRACTS, TYPING, PACKAGING & AI ANTI-SLOP"
+    criteria:
+      - "Hunt weak contracts: `typing.Any`, `cast()`, untyped dict payloads (`payload.get(...)`, `result.get(...)`), Pydantic models missing `frozen=True` or `extra=\"forbid\"`, raw `json.loads` bypassing `contextunity.core.parsing`, and generic exceptions instead of `ContextUnityError` subclasses."
+      - "Hunt packaging and DB/scale bugs: missing `py.typed` markers, missing DB indexes on tenant/trace/audit tables, N+1 queries or RPC loops, unbounded exports, and silent truncation."
+      - "Check CLI/SDK/Django parity: documented flags matching real CLI options, disabled feature gates rendering clean exit-code-1 remedies, and docs matching live symbols."
+  audit.triage:
+    description: "ADVERSARIAL TRIAGE, AUDIT SPEC AUTHORING & RATCHET RULES"
+    criteria:
+      - "Challenge every candidate finding from the 4 parallel lenses against live code; discard false positives and items already closed."
+      - "Author a schema-valid `docs/specs/audit/AUD-NNN-<scope>.md` following `.acdd/specs/audit.yaml`: set `status: active` + `owner_spec` when an active spec owns the fix, or `status: planned` without `owner_spec` for unassigned backlog items; populate `affected_paths`, exact `locations`, `summary`, `remediation`, and mandatory `lint_guard`."
+      - "For every finding whose defect class is statically detectable without false positives, author a non-blocking `severity: warn` ratchet rule with `fail`/`pass`/`skip` eval fixtures in `.acdd/lint/` and reference its ID in `lint_guard.rules`. Use `lint_guard.kind: not_lintable` strictly when static AST/dependency analysis cannot express the invariant, and state the test that guards it."
+  audit.review:
+    description: "INDEPENDENT AUDIT QUALITY & ZERO-FP RULE REVIEW"
+    criteria:
+      - "Verify every finding in `docs/specs/audit/AUD-*.md` against live code: exact `file:line`, accurate severity, zero duplicates, and accurate `owner_spec` / `affected_paths`."
+      - "Reject lazy `not_lintable` excuses for structurally lintable patterns."
+      - "Confirm every new lint rule passes `acdd lint eval` with calibrated zero-FP live hits and zero allowlist hacks."
+  audit.handoff:
+    description: "AUDIT DELIVERY & RECEIPT"
+    criteria:
+      - "Confirm `verify_audit` and `review` passed on the final candidate tree and deliver the audit spec and ratchet rules cleanly."
+
+gates:
+  - id: scan
+    mode: parallel
+    max_concurrency: 4
+    pass: triage_and_author
+    gates:
+      - id: architecture_boundaries
+        agent: auditor
+        save: none
+        guidance: [audit.lens.architecture, audit.tools, core.execution, hitl.pro]
+        context: [paths.instructions, paths.adrs, docs.invariants, code.symbols]
+
+      - id: security_confinement
+        agent: auditor
+        save: none
+        guidance: [audit.lens.security, audit.tools, core.execution, hitl.pro]
+        context: [paths.instructions, paths.adrs, docs.invariants, code.symbols, code.external_callers]
+
+      - id: correctness_concurrency
+        agent: auditor
+        save: none
+        guidance: [audit.lens.correctness, audit.tools, core.execution, hitl.pro]
+        context: [paths.instructions, paths.adrs, docs.invariants, code.symbols]
+
+      - id: contracts_db_anti_slop
+        agent: auditor
+        save: none
+        guidance: [audit.lens.contracts_db_antislop, audit.tools, core.execution, hitl.pro]
+        context: [paths.instructions, paths.adrs, docs.invariants, code.symbols, code.external_callers]
+
+  - id: triage_and_author
+    agent: architect
+    need: [scan]
+    scope:
+      - "docs/specs/audit/**"
+      - ".acdd/lint/**"
+    allow_protected_paths:
+      - ".acdd/lint/**"
+    save: none
+    guidance: [audit.triage, audit.tools, core.execution, hitl.pro]
+    context: [paths.instructions, paths.adrs, docs.invariants]
+    pass: verify_audit
+    fail: scan
+
+  - id: verify_audit
+    command: audit_verify
+    proof: command
+    need: [triage_and_author]
+    max_attempts: 3
+    pass: review
+    fail: triage_and_author
+
+  - id: review
+    agent: independent_reviewer
+    independent_from:
+      - scan.architecture_boundaries
+      - scan.security_confinement
+      - scan.correctness_concurrency
+      - scan.contracts_db_anti_slop
+      - triage_and_author
+    need: [verify_audit]
+    save:
+      readonly:
+        immutable: true
+    guidance: [audit.review, core.review, audit.tools, hitl.pro]
+    context: [paths.instructions, paths.adrs, docs.invariants]
+    pass: handoff
+    fail: triage_and_author
+
+  - id: handoff
+    agent: coordinator
+    need: [review, verify_audit]
+    guidance: [audit.handoff, core.execution, hitl.pro]
+    save:
+      handoff:
+        immutable: true
+        commit_scope: true
+        archive: false
+        prune: true
+    fail: triage_and_author

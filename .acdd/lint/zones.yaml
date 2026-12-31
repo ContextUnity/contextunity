@@ -1,10 +1,3 @@
-settings:
-  syntax.file_prod_lines_exceeded:
-    enabled: true
-    severity: warn
-    max_file_prod_lines: 600
-    max_file_prod_lines_error: 1000
-
 zones:
   core:
     - "packages/core/src/**"

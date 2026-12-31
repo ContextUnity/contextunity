@@ -17,7 +17,7 @@ disagree, use this order:
 - [Repository README](../README.md) — what ContextUnity is, quickstart, and repository map.
 - [Glossary](naming/canonical_vocabulary.md) — coined terms with implemented/planned status.
 - [Architecture index](architecture/index.md) — service boundaries and cross-service contracts.
-- [Roadmap](roadmap.md) — release direction; milestone specs live in [`milestones/`](milestones/).
+- [Roadmap](roadmap.md) — release direction; domain specs, audits, and backlog live in [`specs/`](specs/README.md).
 
 ## Operate
 

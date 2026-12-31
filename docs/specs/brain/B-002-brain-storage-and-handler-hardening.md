@@ -1,0 +1,194 @@
+---
+id: B-002
+title: Brain Storage Role Enforcement, Handler Authorization Closure, Synapse/Embedding Integrity, SQLite Parity, and Dead-Code Removal
+doc_type: contract
+status: planned
+services:
+- brain
+- core
+release: '0.6'
+depends_on:
+- B-001
+guidance:
+  hitl: pro
+owners:
+- services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle_common.py
+- services/brain/src/contextunity/brain/service/handlers/memory.py
+- services/brain/src/contextunity/brain/service/handlers/blackboard.py
+- services/brain/src/contextunity/brain/service/handlers/synapses.py
+- services/brain/src/contextunity/brain/storage/sqlite/
+- services/brain/src/contextunity/brain/storage/postgres/store/base.py
+- services/brain/src/contextunity/brain/storage/postgres/store/blackboard.py
+- services/brain/scripts/prune_blackboard.py
+- tests/integration/brain/postgres/test_brain_storage_role.py
+- services/brain/src/contextunity/brain/service/handlers/udb.py
+- services/brain/src/contextunity/brain/service/handlers/outcomes.py
+- services/brain/src/contextunity/brain/service/handlers/cell_write.py
+- services/brain/src/contextunity/brain/service/handlers/trace_artifact_auth.py
+- services/brain/src/contextunity/brain/service/handlers/trace_artifact_support.py
+- tests/integration_inproc/brain/test_brain_handler_access.py
+- services/brain/src/contextunity/brain/storage/postgres/store/synapses.py
+- services/brain/src/contextunity/brain/storage/postgres/store/embedding_jobs_lease.py
+- services/brain/tests/test_synapse_integrity.py
+- services/brain/src/contextunity/brain/storage/postgres/store/search.py
+- services/brain/tests/test_storage_search_parity.py
+- services/brain/src/contextunity/brain/
+- packages/core/protos/brain.proto
+- docs/architecture/brain-service.md
+invariants:
+- 'INV-BRAIN-RLS-EVERY-WRITE: Every Brain PostgreSQL transaction, including source ingestion, runs under SET LOCAL ROLE brain_app with a concrete tenant id, so RLS applies even when the service DSN is a superuser.'
+- 'INV-BRAIN-HANDLER-ACCESS-CHECKS: Every Brain RPC handler validates tenant and user access from the verified token before reading or writing, takes producer and creator identity from the token, bounds payload size, and gates destructive retention behind a dedicated permission with a minimum age.'
+- 'INV-BRAIN-LEARNING-INTEGRITY: Synapse Q updates derive from the stored baseline, keep their ledger in an append-only record, and accept a review_id only when the review exists; embedding jobs carry an attempt cap and classify source-managed failures as failures.'
+- 'INV-BRAIN-SQLITE-PARITY: The SQLite backend never blocks the event loop, compares timestamps as typed values, partitions vector search by tenant, and returns the same search semantics as PostgreSQL for the shared contract.'
+---
+
+# Brain Storage and Handler Hardening
+
+## Outcome and Purpose
+
+Close the non-critical Brain findings from the 2026-12-03 audit (`B1`–`B15`) in
+`0.6`, before [P-002](../platform/P-002-service-principal-trace-artifacts.md) (trace
+artifact auth), [R-201](../router/R-201-router-dynamic-task-dag-and-durable-continuation.md)
+(blackboard stickers), and [B-201](B-201-governed-memory-lifecycle-dualgating-threads-and-linter.md)
+(governance) extend the same handlers and stores.
+
+The 2026-12-03 hotfix for audit `C5` edits `service/handlers/memory.py` and the
+SQLite/PostgreSQL `conversation_history.py` stores. Re-verify those files before
+the first claim; this milestone does not re-admit that fix.
+
+Authority: [ADR-0017](../../adr/0017-auth-runtime-postures-and-signed-project-binding.md),
+[ADR-0011](../../adr/0011-graph-first-vector-fallback.md),
+[brain service](../../architecture/brain-service.md).
+
+---
+
+## Tasks in this milestone
+
+### task: brain-storage-role-and-schema-bounds
+
+```yaml
+task_ref: brain-storage-role-and-schema-bounds
+target: "Run ingestion transactions under SET LOCAL ROLE brain_app with a concrete tenant, bound ensure_schema cell loading, and replace the always-failing all-tenant blackboard prune with a per-tenant production janitor"
+contract_revision: 1
+depends_on:
+  - B-001:engram-celledge-subject-receipt-closure
+tags: [default]
+scope:
+  - services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle_common.py
+  - services/brain/src/contextunity/brain/storage/postgres/store/base.py
+  - services/brain/src/contextunity/brain/storage/postgres/store/blackboard.py
+  - services/brain/scripts/prune_blackboard.py
+  - tests/integration/brain/postgres/test_brain_storage_role.py
+status: planned
+invariants:
+  - "INV-BRAIN-RLS-EVERY-WRITE"
+acceptance_criteria:
+  - "B1 (storage/postgres/store/source_lifecycle_common.py:103-126): GIVEN a superuser DSN WHEN source ingestion writes rows THEN the transaction runs as brain_app with require_concrete_tenant_id, and a cross-tenant row is rejected by RLS."
+  - "B2 (base.py:224-230): GIVEN a large store WHEN ensure_schema runs THEN it reads cells in bounded batches instead of loading all cells."
+  - "B5 (storage blackboard.py:206-217 + scripts/prune_blackboard.py): GIVEN expired blackboard rows on PostgreSQL WHEN the janitor runs THEN it prunes per tenant under RLS and succeeds; the all-tenant path is removed."
+```
+
+### task: brain-handler-authorization-closure
+
+```yaml
+task_ref: brain-handler-authorization-closure
+target: "Apply validate_tenant_access/validate_user_access in every synapse, UDB, outcome, blackboard, and memory handler, take creator/producer identity from the token, bound blackboard payloads, gate destructive retention, and fix SecurityError construction"
+contract_revision: 1
+depends_on:
+  - B-001:synapse-q-value-aging
+tags: [default]
+scope:
+  - services/brain/src/contextunity/brain/service/handlers/memory.py
+  - services/brain/src/contextunity/brain/service/handlers/blackboard.py
+  - services/brain/src/contextunity/brain/service/handlers/synapses.py
+  - services/brain/src/contextunity/brain/service/handlers/udb.py
+  - services/brain/src/contextunity/brain/service/handlers/outcomes.py
+  - services/brain/src/contextunity/brain/service/handlers/cell_write.py
+  - services/brain/src/contextunity/brain/service/handlers/trace_artifact_auth.py
+  - services/brain/src/contextunity/brain/service/handlers/trace_artifact_support.py
+  - tests/integration_inproc/brain/test_brain_handler_access.py
+status: planned
+invariants:
+  - "INV-BRAIN-HANDLER-ACCESS-CHECKS"
+acceptance_criteria:
+  - "B13 (synapses/udb/outcomes/blackboard handlers skip validate_tenant_access/validate_user_access): GIVEN a token for tenant A or user U1 WHEN it reads or writes another tenant's or user's synapse, UDB, outcome, or blackboard rows THEN the handler rejects with PERMISSION_DENIED."
+  - "B8 (handlers/blackboard.py): GIVEN a blackboard read outside the token scope, an oversized payload, or a caller-supplied created_by WHEN handled THEN the read is denied, the payload is rejected over the size cap, and created_by comes from the token."
+  - "B6 (handlers/memory.py:181-244): GIVEN destructive retention with only trace:write or memory:write, or older_than_days=0 WHEN requested THEN it is rejected; a dedicated retention permission and a minimum age are required."
+  - "B14 (trace_artifact_* SecurityError(msg=) wrong kwarg; cell_write.py producer from the token_id suffix): GIVEN an authorization failure in trace-artifact handlers WHEN raised THEN the SecurityError is constructed correctly and mapped to PERMISSION_DENIED; cell_write takes producer identity from the verified token principal."
+```
+
+### task: synapse-blackboard-and-embedding-integrity
+
+```yaml
+task_ref: synapse-blackboard-and-embedding-integrity
+target: "Derive Q updates from the stored baseline with an append-only ledger, validate RecordSynapse before blackboard side effects, cap embedding job attempts, close the pending-limit race, and classify source-managed embedding failures"
+contract_revision: 1
+depends_on:
+  - brain-handler-authorization-closure
+  - brain-storage-role-and-schema-bounds
+tags: [default]
+scope:
+  - services/brain/src/contextunity/brain/service/handlers/synapses.py
+  - services/brain/src/contextunity/brain/storage/postgres/store/synapses.py
+  - services/brain/src/contextunity/brain/storage/sqlite/synapses.py
+  - services/brain/src/contextunity/brain/storage/postgres/store/embedding_jobs_lease.py
+  - services/brain/tests/test_synapse_integrity.py
+status: planned
+invariants:
+  - "INV-BRAIN-LEARNING-INTEGRITY"
+acceptance_criteria:
+  - "B7 (handlers/synapses.py:87-135): GIVEN a Q update carrying a caller baseline or an unknown review_id WHEN applied THEN the update derives from the stored baseline, the ledger entry is append-only outside mutable metadata, and an unknown review_id is rejected."
+  - "B12 (RecordSynapse writes blackboard before validation; embedding jobs without an attempt cap; pending-limit race): GIVEN an invalid RecordSynapse WHEN handled THEN no blackboard row is written; GIVEN a permanently failing embedding job WHEN leased repeatedly THEN it stops at the attempt cap; GIVEN concurrent enqueues at the pending limit WHEN raced THEN the limit holds."
+  - "B3 (embedding_jobs_lease.py:205-223): GIVEN a source-managed cell whose embedding fails WHEN recorded THEN the job is marked failed with the real reason, not content_superseded, and is not retried forever."
+```
+
+### task: sqlite-runtime-and-search-parity
+
+> Note: the SQLite side of B4, B10, and B11 was addressed by hotfix run `brain-sqlite-local-repair` (delivery commit `508caca4`); re-verify the remaining scope (PostgreSQL parity and B9) before building this task.
+
+```yaml
+task_ref: sqlite-runtime-and-search-parity
+target: "Move SQLite I/O off the event loop, disable extension loading after setup, compare timestamps as typed values, partition SQLite vector search by tenant, align SQLite/PostgreSQL search semantics, and make the PostgreSQL lexical predicate index-backed"
+contract_revision: 1
+depends_on:
+  - brain-storage-role-and-schema-bounds
+  - synapse-blackboard-and-embedding-integrity
+tags: [default]
+scope:
+  - services/brain/src/contextunity/brain/storage/sqlite/
+  - services/brain/src/contextunity/brain/storage/postgres/store/search.py
+  - services/brain/tests/test_storage_search_parity.py
+status: planned
+invariants:
+  - "INV-BRAIN-SQLITE-PARITY"
+acceptance_criteria:
+  - "B10 (sqlite blocking event loop, 118 async defs without to_thread; enable_load_extension left on): GIVEN concurrent SQLite requests WHEN served THEN database calls run off the event loop and extension loading is disabled after sqlite-vec loads."
+  - "B4 (sqlite conversation_history.py:97,147,216; traces.py:150,216): GIVEN timestamps in mixed text formats WHEN filtered by time THEN comparisons use normalized typed values and return the same rows as PostgreSQL."
+  - "B11 (sqlite vs postgres search semantics diverge; sqlite vector search not tenant-partitioned): GIVEN the shared search contract suite WHEN run on both backends THEN results match, and SQLite vector search never returns another tenant's rows."
+  - "B9 (storage/postgres/store/search.py:100-107): GIVEN lexical search on PostgreSQL WHEN planned THEN EXPLAIN shows the GIN index in use."
+```
+
+### task: brain-dead-code-and-duplicate-cleanup
+
+```yaml
+task_ref: brain-dead-code-and-duplicate-cleanup
+target: "Remove the retired MatchDuckDB RPC and payloads, unused admin upserts, the decay_synapses stub, duplicated token validators and index DDL, and stale doc references"
+contract_revision: 1
+depends_on:
+  - brain-handler-authorization-closure
+  - sqlite-runtime-and-search-parity
+tags: [default]
+scope:
+  - services/brain/src/contextunity/brain/
+  - packages/core/protos/brain.proto
+  - docs/architecture/brain-service.md
+status: planned
+invariants:
+  - "INV-BRAIN-HANDLER-ACCESS-CHECKS"
+acceptance_criteria:
+  - "B15 (MatchDuckDBPayload + brain.proto MatchDuckDB RPC, admin.py upsert_cell..., decay_synapses stub, duplicated validate_token_for_read/write, duplicate index DDL; brain-service.md lists storage/duckdb_store.py): GIVEN code_map_impact proving zero platform callers WHEN cleanup runs THEN those symbols, the RPC, and the duplicate DDL are removed, one token validator remains, and brain-service.md lists only live modules."
+```
+
+Removing `MatchDuckDB` from `brain.proto` breaks the Commerce extension client
+`brain_duckdb.py` (audit `E11`); the release notes name the removal and the
+Commerce repository deletes its client in the same lockstep release.

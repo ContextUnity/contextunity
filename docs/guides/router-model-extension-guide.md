@@ -49,7 +49,7 @@ Use [`SubQClassifier`](../../services/router/src/contextunity/router/modules/mod
 
 ### Step 2: Typed C0 Configuration and Environment Resolution
 
-ContextRouter strictly isolates C0 deployment configuration (operator secrets, endpoints, rate limits) from C1 project manifests ([ADR-0002](../../docs/adr/0002-manifest-first-architecture.md), [ADR-0019](../../docs/adr/0019-router-model-hierarchy-providers-and-capability-dispatch.md)).
+ContextRouter strictly isolates C0 deployment configuration (operator secrets, endpoints, rate limits) from C1 project manifests ([ADR-0002](../adr/0002-manifest-first-architecture.md), [ADR-0019](../adr/0019-router-model-hierarchy-providers-and-capability-dispatch.md)).
 
 1. Define provider settings in [`services/router/src/contextunity/router/core/config/providers.py`](../../services/router/src/contextunity/router/core/config/providers.py):
    ```python
@@ -83,7 +83,7 @@ Declare native classifier imports in [`services/router/src/contextunity/router/m
 
 ### Step 4: Manifest Declaration and Model Pools Integration
 
-Consumers reference the model in `contextunity.project.yaml` via direct model references or unified model pools ([ADR-0021](../../docs/adr/0021-manifest-v1alpha10-standalone-tools-and-direct-execution.md), [ADR-0022](../../docs/adr/0022-unified-model-pools-execution-strategies-and-gateway-decomposition.md)):
+Consumers reference the model in `contextunity.project.yaml` via direct model references or unified model pools ([ADR-0021](../adr/0021-manifest-v1alpha10-standalone-tools-and-direct-execution.md), [ADR-0022](../adr/0022-unified-model-pools-execution-strategies-and-gateway-decomposition.md)):
 
 ```yaml
 apiVersion: contextunity/v1alpha10

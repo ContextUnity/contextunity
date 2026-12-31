@@ -80,12 +80,12 @@ Every package lives in one **uv workspace** and ships under **lockstep versionin
 
 | Capability | Milestone | Release |
 | :--- | :--- | :--- |
-| ShieldVault PostgreSQL secret backend and `SecurityAudit` trail | [`S-001`](docs/milestones/S-001-shieldvault-pg-auth-parity-and-audit.md) | `0.7` |
-| Production Ed25519/KMS signer wiring and cross-tenant policy authority | [`S-002`](docs/milestones/S-002-signer-cross-tenant-policy-and-recovery.md) | `0.7` |
-| Forge Graph Journey and Lineage views; `ForgeLibrarian` | [`F-001`](docs/milestones/F-001-forge-posture-legacy-cleanup-and-lineage-views.md), [`F-101`](docs/milestones/F-101-forgelibrarian-docs-sync-and-drift.md) | `0.8` |
-| Shield `Constitution` gate | [`S-202`](docs/milestones/S-202-constitution-lab-artifact-gate.md) | `0.10` |
-| `WorkerSandman` ephemeral sandbox; `WorkerTestMan` | [`W-102`](docs/milestones/W-102-worker-sandman-ephemeral-sandbox.md), [`W-201`](docs/milestones/W-201-worker-testman-and-auditor.md) | `0.11` |
-| Forge Review Queues | [`F-201`](docs/milestones/F-201-forge-worker-testman-views-and-review-queues.md) | `0.12` |
+| ShieldVault PostgreSQL secret backend and `SecurityAudit` trail | [`S-001`](docs/specs/shield/S-001-shieldvault-pg-auth-parity-and-audit.md) | `0.7` |
+| Production Ed25519/KMS signer wiring and cross-tenant policy authority | [`S-002`](docs/specs/shield/S-002-signer-cross-tenant-policy-and-recovery.md) | `0.7` |
+| Forge Graph Journey and Lineage views; `ForgeLibrarian` | [`F-001`](docs/specs/forge/F-001-forge-posture-legacy-cleanup-and-lineage-views.md), [`F-101`](docs/specs/forge/F-101-forgelibrarian-docs-sync-and-drift.md) | `0.8` |
+| Shield `Constitution` gate | [`S-202`](docs/specs/shield/S-202-constitution-lab-artifact-gate.md) | `0.10` |
+| `WorkerSandman` ephemeral sandbox; `WorkerTestMan` | [`W-102`](docs/specs/worker/W-102-worker-sandman-ephemeral-sandbox.md), [`W-201`](docs/specs/worker/W-201-worker-testman-and-auditor.md) | `0.11` |
+| Forge Review Queues | [`F-201`](docs/specs/forge/F-201-forge-worker-testman-views-and-review-queues.md) | `0.12` |
 
 gRPC TLS and mTLS are available as opt-in transport settings (`GRPC_TLS_*`, see [environment](docs/environment.md)); no deployment enables them by default.
 
@@ -99,7 +99,7 @@ gRPC TLS and mTLS are available as opt-in transport settings (`GRPC_TLS_*`, see 
 2. **Manifest-First (`contextunity.project.yaml`):** Projects declare graphs, standalone tools, model policies, and allowed toolkits in one strictly validated YAML file ([ADR-0002](docs/adr/0002-manifest-first-architecture.md), [ADR-0021](docs/adr/0021-manifest-v1alpha10-standalone-tools-and-direct-execution.md)).
 3. **Graph-First, Vector-Fallback Memory:** `ContextBrain` traverses `scope_path`, explicit `CellEdges`, Engrams, and lexical search first, and uses vector search as a bounded fallback. `BrainSynapse` tracks Q-values and separates agent faults from infrastructure faults ([ADR-0011](docs/adr/0011-graph-first-vector-fallback.md), [ADR-0018](docs/adr/0018-execution-evidence-and-memory-formation.md)).
 4. **Zero-Trust Capability Attenuation:** No agent holds ambient privileges. `ContextRouter` attenuates `ContextToken` permissions per graph node from the project manifest; gRPC interceptors and PostgreSQL Row-Level Security (RLS) enforce tenant and project isolation ([ADR-0017](docs/adr/0017-auth-runtime-postures-and-signed-project-binding.md)).
-5. **Pass-by-Reference:** Inter-service calls pass lightweight identifiers rather than raw prompts ([ADR-0004](docs/adr/0004-flat-memory-as-medium.md)). Encrypted external object offload is accepted in [ADR-0015](docs/adr/0015-encrypted-external-object-offload.md) and planned in [`S-101`](docs/milestones/S-101-effect-authorization-and-encrypted-offload.md) (`0.10`).
+5. **Pass-by-Reference:** Inter-service calls pass lightweight identifiers rather than raw prompts ([ADR-0004](docs/adr/0004-flat-memory-as-medium.md)). Encrypted external object offload is accepted in [ADR-0015](docs/adr/0015-encrypted-external-object-offload.md) and planned in [`S-101`](docs/specs/shield/S-101-effect-authorization-and-encrypted-offload.md) (`0.10`).
 6. **Graceful Degradation (`PATH L` ↔ `PATH T`):** The same manifest, SDK methods, and payloads run locally and on servers ([ADR-0016](docs/adr/0016-bounded-graph-run-and-durable-goal-workflow.md), [local/prod parity](docs/architecture/local-prod-parity.md)):
 
 | Layer | Local (`PATH L`) | Server (`PATH T`) |
@@ -171,7 +171,7 @@ Validate it with `uv run contextunity router validate --manifest contextunity.pr
 
 ## Roadmap
 
-ContextUnity ships as dependency-ordered lockstep minor releases (`0.6 → 0.14`, then `0.15+` research tracks). Read [docs/roadmap.md](docs/roadmap.md) for the release plan and [`docs/milestones/`](docs/milestones/) for executable milestone contracts, or run `acdd roadmap --group-by release` for the live dependency graph.
+ContextUnity ships as dependency-ordered lockstep minor releases (`0.6 → 0.14`, then `0.15+` research tracks). Read [docs/roadmap.md](docs/roadmap.md) for the release plan and [`docs/specs/`](docs/specs/README.md) for executable domain contracts, or run `acdd roadmap --group-by release` for the live dependency graph.
 
 ---
 
@@ -208,7 +208,7 @@ workspace/
 | **ADRs** | [`docs/adr/`](docs/adr/index.md) | Accepted Architecture Decision Records (`ADR-0001` through `ADR-0023`). |
 | **Environment & Ports** | [`docs/environment.md`](docs/environment.md) | Environment variables, defaults, and ports per service. |
 | **Runbooks** | [`docs/runbooks/`](docs/runbooks/README.md) | Operational procedures per service. |
-| **Milestones & Backlog** | [`docs/milestones/`](docs/milestones/) · [`docs/plans/backlog/`](docs/plans/backlog/) | Executable ACDD milestone contracts and `0.15+` research specs. |
+| **Specs, Audits & Backlog** | [`docs/specs/`](docs/specs/README.md) · [`docs/specs/audit/`](docs/specs/audit/README.md) · [`docs/specs/backlog/`](docs/specs/backlog/) | Executable domain contracts, structured audits, and `0.15+` backlog specs. |
 | **Testing & Quality Gates** | [`TESTS.md`](TESTS.md) · [`docs/testing/independent-review.md`](docs/testing/independent-review.md) | Test taxonomy, markers, in-process vs live suites, and review criteria. |
 | **Release & Lockstep Versioning** | [`docs/development/release.md`](docs/development/release.md) | Lockstep `v0.X.Y` release process across all workspace packages. |
 | **ACDD Engine** | [acdd.contextunity.com](https://acdd.contextunity.com) | The spec, code-map, and verification workflow used in this repository. |
@@ -217,7 +217,7 @@ workspace/
 
 ## Contributing & Community
 
-We welcome contributors — whether you are fixing a bug, improving docs, adding a model or channel adapter, or tackling a milestone in [`docs/milestones/`](docs/milestones/).
+We welcome contributors — whether you are fixing a bug, improving docs, adding a model or channel adapter, or tackling a specification in [`docs/specs/`](docs/specs/README.md).
 
 ### Development Workflow & Quality Bar
 

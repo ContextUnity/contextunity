@@ -23,9 +23,8 @@ UV_CACHE_DIR=/tmp/contextunity-uv-cache \
 - A required lane that skips is not green.
 - Run `python3 scripts/test_gate.py pre-push` for the final ordinary gate.
 - Run full owner suites, the final ordinary gate, and named heavy or live gates
-  with `ctx_shell(timeout_ms=3600000, run_in_background=true)`. Poll
-  `ctx_shell(background_action="status", job_id=...)` until completion and
-  record the final exit code. Detached or compressed output is not a result.
+  in a background command with an adequate timeout, wait for completion, and
+  record the final exit code. Truncated or partial output is not a result.
 - For a lane expected to exceed one hour, use a durable runner that retains
   the log and exit status; inspect both before reporting completion.
 
@@ -82,7 +81,7 @@ metadata-only test is not transport proof.
 
 ## Ordinary And Staged Gates
 
-`scripts/test_gate.py pre-push` runs every lightweight owner (`core`, `cli`, `django`, `brain`, `forge`, `router`, `shield`, `worker`, `root`) serially excluding `integration`, `integration_live`, and `slow`, then runs ACDD workspace gates (`acdd build`, `acdd validate`, `acdd docs check`, `acdd lint --categories arch,docs`) when `acdd` is installed (fail-closed when `CU_REQUIRE_ACDD=1`). Resource paths launch Docker only when `CU_REQUIRE_LIVE=1`; ordinary push remains infrastructure-free. A manual clean-worktree invocation runs the all-lightweight baseline.
+`scripts/test_gate.py pre-push` runs every lightweight owner (`core`, `cli`, `django`, `brain`, `forge`, `router`, `shield`, `worker`, `root`) serially excluding `integration`, `integration_live`, and `slow`, then runs ACDD workspace gates (`acdd build`, `acdd validate`, `acdd docs check`, `acdd lint --categories all --severity error`, `acdd lint eval`) when `acdd` is installed (fail-closed when `CU_REQUIRE_ACDD=1`). Resource paths launch Docker only when `CU_REQUIRE_LIVE=1`; ordinary push remains infrastructure-free. A manual clean-worktree invocation runs the all-lightweight baseline.
 
 ## Test Authoring And Architecture Guards
 
@@ -147,6 +146,9 @@ UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest packages/co
 # CLI
 UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest packages/cli/tests -q --tb=line --strict-markers
 
+# Django
+UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest packages/django/tests -q --tb=line --strict-markers
+
 # Brain, without a live DSN
 BRAIN_TEST_DSN= UV_CACHE_DIR=/tmp/contextunity-uv-cache \
   uv run --all-packages pytest services/brain/tests -m 'not integration_live' -q --tb=line --strict-markers
@@ -180,8 +182,8 @@ UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest tests \
   --ignore=tests/integration --ignore=tests/integration_inproc \
   -m 'not integration and not integration_live and not slow' -q --tb=line --strict-markers
 
-# ACDD workspace validation and architectural/docs lint
-acdd build && acdd validate && acdd docs check && acdd lint --categories arch,docs
+# ACDD workspace validation, architectural/docs/syntax lint, and rule eval
+acdd build && acdd validate && acdd docs check && acdd lint --categories all --severity error && acdd lint eval
 ```
 
 Extension repositories (`contextunity-ext-commerce`, `contextunity-ext-kb`) own their own `TESTS.md` and CI lanes in their respective Git repositories. Package-specific `AGENTS.md` files own only narrower fixtures and invariants.
@@ -262,6 +264,17 @@ Run `python3 scripts/test_gate.py live brain` for live proof; it provisions
 PostgreSQL but does not regenerate the artifact or export a DSN to your shell.
 Keep stale-artifact checks enabled. Report concrete permission, bootstrap, or
 scope blockers explicitly.
+
+## Mutation Proof in Review
+
+A test proves a rule only when it fails after the rule is broken. The `impl_reviewer` runs this check; reading the test is not enough.
+
+1. **Pick 4 to 8 targeted mutations** in the first review round: target the rules whose silent failure costs most (tenant/project binding, auth/scope attenuation, fail-closed config/flag check, stream lifecycle cleanup, payload validation, error-code contract). Make the smallest edit that breaks the rule.
+2. **Run each mutation alone** against the single scoped pytest file or nodeid that owns the rule (`UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest <path>::<test> -q --tb=line`). Do not run the full workspace suite per mutation.
+3. **Copy the file aside before editing and copy it back after.** Do not use `git checkout`, `git restore`, or `git stash`: the task under review is uncommitted and its candidate tree must remain identical. Verify `sha256sum` matches the original file at the end and remove the temporary backup from `.acdd/tmp/` or `/tmp/`.
+4. **A surviving mutation is a blocking finding.** Reject the review (`kind: defect` or `minor_defect`) so the builder adds or tightens the test; the reviewer never leaves edits in the worktree. A repeat review runs only the prior survivors and mutations of newly changed code.
+5. **Check every branch of a filter or guard**: every early return, `any`/`all`, fallback branch, and denial path must have a test that fails if that branch is inverted or deleted.
+6. **Report each mutation** in `custom_evidence` (or findings) as `file:line`, the exact mutation applied, and the failing test (or `SURVIVED`).
 
 ## Supporting Procedures
 

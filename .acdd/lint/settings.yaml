@@ -1,0 +1,93 @@
+# Built-in ACDD lint rule settings calibrated for ContextUnity.
+# Diff-scoped regression guards and currently clean structural rules run at `error`.
+# Legacy-debt rules remain `warn` until burned down in touched seams and P-304.
+settings:
+  # --- Enforced at error (zero current violations or diff-scoped regression guards) ---
+  syntax.fact_budget_exceeded:
+    severity: error
+  syntax.test_function_lines_exceeded:
+    severity: error
+    max_test_function_lines: 500
+  syntax.weakened_assertion:
+    severity: error
+  syntax.suppression_growth:
+    severity: error
+  syntax.special_case:
+    enabled: true
+    severity: error
+  arch.design_depth.tangle:
+    severity: error
+  arch.design_depth.extracted_state_carrier:
+    severity: error
+  docs.invariant_without_test_reach:
+    enabled: true
+    severity: error
+
+  # --- Warn ratchet (burned down on sight in touched seams and closed in P-304) ---
+  syntax.cognitive_complexity_exceeded:
+    severity: warn
+    max_cognitive_complexity_ceiling: 20
+  syntax.file_prod_lines_exceeded:
+    enabled: true
+    severity: warn
+    max_file_prod_lines: 600
+    max_file_prod_lines_error: 1000
+  syntax.test_file_lines_exceeded:
+    severity: warn
+    max_test_file_lines: 1500
+  syntax.intra_crate_type_homonym:
+    severity: warn
+  syntax.test_without_production_path:
+    enabled: true
+    severity: warn
+    harness_roots:
+      - "tests/integration_inproc"
+      - "packages/core/src/contextunity/core/testing"
+  syntax.swallowed_error:
+    enabled: true
+    severity: warn
+  syntax.reachable_stub:
+    enabled: true
+    severity: warn
+  syntax.test_strength:
+    enabled: true
+    severity: warn
+  duplicates.exact:
+    severity: warn
+  duplicates.block:
+    severity: warn
+  duplicates.similar:
+    severity: warn
+  duplicates.reuse_hint:
+    severity: warn
+  duplicates.parallel_helper:
+    enabled: true
+    severity: warn
+  duplicates.signature_homonym:
+    enabled: true
+    severity: warn
+  perf.no_io_in_loop:
+    severity: warn
+  arch.unresolved_import:
+    severity: warn
+  dead_tails.unreachable:
+    severity: warn
+  dead_tails.phantom_tested:
+    severity: warn
+  dead_tails.unused_public_api:
+    enabled: true
+    severity: warn
+  cycles.scc:
+    severity: warn
+  arch.design_depth.shallow_module:
+    severity: warn
+  arch.design_depth.wide_directory:
+    severity: warn
+  arch.design_depth.field_leak:
+    severity: warn
+  arch.design_depth.pass_through:
+    severity: warn
+  arch.design_depth.test_only_param:
+    severity: warn
+  arch.design_depth.over_wide_visibility:
+    severity: warn

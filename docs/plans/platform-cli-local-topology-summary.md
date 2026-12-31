@@ -18,8 +18,8 @@ services:
 Це виклад проєкту рішення
 [ADR-0024](../adr/0024-single-platform-command-targets-and-run-modes.md) і
 двох майлстоунів:
-[P-103](../milestones/P-103-contextunity-control-centre-service-commands-and-targets.md) та
-[P-104](../milestones/P-104-service-owned-local-start-run-modes-and-launch-lock.md).
+[P-103](../specs/platform/P-103-contextunity-control-centre-service-commands-and-targets.md) та
+[P-104](../specs/platform/P-104-service-owned-local-start-run-modes-and-launch-lock.md).
 Статус: чернетка, чекає на ваше рішення. Нічого з цього ще не реалізовано.
 
 ## Ідея
@@ -176,12 +176,12 @@ contextworker serve
 
 - **Ліміт запитів на токен.** Токен лише на читання все одно може надіслати
   дуже багато запитів. Це окремий майлстоун
-  [P-005](../milestones/P-005-per-token-request-limit.md).
+  [P-005](../specs/platform/P-005-per-token-request-limit.md).
 - **Продакшен без Shield.** Там кожен, хто має `CU_PLATFORM_SECRET`, може
   створити будь-який токен. Правило: на ноутбук копіюється токен, ніколи не
   секрет. Повноцінне рішення чекає на окремий механізм авторизації; прогалину
   записано в беклозі
-  ([BKL-CORE-015](backlog/core/scoped-operator-tokens-without-shield.md)).
+  ([BKL-CORE-015](../specs/backlog/core/scoped-operator-tokens-without-shield.md)).
 
 ## Питання, які потребують вашого рішення
 

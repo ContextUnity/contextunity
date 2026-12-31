@@ -9,8 +9,8 @@ This glossary defines the names used across ContextUnity code, documentation,
 and milestones. Each term carries a status:
 
 - **implemented** — a runtime type, module, or RPC exists; the entry names the source path.
-- **planned (`<milestone>`, `<release>`)** — the term is defined by an admitted
-  milestone in [`docs/milestones/`](../milestones/) and has no runtime code yet.
+- **planned (`<spec>`, `<release>`)** — the term is defined by an admitted
+  specification in [`docs/specs/`](../specs/README.md) and has no runtime code yet.
 - **label** — a descriptive name with no runtime type of its own.
 
 Rejected and legacy names are listed in [Rejected and Legacy Terms](rejected_terms.md).

@@ -17,11 +17,11 @@ The actor model below is planned. None of these actor classes, `WorkflowRunRecor
 
 | Actor | Planned role | Planned C0 flag (`worker.yml`) | Milestone |
 |---|---|---|---|
-| **`WorkerRunner`** | Trusted platform workflows over durable `WorkflowRunRecord` state, including `ADR-0016` durable `RouterGraphDagWorkflow` orchestration | `worker.runner.enabled` | [W-001](../milestones/W-001-worker-actors-registry-and-dual-runtime-parity.md) (0.7) |
-| **`WorkerStrongman`** | Resource-budgeted heavy batch jobs with cooperative cancellation and `ADR-0015` encrypted outputs | `worker.strongman.enabled` | [W-101](../milestones/W-101-worker-strongman-heavy-jobs.md) (0.10) |
-| **`WorkerSandman`** | Isolated ephemeral Linux sandbox execution (`ExecuteCode`) gated by Shield `Constitution` (`S-202`) with no host-process fallback | `worker.sandman.enabled` | [W-102](../milestones/W-102-worker-sandman-ephemeral-sandbox.md) (0.11) |
-| **`WorkerTestMan`** | Evaluation suites producing immutable `TestRunRecord` and `EvaluationSummary` bundles | `worker.testman.enabled` | [W-201](../milestones/W-201-worker-testman-and-auditor.md) (0.11) |
-| **`WorkerAuditor`** | Scoped compliance and `Memory Linter` checks emitting Shield-signed derived findings to `_audit` | `worker.auditor.enabled` | [W-201](../milestones/W-201-worker-testman-and-auditor.md) (0.11) |
+| **`WorkerRunner`** | Trusted platform workflows over durable `WorkflowRunRecord` state, including `ADR-0016` durable `RouterGraphDagWorkflow` orchestration | `worker.runner.enabled` | [W-001](../specs/worker/W-001-worker-actors-registry-and-dual-runtime-parity.md) (0.7) |
+| **`WorkerStrongman`** | Resource-budgeted heavy batch jobs with cooperative cancellation and `ADR-0015` encrypted outputs | `worker.strongman.enabled` | [W-101](../specs/worker/W-101-worker-strongman-heavy-jobs.md) (0.10) |
+| **`WorkerSandman`** | Isolated ephemeral Linux sandbox execution (`ExecuteCode`) gated by Shield `Constitution` (`S-202`) with no host-process fallback | `worker.sandman.enabled` | [W-102](../specs/worker/W-102-worker-sandman-ephemeral-sandbox.md) (0.11) |
+| **`WorkerTestMan`** | Evaluation suites producing immutable `TestRunRecord` and `EvaluationSummary` bundles | `worker.testman.enabled` | [W-201](../specs/worker/W-201-worker-testman-and-auditor.md) (0.11) |
+| **`WorkerAuditor`** | Scoped compliance and `Memory Linter` checks emitting Shield-signed derived findings to `_audit` | `worker.auditor.enabled` | [W-201](../specs/worker/W-201-worker-testman-and-auditor.md) (0.11) |
 
 > [!IMPORTANT]
 > - INV-WORKER-SERVICE-ISOLATION: [`WorkerService`](../../services/worker/src/contextunity/worker/service.py) owns mechanical durability, retries, budgets, and engine-neutral workflow dispatch ([`prepare_registered_workflow`](../../services/worker/src/contextunity/worker/jobs/workflow_dispatch.py), [`HueyEngine`](../../services/worker/src/contextunity/worker/engines/huey_engine.py), [`TemporalEngine`](../../services/worker/src/contextunity/worker/engines/temporal_engine.py)) without importing peer service implementations (enforced by `ARCH-WORKER-ISOLATION`), selecting LLM prompts/tools, holding long-lived Shield keys (`ADR-0015`), or mutating Brain domain pointers directly.

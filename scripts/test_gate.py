@@ -77,7 +77,8 @@ def run_acdd_gates(*, keep_going: bool) -> int:
         [executable, "build"],
         [executable, "validate"],
         [executable, "docs", "check"],
-        [executable, "lint", "--categories", "arch,docs"],
+        [executable, "lint", "--categories", "all", "--severity", "error"],
+        [executable, "lint", "eval"],
     )
     failed = False
     for command in commands:

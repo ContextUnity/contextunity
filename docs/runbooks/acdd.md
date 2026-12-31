@@ -10,14 +10,17 @@ ACDD workflows live in `.acdd/workflows/*.yaml` (`acdd.yaml` sets `workflows_dir
 
 | Workflow | File | Use |
 | --- | --- | --- |
-| `default` | `.acdd/workflows/default.yaml` (inherits the built-in `code` workflow) | Platform milestones in `docs/milestones/` and plans in `docs/plans/` |
-| `hotfix` | `.acdd/workflows/hotfix.yaml` (inherits `default`; drops `blueprint_synthesis` and `integration_review`) | Small localized fixes |
-| `docs_update` | `.acdd/workflows/docs_update.yaml` (inherits the built-in `documentation` workflow) | Documentation, ADR, README, and LLM-context updates |
+| `default` | `.acdd/workflows/default.yaml` (inherits the built-in `code` workflow) | Domain specs in `docs/specs/{platform,router,brain,shield,worker,forge}/` and plans in `docs/plans/` |
+| `audit` | `.acdd/workflows/audit.yaml` (inherits `base`) | 4-lens parallel codebase audit authoring `docs/specs/audit/AUD-NNN-*.md` and lint ratchets |
+| `hotfix` | `.acdd/workflows/hotfix.yaml` (inherits `default`; skips `blueprint_synthesis`, `arch_review`, `reconcile`, and `integration_review`) | Small localized fixes |
+| `memory_optimize` | `.acdd/workflows/memory_optimize.yaml` (inherits `base`) | Consolidating raw `docs/memories/.retro/` retrospectives into tracked `docs/memories/<domain>.md` |
+| `debloat` | `.acdd/workflows/debloat.yaml` (inherits `debloat`) | Dead-code, clone, and bloat burn-down |
+| `docs_update` | `.acdd/workflows/docs_update.yaml` (inherits `documentation`) | Documentation, ADR, README, and LLM-context updates |
 
-The `default` workflow defines task gates (`build`, `review`, `deliver`, plus `rearchitect` on drift)
-and run stages (`blueprint_synthesis.synthesize`, `blueprint_synthesis.review`, `tasks`, `run_tests`, `polish`, `integration_review`, `handoff`).
+The `default` workflow defines task gates (`build`, `arch_review`, `impl_review`, `quick_fix`, `deliver`, plus `rearchitect` on drift)
+and run stages (`blueprint_synthesis.synthesize`, `blueprint_synthesis.review`, `tasks`, `reconcile`, `run_tests`, `polish`/`quick_polish`, `integration_review`, `handoff`).
 Check the installed engine version with `acdd --version`.
-Plan taxonomy and proof rules are in [docs/AGENTS.md](../AGENTS.md).
+Spec taxonomy and proof rules are in [docs/AGENTS.md](../AGENTS.md) and [docs/specs/AGENTS.md](../specs/AGENTS.md).
 
 ## Validation and inspection
 
@@ -121,7 +124,7 @@ After all non-cancelled tasks are delivered and integrated into the run worktree
    acdd submit integration_review --action pass --worker <reviewer-id> --evidence '<review-evidence-json>'
    ```
 
-3. **`handoff`** (role: `coordinator`): Reconcile docs, run `./scripts/collect-llm-context.sh`, write `docs/memories/<spec.name>.md`, archive completed spec into its collection `archive/` directory (`docs/milestones/archive/`), and prune operational run state into `run_tombstones`:
+3. **`handoff`** (role: `coordinator`): Reconcile docs, flip verified `docs/specs/audit/AUD-*.md` findings to `status: completed`, write a validated `RETRO-*` retrospective to gitignored `<primary_root>/docs/memories/.retro/<workflow>/<spec_id>.md` (`acdd validate <retro_rel_path>`), archive completed spec into its collection `archive/` directory (`docs/specs/<domain>/archive/`), and prune operational run state into `run_tombstones`:
    ```sh
    acdd claim handoff --worker <coordinator-id> --worktree <run-worktree>
    acdd submit handoff --action pass --worker <coordinator-id>

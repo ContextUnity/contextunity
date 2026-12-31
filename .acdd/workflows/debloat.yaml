@@ -1,0 +1,30 @@
+version: 2
+inherit: debloat
+
+commands:
+  verify_all:
+    command: "python3 scripts/test_gate.py pre-push </dev/null"
+    description: "Run ContextUnity ordinary pre-push gate suite per TESTS.md."
+    timeout_seconds: 1800
+
+agents:
+  auditor:
+    mode: subagent
+    models:
+      - gemini-4-neon-high
+      - openai-codex/gpt-6.2-sol
+  architect:
+    mode: subagent
+    models:
+      - gemini-4-neon-xhigh
+      - gemini-4-neon-high
+  builder:
+    mode: subagent
+    models:
+      - claude-opus-5-6
+      - gemini-4-neon-high
+  independent_reviewer:
+    mode: subagent
+    models:
+      - openai-codex/gpt-6.2-sol
+      - gemini-4-neon-xhigh

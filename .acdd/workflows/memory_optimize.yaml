@@ -1,0 +1,108 @@
+version: 2
+# Standalone workflow for consolidating raw retrospectives (`docs/memories/.retro/<workflow>/`)
+# into domain-grouped repository memory (`docs/memories/<domain>.md`) and refining instructions/skills.
+inherit: base
+
+git:
+  isolation: worktree
+  worktrees: manual
+
+save: commit
+
+tags:
+  - default
+  - docs
+
+agents:
+  consolidator:
+    mode: subagent
+    models:
+      - gemini-4-neon-high
+      - gemini-4-neon-xhigh
+  independent_reviewer:
+    mode: subagent
+    models:
+      - openai-codex/gpt-6.2-sol
+      - gemini-4-neon-high
+
+guidance:
+  memory.consolidate:
+    description: "CONSOLIDATE RETROSPECTIVES INTO DOMAIN MEMORY & INSTRUCTIONS"
+    criteria:
+      - "Inspect every unprocessed retrospective under `<primary_root>/docs/memories/.retro/*/` (excluding `.processed/`). `specs.retrospectives` surfaces them even in isolated worktrees. Group recurring problems by domain, stage, frequency, and tool-usage gaps."
+      - "Update or create domain-grouped `memory` Spec files directly under `docs/memories/<domain>.md`. Keep `instructions-and-skills.md` scoped to `AGENTS.md`, `**/AGENTS.md`, and `.agents/skills/**`, so that edits never drop prior instruction lessons. Add optional `symbols:` only when a rule targets specific code declarations."
+      - "Move retired or superseded memory files to `docs/memories/archive/`. Propose targeted, concise refinements to `AGENTS.md`, subtree `AGENTS.md`, or skills only when evidence shows repeated friction across runs. Preserve strict separation between project rules and reusable skills."
+      - "Before submitting, run `acdd validate` (and `docs.specs`). Every active memory file must validate cleanly."
+  memory.review:
+    description: "INDEPENDENT REVIEW OF MEMORY CONSOLIDATION & INSTRUCTION UPDATES"
+    criteria:
+      - "Verify that every consolidated rule cites concrete retrospective evidence and stays concise. Verify that it preserves prior lessons without silent deletion or weakening."
+      - "Verify strict domain separation. Reusable shared skills must contain no repository-specific internals."
+      - "Verify that `docs.specs` passes. Verify that no raw `.retro/` files are staged in Git."
+  memory.finalize:
+    description: "FINALIZE CONSOLIDATION & MARK RETROSPECTIVES PROCESSED"
+    criteria:
+      - "After independent review passes, move each consolidated retrospective from `<primary_root>/docs/memories/.retro/<workflow>/<file>.md` to `<primary_root>/docs/memories/.retro/<workflow>/.processed/<file>.md`. The target is gitignored in primary root, so `claim_tree` stays untouched. Then submit `finalize` to commit and prune the run."
+
+gates:
+  - id: consolidate
+    agent: consolidator
+    scope:
+      - "docs/memories/**"
+      - "AGENTS.md"
+      - "**/AGENTS.md"
+      - ".agents/skills/**"
+    checks:
+      - docs.specs
+    guidance:
+      - memory.consolidate
+      - core.execution
+      - hitl.pro
+    context:
+      - paths.instructions
+      - specs.retrospectives
+      - specs.memories
+    pass: review
+
+  - id: review
+    agent: independent_reviewer
+    proof: review
+    contours:
+      - paths
+      - claims
+      - administration
+    independent_from:
+      - consolidate
+    need:
+      - consolidate
+    guidance:
+      - memory.review
+      - core.review
+      - hitl.pro
+    context:
+      - paths.instructions
+      - specs.retrospectives
+      - specs.memories
+    save:
+      readonly:
+        immutable: true
+    pass: finalize
+    fail: consolidate
+
+  - id: finalize
+    agent: independent_reviewer
+    independent_from:
+      - consolidate
+    need:
+      - consolidate
+      - review
+    guidance:
+      - memory.finalize
+      - hitl.pro
+    save:
+      handoff:
+        immutable: true
+        archive: false
+        prune: true
+        commit_scope: true
+    fail: consolidate

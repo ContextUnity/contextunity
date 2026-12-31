@@ -7,7 +7,8 @@ tags:
 protected_paths:
   - "pyproject.toml"
   - "uv.lock"
-  - ".acdd/workflows/default.yaml"
+  - ".acdd/workflows/**"
+  - ".acdd/lint/**"
 
 commands:
   test:
@@ -28,7 +29,16 @@ commands:
       "services/worker/**": "services/worker"
       "tests/**": "tests"
       "scripts/**": "scripts"
+      "infrastructure/ansible/**": "infrastructure/ansible/tests"
     description: "Run scoped Ruff check, BasedPyright warnings, and focused pytest target per TESTS.md."
+  reconcile_check:
+    command: "acdd docs check && acdd lint --categories docs --severity error && { out=$(acdd validate 2>&1) || { printf '%s\\n' \"$out\" >&2; exit 1; }; } && ./scripts/collect-llm-context.sh"
+    description: "Verify docs links, workspace doc symbol claims, specs/workflows, and LLM context bundle before run_tests."
+    timeout_seconds: 600
+  polish_check:
+    command: "UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run ruff check packages services tests scripts && acdd docs check && { out=$(acdd validate 2>&1) || { printf '%s\\n' \"$out\" >&2; exit 1; }; }"
+    description: "Run fast Ruff check, docs links, and spec validation on polish before run_tests."
+    timeout_seconds: 600
   verify_all:
     command: "python3 scripts/test_gate.py pre-push </dev/null"
     timeout_seconds: 1800
@@ -40,81 +50,246 @@ agents:
     reuse: on_reject
     models:
       - gemini-4-neon-xhigh
-      - gemini-4-hydrogen-xhigh
-    guidance: "Synthesize minimal grounded architecture using ACDD MCP navigation, ADR indexes, and canonical owners before proposing changes."
+      - gemini-4-neon-high
+    guidance: "Synthesize minimal grounded architecture using ACDD MCP navigation, ADR indexes, audit specs, and canonical owners before proposing changes."
+  blueprint_reviewer:
+    mode: subagent
+    reuse: never
+    models:
+      - gemini-4-neon-high
+      - gemini-4-neon-xhigh
+    guidance: "Empirically verify every task's real footprint before approving `max_net_loc`: run one batched measurement over each task's `scope:` (`acdd lint`, `acdd search`, `code_map_impact` on touched public symbols) instead of trusting prose estimates. Reject and require splitting whenever a task without `subtasks` targets >15-20 files or exceeds a ~400-500 LOC budget."
   builder:
     mode: subagent
     reuse: on_reject
     models:
-      - gemini-4-hydrogen-high
-    guidance: "Implement the accepted slice minimally within `admitted_scope` along with focused seam tests; never self-approve `max_net_loc` overrides (`BUDGET_OVERRIDE` requires architect/coordinator/operator)."
+      - claude-opus-5-6
+      - gemini-4-neon-high
+    guidance: "Implement the accepted slice minimally within `admitted_scope` along with focused seam tests using `claude-opus-5-6` (via `claude -p --model claude-opus-5-6` or host subagent); `builder_tier` does not change the model and `gemini-4-neon-high` is an availability fallback only. Never self-approve `max_net_loc` overrides (`BUDGET_OVERRIDE` requires supervisor/coordinator/operator)."
+  arch_reviewer:
+    mode: subagent
+    reuse: never
+    models:
+      - gemini-4-neon-high
+      - gemini-4-neon-medium
+    guidance: "Run FIRST right after build (before impl_review). Delta-only fast-pass: when `arch_review` has already passed earlier on this task (`rev > 1` after an `impl_review` reject), inspect ONLY the diff since the previous accepted `arch_review` tree (`git diff <prev_arch_tree>..HEAD`); if changes stay strictly inside existing modules/seams with no new files/modules, public API shifts, new cross-layer imports, or edits to `pyproject.toml`/`AGENTS.md`/`.acdd/lint/`, verify `lint.lint` is clean and fast-pass without re-auditing the whole task. On rev 1 or any structural diff, audit ONLY architecture quality, domain cohesion, layer boundaries, single-owner seams (`INV-SINGLE-OWNER`), typed contracts (zero `Any`/`cast()`, hardened Pydantic boundary models), ADR compliance, subtree `AGENTS.md` co-evolution, and lint zone preservation. Do NOT duplicate `impl_review`'s line-by-line correctness audit. If architecture is sound and you spot only a tiny local non-architectural polish item, pass `arch_review` and post a concise note on `blackboard` (`topic: notes`) so `impl_review` can bundle it into `minor_defect -> quick_fix -> deliver`."
+  impl_reviewer:
+    mode: subagent
+    reuse: never
+    models:
+      - openai-codex/gpt-6.2-sol
+      - gemini-4-neon-high
+    guidance: "Launch via `omp -p --model openai-codex/gpt-6.2-sol --thinking high --no-session --no-lsp --only-mcp contextunity-acdd --tools read,bash --cwd <worktree>` (read-only; fallback to `gemini-4-neon-high`). Run AFTER `arch_review` has passed. Inspect diffs via `acdd_read(mode=\"delta\", worktree=...)` and `code_map_impact` rather than re-reading whole files. Check `blackboard` (`topic: notes`) for minor local polish items handed off from `arch_review` and fold verified ones together with your own small local findings into one `minor_defect -> quick_fix -> deliver` pass ONLY when the combined fix fits within `quick_fix` bounds (`<= 200` changed lines, no new files); otherwise reject with `defect` (`-> build`). Audit implementation correctness contours (`paths`, `claims`, `concurrency`), run `code_map_query` (`duplicates`, `dead_tails`), and run the Mutation Proof in Review procedure from `TESTS.md` (4-8 targeted single-rule mutations against scoped pytest, copy-aside/restore with `sha256sum` verification, never `git checkout`/`restore`/`stash`; a surviving mutation is a blocking finding)."
   independent_reviewer:
     mode: subagent
     reuse: never
     models:
+      - openai-codex/gpt-6.2-sol
+      - gemini-4-neon-xhigh
+    guidance: "Audit all contours independently via `omp -p --model openai-codex/gpt-6.2-sol --thinking high --no-session --no-lsp --only-mcp contextunity-acdd --tools read,bash --cwd <worktree>` (fallback `gemini-4-neon-xhigh`) with `code_map_impact` and `code_map_query` (`duplicates` & `dead_tails`). Reject new clones, `phantom_tested`, `dead_tails`, or `dangling_calls` with structured findings."
+  deliverer:
+    mode: subagent
+    reuse: never
+    models:
+      - gemini-4-helium-low
+      - gemini-4-helium-medium
+  integration_reviewer:
+    mode: subagent
+    reuse: never
+    models:
+      - openai-codex/gpt-6.2-sol
+      - gemini-4-neon-xhigh
+    guidance: "Launch via `omp -p --model openai-codex/gpt-6.2-sol --thinking xhigh --no-session --no-lsp --only-mcp contextunity-acdd --tools read,bash --cwd <worktree>` (read-only; fallback to `gemini-4-neon-xhigh`). Audit integrated changes against `target_base`, workspace-wide clones/dead tails, and audit finding closure (`repo.audit_loop`)."
+  supervisor:
+    mode: subagent
+    reuse: on_reject
+    models:
       - gemini-4-neon-xhigh
       - gemini-4-neon-high
-    guidance: "Audit all contours independently with `code_map_impact` and `code_map_query` (`duplicates` & `dead_tails`; workspace-wide on `integration_review`). Reject new clones, `phantom_tested`, `dead_tails`, or `dangling_calls` with structured findings."
+    guidance: "Inspect stalled or escalated swarm shards via `acdd status`, `acdd show`, and `acdd blackboard --action read --thread-id tasks`. Diagnose root causes (`Stale` / `Escalated`), audit diffs for zero shadow logic/overlap, and post numeric budget approvals (`{\"approved_max_net_loc\":N,\"reason\":...}`) on `decisions` with `node_id` set to the task container when warranted."
   coordinator:
     mode: inline
     reuse: on_reject
-    guidance: "Execute inline as the main coordinator agent: orchestrate self-claiming workers with thin prompts, reconcile docs via `agent-instructions`, and synthesize milestone telemetry into gitignored `docs/memories/<spec.name>.md` before submitting `handoff`."
+    models:
+      - gemini-4-neon-xhigh
+      - gemini-4-neon-high
+    guidance: "Execute inline as the main coordinator agent: orchestrate self-claiming workers with thin prompts passing `worktree`, route builder slices to `claude-opus-5-6`, route `impl_review` and `integration_review` to `omp -p --model openai-codex/gpt-6.2-sol --thinking high|xhigh`, route architectural/supervisor gates to Neon, escalate routine budget/scope approvals to `supervisor`, and write validated `RETRO-*` retrospectives into `<primary_root>/docs/memories/.retro/<workflow>/<spec_id>.md` before submitting `handoff`."
 
 guidance:
   code.tools:
     description: "ACDD NAVIGATION & HYGIENE PROTOCOL"
     criteria:
-      - "Mandatory ACDD navigation: use MCP (`code_map_*`, `ast_grep_search`, `acdd_read`, `search_docs`, `get_doc`) whenever available; if MCP is unavailable in your harness (e.g. `swarm` workers), you MUST use `acdd` CLI equivalents (`acdd read`, `acdd query search|inspect|impact|tests|overview`, `acdd ast grep`, `acdd docs search|get`, refreshing worktree index via `acdd build`/`acdd delta`)."
-      - "NEVER bypass ACDD with `read_file`, `cat`, `head`, `tail`, `sed`, or bare `grep`/`rg` on indexed code/docs; reserve `rg -n` strictly for unadmitted/gitignored paths or exact literals when indexed text search is insufficient."
-      - "Before deleting or changing public symbols, run `code_map_impact`/`tests`/`prove_removal` (CLI: `acdd query impact|tests|remove`); before submitting any `build`, `polish`, or `review`, run `code_map_lint` (`acdd lint`) and `code_map_query` (`duplicates`, `dead_tails`)."
+      - "Mandatory ACDD navigation: use MCP (`code_map_*`, `ast_grep_search`, `acdd_read`, `acdd_search`, `get_doc`) with `worktree` whenever available; if MCP is unavailable in your harness, use `acdd` CLI equivalents (`acdd read`, `acdd query search|inspect|impact|tests|overview`, `acdd ast grep`, `acdd docs get`, refreshing worktree index via `acdd delta` after edits)."
+      - "NEVER bypass ACDD with `read_file`, `cat`, `head`, `tail`, `sed`, or bare `grep`/`rg` on indexed code/docs; reserve `rg -n` strictly for unadmitted/gitignored paths or exact literals when indexed search is insufficient."
+      - "Before deleting or changing public symbols, run `code_map_impact`/`tests`/`prove_removal`; before submitting any `build`, `polish`, or `review`, run `code_map_lint` (`acdd lint`) and `code_map_query` (`duplicates`, `dead_tails`)."
       - "When running `acdd lint` or `acdd verify` concurrently across multiple worktrees, pass relative `-C .worktrees/<name>` and an isolated `--db /tmp/acdd-<worktree>.sqlite` consistently across `claim`, `verify`, `lint`, and `submit`."
   repo.python:
     description: "CONTEXTUNITY TYPING, BOUNDARIES & DELIVERY READINESS"
     criteria:
-      - "Use `contextunity.core.types` / `contextunity.core.sdk.types`, `contextunity.core.narrowing`, and `contextunity.core.sdk.payload`; keep zero `Any` across module/SDK seams and harden Pydantic boundary models (`frozen=True`, `extra=\"forbid\"`, `Literal`, bounded `Field`) per `docs/architecture/type-boundaries.md` and `docs/architecture/code-quality.md`."
+      - "Use `contextunity.core.types` / `contextunity.core.sdk.types`, `contextunity.core.narrowing`, and `contextunity.core.sdk.payload`; keep zero `Any` and zero `cast()` across module/SDK seams and harden Pydantic boundary models (`frozen=True`, `extra=\"forbid\"`, `Literal`, bounded `Field`) per `docs/architecture/type-boundaries.md` and `docs/architecture/code-quality.md`."
       - "Satisfy `docs/architecture/delivery-readiness.md`: wire a real production caller, resolve configuration fail-closed, enforce security/tenant boundaries, and cover success, gate-off, reject, and missing-evidence paths — no orphan schemas, dead config keys, or test-only production exports."
       - "Bootstrap every task worktree with `uv sync --frozen --all-packages` (never symlink parent `.venv`); keep worktree edits strictly inside `admitted_scope`."
+      - "Refactor bottlenecks on sight inside the touched seam without out-of-scope drift: split touched files >600-1000 prod LOC or callables >20 cognitive complexity along cohesive domain seams, and burn down active `warn` lint hits inside touched files."
   repo.tests:
     description: "CONTEXTUNITY SEAM PROOFS & VERIFICATION BUDGETS"
     criteria:
       - "Follow `TESTS.md` owner lanes, markers (`not integration and not integration_live and not slow`), and fast in-process/unit isolation (`< 1s` focused checks) without multi-adapter mock bloat."
       - "Run owner `ruff check`, `basedpyright --project pyrightconfig.json --warnings`, and `tests/test_architecture_conformance.py` / `tests/contracts/test_architecture_*.py` whenever crossing package, service, or typing boundaries."
       - "In Django pytest suites, use `with override_settings(...):` context managers instead of mixing `@override_settings` decorators with pytest's `settings` fixture so `ROOT_URLCONF` and settings never leak across downstream tests."
-  repo.memory_synthesis:
-    description: "PRE-HANDOFF TELEMETRY, DOCS & LLM CONTEXT SYNTHESIS"
+      - "Never add wall-clock asserts (`< 50ms`, tight startup timeouts) to unit or in-process tests; prove bounds structurally or in dedicated benchmarks."
+  repo.reconcile_governance:
+    description: "RECONCILE — PRE-VERIFICATION LINT RULE, INSTRUCTION & DOC EVOLUTION"
     criteria:
-      - "Before submitting `handoff`, reconcile changed docs against live source/tests (using `agent-instructions`), run `./scripts/collect-llm-context.sh`, and analyze the milestone run via `acdd show --run <run>`, `.acdd/state.sqlite` read-only data (`runs`, `gate_nodes`, `gate_claims`, `gate_traces`, `gate_artifacts`, `blackboard`), and `git log --stat <target_base_commit>..HEAD`."
-      - "Write the structured retrospective to gitignored `docs/memories/<spec.name>.md` covering: (1) telemetry table, (2) what went well, (3) friction/bottlenecks, (4) code quality assessment (types, SSOT, clones/dead_tails, test quality), and (5) concrete rule/workflow update recommendations."
+      - "Rule-gap check: inspect task rejections, rework cycles, and blackboard findings from this run; for every recurring structurally detectable defect class, add or tighten an `.acdd/lint/` rule or post why it is `not_lintable`."
+      - "Instruction-sufficiency check: evaluate whether `AGENTS.md`, package/service `AGENTS.md`, `docs/`, and `ClaimResp.guidance` allowed clean attempt-1 execution; apply surgical updates inside `reconcile` scope and run `./scripts/collect-llm-context.sh`."
+      - "Audit readiness check: confirm every `status: active` finding in `docs/specs/audit/AUD-*.md` with `owner_spec == <current_spec>` has its live fix and `0` violations on backing `lint_guard.rules` ready for `integration_review`; terminal `status: completed` flips and `.retro/` bookkeeping land cleanly in `handoff`."
+  repo.audit_loop:
+    description: "AUDIT SPEC ADOPTION (BLUEPRINT) & CLOSURE VERIFICATION (INTEGRATION REVIEW)"
+    criteria:
+      - "During `blueprint_synthesis.synthesize`: inspect `docs/specs/audit/AUD-*.md` for (a) all `status: active` findings with `owner_spec == <spec>` (every one must map to a task) and (b) unassigned `status: planned` findings whose `affected_paths` intersect this spec's `owners:`/`scope:` (adopt or explicitly keep in backlog)."
+      - "During `integration_review`: independently verify every finding in `docs/specs/audit/AUD-*.md` with `owner_spec == <spec>` — confirm live fix + tests, confirm `0` violations on `lint_guard.rules`, and reject if any assigned finding remains unfixed without an owner decision. Leave findings owned by other specs untouched (`status: active`). Never dump new task defects into `docs/specs/audit/` ad-hoc during normal `build`/`review`; populate audits strictly via `.acdd/workflows/audit.yaml`."
+  repo.handoff_closure:
+    description: "TERMINAL HANDOFF CLOSURE BOOKKEEPING (AUDIT FLIPS, RETRO & ARCHIVE)"
+    criteria:
+      - "After `integration_review` passes, perform terminal closure bookkeeping strictly within `handoff`'s admitted closure paths (`docs/specs/audit/**`, `docs/specs/**/archive/**`, `.retro/**`): flip every verified `owner_spec == <current_spec>` finding in `docs/specs/audit/AUD-*.md` to `status: completed` with `verified_in`; archive an `AUD-*.md` file to `docs/specs/audit/archive/` only once all findings in that file are closed; write the validated `.retro/` retrospective (`repo.memory_synthesis`); and execute `save: handoff`."
+  repo.memory_synthesis:
+    description: "PRE-HANDOFF RETROSPECTIVE SPEC SYNTHESIS"
+    criteria:
+      - "Before submitting `handoff`, analyze the live run via `acdd_state(action: \"show\")`, `.acdd/state.sqlite` read-only data (`runs`, `gate_nodes`, `gate_claims`, `gate_traces`, `gate_artifacts`, `blackboard`), and `git log --stat <target_base_commit>..HEAD`."
+      - "Write a strict `retrospectives` Spec (`.acdd/specs/retrospective.yaml`) into primary repository `<primary_root>/docs/memories/.retro/<workflow>/<spec_id_or_run_name>.md` (NOT temporary `.worktrees/<run>/`). Set frontmatter `id: RETRO-NNN`, `title`, `spec: retrospectives`, `status: active`, `workflow`, `run_id`, `outcome`, optional `blueprint_quality` and `code_quality`."
+      - "Populate structured items with zero free-form bloat: `### gate_stat: <ref>`, `### problem: <ref>`, and `### tool_usage: <ref>`."
+      - "Validate the written retrospective explicitly with `acdd validate <retro_rel_path>` from `<primary_root>` before submitting `handoff`."
 
 gates_patch:
   - id: blueprint_synthesis.synthesize
-    guidance: [milestone.synthesis, core.execution, code.principles, code.tools, repo.python, hitl.pro]
+    guidance: [milestone.synthesis, repo.audit_loop, core.execution, code.principles, code.tools, repo.python, core.terse_reply, hitl.pro]
+    context:
+      - paths.instructions
+      - paths.adrs
+      - docs.invariants
+      - specs.memories
+      - specs.audits
+      - code.symbols
   - id: blueprint_synthesis.review
-    guidance: [milestone.blueprint_review, core.review, code.principles, code.tools, repo.python, hitl.pro]
+    agent: blueprint_reviewer
+    guidance: [milestone.blueprint_review, core.review, code.principles, code.tools, repo.python, core.terse_reply, hitl.pro]
+    context:
+      - paths.instructions
+      - paths.adrs
+      - docs.invariants
+      - specs.memories
+      - code.symbols
+  - id: tasks
+    coordinator: coordinator
+    max_concurrency: 4
   - id: tasks.build
+    checks:
+      - check: lint.lint
+        with:
+          categories:
+            - arch
+            - syntax
+            - docs
+            - duplicates
+            - dead_tails
+            - cycles
     guidance: [task.code, core.execution, code.principles, code.tools, repo.python, repo.tests, task.reject_closure, core.terse_reply, hitl.pro]
+    context:
+      - paths.instructions
+      - paths.adrs
+      - docs.invariants
+      - specs.memories
+      - code.review_signals
+      - code.symbols
+      - code.tests
+      - code.external_callers
   - id: tasks.arch_review
+    agent: arch_reviewer
     guidance: [task.review, core.review, code.principles, code.tools, repo.python, core.terse_reply, hitl.pro]
   - id: tasks.impl_review
+    agent: impl_reviewer
     guidance: [task.review, core.review, code.principles, code.tools, repo.python, repo.tests, core.terse_reply, hitl.pro]
+    context:
+      - paths.instructions
+      - docs.invariants
+      - specs.memories
+      - code.review_signals
+      - code.symbols
+      - code.tests
+  - id: tasks.quick_fix
+    guidance: [task.quick_fix, core.execution, code.principles, code.tools, repo.python, repo.tests, task.reject_closure, core.terse_reply, hitl.pro]
+    context:
+      - paths.instructions
+      - specs.memories
+      - code.review_signals
+      - code.symbols
   - id: tasks.rearchitect
     guidance: [task.rearchitect, core.execution, code.principles, code.tools, repo.python, core.terse_reply, hitl.pro]
+  - id: reconcile
+    command: reconcile_check
+    scope:
+      - "paths.docs"
+      - "paths.adrs"
+      - "paths.instructions"
+      - ".agents/skills/**"
+      - "packages/*/README.md"
+      - "services/*/README.md"
+      - "docs/specs/audit/**"
+      - ".acdd/lint/**"
+      - "TESTS.md"
+      - "README.md"
+      - "website/**"
+    allow_protected_paths:
+      - ".acdd/lint/**"
+    guidance: [milestone.reconcile, repo.reconcile_governance, core.execution, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
+    context:
+      - paths.instructions
+      - paths.adrs
+      - docs.invariants
+      - specs.memories
+      - specs.audits
   - id: integration_review
-    guidance: [milestone.review, core.review, code.principles, code.tools, repo.python, repo.tests, core.terse_reply, hitl.pro]
+    agent: integration_reviewer
+    guidance: [milestone.review, repo.audit_loop, core.review, code.principles, code.tools, repo.python, repo.tests, core.terse_reply, hitl.pro]
+    context:
+      - paths.instructions
+      - paths.adrs
+      - docs.invariants
+      - specs.memories
+      - specs.audits
+      - code.symbols
+      - code.tests
+      - code.external_callers
   - id: polish
     allow_protected_paths: []
     scope:
-      - ".acdd/workflows/**"
       - ".acdd/specs/**"
       - "docs/**"
       - "AGENTS.md"
+      - "TESTS.md"
+    command: polish_check
+    checks:
+      - check: docs.specs
+    guidance: [milestone.polish, core.execution, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
+    context:
+      - paths.instructions
+      - paths.adrs
+      - docs.invariants
+      - specs.memories
   - id: quick_polish
     allow_protected_paths: []
     scope:
-      - ".acdd/workflows/**"
       - ".acdd/specs/**"
       - "docs/**"
       - "AGENTS.md"
+      - "TESTS.md"
+    command: polish_check
+    guidance: [milestone.polish, core.execution, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
+    context:
+      - paths.instructions
+      - paths.adrs
+      - docs.invariants
+      - specs.memories
   - id: handoff
     agent: coordinator
-    guidance: [milestone.handoff, repo.memory_synthesis, core.execution, hitl.pro]
+    guidance: [milestone.handoff, repo.handoff_closure, repo.memory_synthesis, core.execution, hitl.pro]
