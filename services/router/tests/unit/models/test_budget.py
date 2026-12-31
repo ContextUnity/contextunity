@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import math
-from collections.abc import AsyncIterator, Callable, Coroutine
+from collections.abc import Callable, Coroutine, Generator
+from contextlib import contextmanager
 from contextvars import Context
 from dataclasses import dataclass
 from types import CoroutineType, SimpleNamespace
@@ -60,12 +62,10 @@ from contextunity.router.modules.models.pool_executor import (
 from contextunity.router.modules.models.registry import model_registry
 from contextunity.router.modules.models.types import (
     BillingMode,
-    FinalTextEvent,
     ModelBudgetExceededError,
     ModelRateLimitError,
     ModelRequest,
     ModelResponse,
-    ModelStreamEvent,
     ProviderInfo,
     TextPart,
     UsageStats,
@@ -74,6 +74,7 @@ from contextunity.router.service.dispatcher_service import DispatcherService
 from contextunity.router.service.mixins.execution.types import ProjectConfigMap
 from contextunity.router.service.payloads import ExecuteToolPayload
 
+from .._factories.models import StubLLM, classification_response
 from ..test_execute_tool import (
     RecordingServicerContext,
 )
@@ -90,6 +91,13 @@ from ..test_execute_tool import (
 pytestmark = pytest.mark.unit
 
 _TaskResultT = TypeVar("_TaskResultT")
+_CENSOR_PATH = (
+    "contextunity.router.service.mixins.execution.runtime_evidence_setup.get_active_router_censor"
+)
+_CLASSIFY_PATH = (
+    "contextunity.router.cortex.compiler.platform_tools.classify"
+    ".model_registry.create_classification_candidates"
+)
 
 
 def _install_test_platform_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -126,7 +134,7 @@ class _GraphCensor:
     recorder: _GraphRecorder
 
 
-class _GraphBudgetLLM(BaseLLM):
+class _GraphBudgetLLM(StubLLM):
     """Return estimated usage through the real graph invocation gateway."""
 
     def __init__(self) -> None:
@@ -144,14 +152,6 @@ class _GraphBudgetLLM(BaseLLM):
                 total_cost=cost_micros / 1_000_000,
             ),
         )
-
-    def _stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
-        _ = request
-
-        async def events() -> AsyncIterator[ModelStreamEvent]:
-            yield FinalTextEvent(text="unused")
-
-        return events()
 
 
 class _CancellationResistantBudgetLLM(_GraphBudgetLLM):
@@ -249,6 +249,160 @@ class _ToolBoundBudgetAdapter:
         )
 
 
+def _install_censor(
+    monkeypatch: pytest.MonkeyPatch, censor: _GraphCensor | None = None, **limits: int
+) -> _GraphCensor:
+    """Bind a GraphRun censor, building a fresh one from ``limits`` when none is given."""
+    active = censor or _GraphCensor(_GraphPolicy(**limits), _GraphRecorder())
+    monkeypatch.setattr(_CENSOR_PATH, lambda: active)
+    return active
+
+
+def _gateway(observer: _GraphBudgetObserver | None = None) -> ModelInvocationGateway:
+    return ModelInvocationGateway(
+        AgenticGuidancePolicy(default_agentic_guidance_release()), observer
+    )
+
+
+def _ledger_chain(
+    limit: int, pool_limit: int | None = None, invocation_limit: int | None = None
+) -> tuple[BudgetManager, BudgetManager, BudgetManager]:
+    """Return fresh ``(invocation, pool, run)`` ledgers linked child to parent."""
+    run = BudgetManager(limit)
+    pool = BudgetManager(limit if pool_limit is None else pool_limit, parent=run)
+    return BudgetManager(invocation_limit, parent=pool), pool, run
+
+
+def _start_provider_io() -> BudgetReservation:
+    reservation = get_active_budget_reservation()
+    assert reservation is not None
+    reservation.mark_provider_started()
+    return reservation
+
+
+@contextmanager
+def _cancel_before_start(candidate_id: str) -> Generator[set[str]]:
+    """Cancel one pool candidate task before its first step and record that it happened."""
+    loop = asyncio.get_running_loop()
+    original_factory = loop.get_task_factory()
+    cancelled: set[str] = set()
+
+    def cancel_unstarted_candidate(
+        active_loop: asyncio.AbstractEventLoop,
+        coroutine: Coroutine[object, object, _TaskResultT],
+        context: Context | None = None,
+    ) -> asyncio.Task[_TaskResultT]:
+        task: asyncio.Task[_TaskResultT] = asyncio.Task(
+            coroutine, loop=active_loop, context=context
+        )
+        if isinstance(coroutine, CoroutineType):
+            frame = coroutine.cr_frame
+            if frame is not None and frame.f_code.co_name == "_try_candidate":
+                candidate = frame.f_locals.get("candidate")
+                if isinstance(candidate, ModelPoolCandidate):
+                    if candidate.candidate_id == candidate_id:
+                        cancelled.add(candidate_id)
+                        task.cancel()
+        return task
+
+    loop.set_task_factory(cancel_unstarted_candidate)
+    try:
+        yield cancelled
+    finally:
+        loop.set_task_factory(original_factory)
+
+
+def _decision_body(provider: str) -> bytes:
+    """Encode the single-option decision with 20 input tokens used by budget proofs."""
+    return json.dumps(
+        classification_response(
+            provider,
+            probabilities={"opt-1": 0.9, "__no_match__": 0.1},
+            confidence=0.9,
+            input_tokens=20,
+            output_tokens=0,
+        )
+    ).encode()
+
+
+def _classify_project_config(
+    strategy: str,
+    model_names: tuple[str, ...],
+    run_budget: dict[str, object],
+    pool_budget: dict[str, object],
+) -> dict[str, object]:
+    """Declare one graph classifier bound to the ``shared`` named pool."""
+    return {
+        "router": {
+            "config": {
+                "conductor": {"budget": run_budget},
+                "model_pools": {
+                    "shared": {
+                        "type": "classifier",
+                        "strategy": strategy,
+                        "models": [{"name": name} for name in model_names],
+                        "budget": pool_budget,
+                    }
+                },
+            },
+            "tools": {
+                "graph-classifier": {
+                    "tool": "platform:classify",
+                    "pool": "shared",
+                    "config": {"instructions": "Choose the matching item."},
+                }
+            },
+        }
+    }
+
+
+def _classification_state(
+    tenant_id: str, project_config: dict[str, object], request_data: dict[str, object]
+) -> GraphState:
+    graph_token = ContextToken(
+        token_id=f"graph-budget-{tenant_id}",
+        allowed_tenants=(tenant_id,),
+        permissions=(Permissions.ROUTER_EXECUTE_TOOL,),
+        project_binding=ProjectBound(tenant_id),
+    )
+    return require_graph_state(
+        {
+            "__token__": graph_token,
+            "metadata": {
+                "tenant_id": tenant_id,
+                "tool_id": "graph-classifier",
+                "project_config": project_config,
+            },
+            "dynamic": {"classification_request": request_data},
+        }
+    )
+
+
+async def _generate_text(
+    gateway: ModelInvocationGateway, candidate: ModelPoolCandidate, request: ModelRequest
+) -> str:
+    """Run one pool candidate through a single-attempt gateway call."""
+    assert isinstance(candidate.model, BaseLLM)
+    result = await gateway.generate(
+        candidate.model,
+        request,
+        context=ModelInvocationContext.platform_review_content(),
+        retry_policy=RetryPolicy(max_attempts=1),
+    )
+    return result.response.text
+
+
+def _camping_stove_request() -> tuple[dict[str, object], ModelRequest]:
+    """Return classification input and the model request its preflight estimates."""
+    request_data: dict[str, object] = {
+        "subject": "A camping stove",
+        "instructions": "Choose the matching item.",
+        "options": [{"option_id": "opt-1", "description": "Camping stove"}],
+    }
+    parsed = ClassificationRequest.model_validate(request_data)
+    return request_data, ModelRequest(parts=[TextPart(text=parsed.model_dump_json())])
+
+
 def test_budget_schema_is_typed_and_rejects_unsafe_values() -> None:
     """Manifest budget blocks accept integer USD micros and reject coercion or extra keys."""
     value = {"max_cost_micros": 12, "currency": "USD"}
@@ -344,33 +498,23 @@ async def test_nested_budget_reservations_reconcile_every_parent_scope() -> None
 @pytest.mark.asyncio
 async def test_budget_context_resets_between_execution_scopes() -> None:
     """A completed execution's ledger is not carried into the next context."""
-    first = BudgetManager(5)
-    first_token = set_active_budget_manager(first)
-    try:
-        reservation = await first.reserve(5)
-        await reservation.settle(5, provider_started=True)
-        assert get_active_budget_manager() is first
-        assert first.spent_micros == 5
-    finally:
-        reset_active_budget_manager(first_token)
-
-    assert get_active_budget_manager() is None
-    second = BudgetManager(5)
-    second_token = set_active_budget_manager(second)
-    try:
-        reservation = await second.reserve(5)
-        await reservation.settle(5, provider_started=True)
-        assert second.spent_micros == 5
-    finally:
-        reset_active_budget_manager(second_token)
+    for manager in (BudgetManager(5), BudgetManager(5)):
+        token = set_active_budget_manager(manager)
+        try:
+            reservation = await manager.reserve(5)
+            await reservation.settle(5, provider_started=True)
+            assert get_active_budget_manager() is manager
+            assert manager.spent_micros == 5
+            assert manager.reserved_micros == 0
+        finally:
+            reset_active_budget_manager(token)
+        assert get_active_budget_manager() is None
 
 
 @pytest.mark.asyncio
 async def test_parallel_budget_rejects_candidate_sum_before_any_provider_call() -> None:
     """Parallel pools atomically preflight all candidate estimates before dispatch."""
-    run_manager = BudgetManager(10)
-    pool_manager = BudgetManager(10, parent=run_manager)
-    invocation_manager = BudgetManager(None, parent=pool_manager)
+    invocation_manager, pool_manager, run_manager = _ledger_chain(10)
     candidates = (
         ModelPoolCandidate("first", BaseModel(provider="local", model_name="first")),
         ModelPoolCandidate("second", BaseModel(provider="local", model_name="second")),
@@ -401,18 +545,14 @@ async def test_parallel_budget_rejects_candidate_sum_before_any_provider_call() 
 @pytest.mark.asyncio
 async def test_first_win_retains_unknown_cancelled_loser_estimate() -> None:
     """A cancelled provider loser remains charged when its spend cannot be measured."""
-    run_manager = BudgetManager(12)
-    pool_manager = BudgetManager(12, parent=run_manager)
-    invocation_manager = BudgetManager(12, parent=pool_manager)
+    invocation_manager, pool_manager, run_manager = _ledger_chain(12, invocation_limit=12)
     slow = ModelPoolCandidate("slow", BaseModel(provider="local", model_name="slow"))
     winner = ModelPoolCandidate("winner", BaseModel(provider="local", model_name="winner"))
     both_started = asyncio.Event()
     started: set[str] = set()
 
     async def invoke(candidate: ModelPoolCandidate) -> str:
-        reservation = get_active_budget_reservation()
-        assert reservation is not None
-        reservation.mark_provider_started()
+        reservation = _start_provider_io()
         started.add(candidate.candidate_id)
         if len(started) == 2:
             both_started.set()
@@ -451,51 +591,16 @@ async def test_parallel_releases_prestart_cancelled_attempts_through_parent_chai
     )
     estimated_cost = candidates[0].model.estimate_cost(request)
     limit = estimated_cost * 6
-    run_budget = BudgetManager(limit)
-    pool_budget = BudgetManager(limit, parent=run_budget)
-    invocation_budget = BudgetManager(None, parent=pool_budget)
-    gateway = ModelInvocationGateway(AgenticGuidancePolicy(default_agentic_guidance_release()))
+    invocation_budget, pool_budget, run_budget = _ledger_chain(limit)
+    gateway = _gateway()
     provider_calls = 0
 
     async def invoke(candidate: ModelPoolCandidate) -> str:
         nonlocal provider_calls
-        assert isinstance(candidate.model, BaseLLM)
         provider_calls += 1
-        result = await gateway.generate(
-            candidate.model,
-            request,
-            context=ModelInvocationContext.platform_review_content(),
-            retry_policy=RetryPolicy(max_attempts=1),
-        )
-        return result.response.text
+        return await _generate_text(gateway, candidate, request)
 
-    loop = asyncio.get_running_loop()
-    original_factory = loop.get_task_factory()
-    cancelled_before_start: set[str] = set()
-
-    def cancel_unstarted_candidate(
-        active_loop: asyncio.AbstractEventLoop,
-        coroutine: Coroutine[object, object, _TaskResultT],
-        context: Context | None = None,
-    ) -> asyncio.Task[_TaskResultT]:
-        """Cancel one executor candidate synchronously before its first step."""
-        task: asyncio.Task[_TaskResultT] = asyncio.Task(
-            coroutine,
-            loop=active_loop,
-            context=context,
-        )
-        if isinstance(coroutine, CoroutineType):
-            frame = coroutine.cr_frame
-            if frame is not None and frame.f_code.co_name == "_try_candidate":
-                candidate_value = frame.f_locals.get("candidate")
-                if isinstance(candidate_value, ModelPoolCandidate):
-                    if candidate_value.candidate_id == "second":
-                        cancelled_before_start.add(candidate_value.candidate_id)
-                        task.cancel()
-        return task
-
-    loop.set_task_factory(cancel_unstarted_candidate)
-    try:
+    with _cancel_before_start("second") as cancelled_before_start:
         with pytest.raises(asyncio.CancelledError):
             await ModelPoolExecutor().execute(
                 candidates,
@@ -505,8 +610,6 @@ async def test_parallel_releases_prestart_cancelled_attempts_through_parent_chai
                 budget_manager=invocation_budget,
                 estimate_cost=lambda candidate: candidate.model.estimate_cost(request),
             )
-    finally:
-        loop.set_task_factory(original_factory)
 
     assert cancelled_before_start == {"second"}
     assert provider_calls == 1
@@ -546,70 +649,37 @@ async def test_parallel_drain_survives_repeated_cancellation_and_keeps_unknown_s
         max_output_tokens=128,
     )
     estimated_cost = blocking_model.estimate_cost(request)
-    run_budget = BudgetManager(estimated_cost * 2)
-    pool_budget = BudgetManager(estimated_cost * 2, parent=run_budget)
-    invocation_budget = BudgetManager(None, parent=pool_budget)
-    gateway = ModelInvocationGateway(AgenticGuidancePolicy(default_agentic_guidance_release()))
+    invocation_budget, pool_budget, run_budget = _ledger_chain(estimated_cost * 2)
+    gateway = _gateway()
 
     async def invoke(candidate: ModelPoolCandidate) -> str:
-        assert isinstance(candidate.model, BaseLLM)
-        result = await gateway.generate(
-            candidate.model,
-            request,
-            context=ModelInvocationContext.platform_review_content(),
-            retry_policy=RetryPolicy(max_attempts=1),
-        )
-        return result.response.text
+        return await _generate_text(gateway, candidate, request)
 
-    loop = asyncio.get_running_loop()
-    original_factory = loop.get_task_factory()
-
-    def cancel_unstarted_candidate(
-        active_loop: asyncio.AbstractEventLoop,
-        coroutine: Coroutine[object, object, _TaskResultT],
-        context: Context | None = None,
-    ) -> asyncio.Task[_TaskResultT]:
-        """Cancel the second executor candidate before its first coroutine step."""
-        task: asyncio.Task[_TaskResultT] = asyncio.Task(
-            coroutine,
-            loop=active_loop,
-            context=context,
+    with _cancel_before_start("second"):
+        execute_task = asyncio.create_task(
+            ModelPoolExecutor().execute(
+                candidates,
+                strategy="parallel",
+                retry_policy=RetryPolicy(max_attempts=1, backoff="none"),
+                operation=invoke,
+                budget_manager=invocation_budget,
+                estimate_cost=lambda candidate: candidate.model.estimate_cost(request),
+            )
         )
-        if isinstance(coroutine, CoroutineType):
-            frame = coroutine.cr_frame
-            if frame is not None and frame.f_code.co_name == "_try_candidate":
-                candidate_value = frame.f_locals.get("candidate")
-                if isinstance(candidate_value, ModelPoolCandidate):
-                    if candidate_value.candidate_id == "second":
-                        task.cancel()
-        return task
-
-    loop.set_task_factory(cancel_unstarted_candidate)
-    execute_task = asyncio.create_task(
-        ModelPoolExecutor().execute(
-            candidates,
-            strategy="parallel",
-            retry_policy=RetryPolicy(max_attempts=1, backoff="none"),
-            operation=invoke,
-            budget_manager=invocation_budget,
-            estimate_cost=lambda candidate: candidate.model.estimate_cost(request),
-        )
-    )
-    try:
-        await asyncio.wait_for(blocking_model.cancellation_seen.wait(), timeout=1)
-        execute_task.cancel()
-        execute_task.cancel()
-        await asyncio.sleep(0)
-        assert not execute_task.done()
-        blocking_model.allow_cancellation_exit.set()
-        with pytest.raises(asyncio.CancelledError):
-            await execute_task
-    finally:
-        loop.set_task_factory(original_factory)
-        blocking_model.allow_cancellation_exit.set()
-        if not execute_task.done():
+        try:
+            await asyncio.wait_for(blocking_model.cancellation_seen.wait(), timeout=1)
             execute_task.cancel()
-            await asyncio.gather(execute_task, return_exceptions=True)
+            execute_task.cancel()
+            await asyncio.sleep(0)
+            assert not execute_task.done()
+            blocking_model.allow_cancellation_exit.set()
+            with pytest.raises(asyncio.CancelledError):
+                await execute_task
+        finally:
+            blocking_model.allow_cancellation_exit.set()
+            if not execute_task.done():
+                execute_task.cancel()
+                await asyncio.gather(execute_task, return_exceptions=True)
 
     assert blocking_model.calls == 1
     assert blocking_model.provider_finished.is_set()
@@ -631,17 +701,12 @@ async def test_first_win_budget_sums_candidates_before_provider_io() -> None:
     async def invoke(candidate: ModelPoolCandidate) -> str:
         nonlocal provider_calls
         provider_calls += 1
-        reservation = get_active_budget_reservation()
-        assert reservation is not None
-        reservation.mark_provider_started()
-        await reservation.settle(6)
+        await _start_provider_io().settle(6)
         return candidate.candidate_id
 
     for limit, should_succeed in ((11, False), (12, True)):
         provider_calls = 0
-        run_budget = BudgetManager(limit)
-        pool_budget = BudgetManager(limit, parent=run_budget)
-        invocation_budget = BudgetManager(None, parent=pool_budget)
+        invocation_budget, pool_budget, run_budget = _ledger_chain(limit)
         executor = ModelPoolExecutor()
         if should_succeed:
             result = await executor.execute(
@@ -677,15 +742,7 @@ async def test_graph_first_win_retries_after_prestart_cancelled_candidate(
 ) -> None:
     """Graph classification reconciles holds and isolates a fresh same-tenant run."""
     _install_test_platform_credentials(monkeypatch)
-    request_data = {
-        "subject": "A camping stove",
-        "instructions": "Choose the matching item.",
-        "options": [{"option_id": "opt-1", "description": "Camping stove"}],
-    }
-    classification_request = ClassificationRequest.model_validate(request_data)
-    budget_request = ModelRequest(
-        parts=[TextPart(text=classification_request.model_dump_json())],
-    )
+    request_data, budget_request = _camping_stove_request()
     first = SubQClassifier(RouterConfig(), api_key="[REDACTED:API key param]")
     second = JevClassifier(RouterConfig(), api_key="[REDACTED:API key param]")
     estimated_cost = first.estimate_cost(budget_request)
@@ -718,21 +775,15 @@ async def test_graph_first_win_retries_after_prestart_cancelled_candidate(
     def provider_post(candidate_id: str) -> Callable[[bytes], Coroutine[object, object, bytes]]:
         async def post(_body: bytes) -> bytes:
             provider_calls[candidate_id] += 1
-            response_model = b"subq-snap-preview" if candidate_id == "first" else b"jev-1.13.0"
-            return (
-                b'{"model":"' + response_model + b'","answers":{"classification":'
-                b'{"type":"choice","choice":"opt-1","probabilities":'
-                b'{"opt-1":0.9,"__no_match__":0.1},"confidence":0.9}},'
-                b'"usage":{"input_tokens":20,"output_tokens":0}}'
-            )
+            return _decision_body("subq" if candidate_id == "first" else "jev")
 
         return post
 
     monkeypatch.setattr(first, "_post", provider_post("first"))
     monkeypatch.setattr(second, "_post", provider_post("second"))
 
-    conductor_budget_config = {"max_cost_micros": run_limit, "currency": "USD"}
-    pool_budget_config = {"max_cost_micros": pool_limit, "currency": "USD"}
+    conductor_budget_config: dict[str, object] = {"max_cost_micros": run_limit, "currency": "USD"}
+    pool_budget_config: dict[str, object] = {"max_cost_micros": pool_limit, "currency": "USD"}
 
     def candidates(model_key: str, *_args: object, **_kwargs: object) -> tuple[BaseClassifier, ...]:
         models = {
@@ -741,105 +792,28 @@ async def test_graph_first_win_retries_after_prestart_cancelled_candidate(
         }
         return (models[model_key],)
 
-    monkeypatch.setattr(
-        "contextunity.router.cortex.compiler.platform_tools.classify.model_registry.create_classification_candidates",
-        candidates,
+    monkeypatch.setattr(_CLASSIFY_PATH, candidates)
+    project_config = _classify_project_config(
+        "first_win",
+        ("subq/classifier", "jev/classifier"),
+        conductor_budget_config,
+        pool_budget_config,
     )
-    project_config = {
-        "router": {
-            "config": {
-                "conductor": {"budget": conductor_budget_config},
-                "model_pools": {
-                    "shared": {
-                        "type": "classifier",
-                        "strategy": "first_win",
-                        "models": [
-                            {"name": "subq/classifier"},
-                            {"name": "jev/classifier"},
-                        ],
-                        "budget": pool_budget_config,
-                    }
-                },
-            },
-            "tools": {
-                "graph-classifier": {
-                    "tool": "platform:classify",
-                    "pool": "shared",
-                    "config": {"instructions": "Choose the matching item."},
-                }
-            },
-        }
-    }
 
     def classification_state() -> GraphState:
-        graph_token = ContextToken(
-            token_id="graph-budget-prestart-cancel",
-            allowed_tenants=("tenant-budget-prestart",),
-            permissions=(Permissions.ROUTER_EXECUTE_TOOL,),
-            project_binding=ProjectBound("tenant-budget-prestart"),
-        )
-        return require_graph_state(
-            {
-                "__token__": graph_token,
-                "metadata": {
-                    "tenant_id": "tenant-budget-prestart",
-                    "tool_id": "graph-classifier",
-                    "project_config": project_config,
-                },
-                "dynamic": {"classification_request": request_data},
-            }
-        )
+        return _classification_state("tenant-budget-prestart", project_config, request_data)
 
-    recorder = _GraphRecorder()
-    active_censor = _GraphCensor(
-        _GraphPolicy(
-            max_input_tokens=1_000_000,
-            max_cost_micros=run_limit * 10,
-        ),
-        recorder,
+    active_censor = _install_censor(
+        monkeypatch, max_input_tokens=1_000_000, max_cost_micros=run_limit * 10
     )
-    monkeypatch.setattr(
-        "contextunity.router.service.mixins.execution.runtime_evidence_setup.get_active_router_censor",
-        lambda: active_censor,
-    )
+    recorder = active_censor.recorder
     registry = PlatformToolRegistry()
     register_classify_tool(registry)
     classification_executor = registry.get("classify").executor
 
-    loop = asyncio.get_running_loop()
-    original_factory = loop.get_task_factory()
-    cancelled_before_start: set[str] = set()
-
-    def cancel_unstarted_candidate(
-        active_loop: asyncio.AbstractEventLoop,
-        coroutine: Coroutine[object, object, _TaskResultT],
-        context: Context | None = None,
-    ) -> asyncio.Task[_TaskResultT]:
-        """Cancel one compiled classify candidate before its coroutine starts."""
-        task: asyncio.Task[_TaskResultT] = asyncio.Task(
-            coroutine,
-            loop=active_loop,
-            context=context,
-        )
-        if isinstance(coroutine, CoroutineType):
-            frame = coroutine.cr_frame
-            if frame is not None and frame.f_code.co_name == "_try_candidate":
-                candidate_value = frame.f_locals.get("candidate")
-                if isinstance(candidate_value, ModelPoolCandidate):
-                    if candidate_value.candidate_id == "jev/classifier":
-                        cancelled_before_start.add(candidate_value.candidate_id)
-                        task.cancel()
-        return task
-
-    loop.set_task_factory(cancel_unstarted_candidate)
-    try:
+    with _cancel_before_start("jev/classifier") as cancelled_before_start:
         with pytest.raises(asyncio.CancelledError):
-            await classification_executor(
-                classification_state(),
-                ClassifyConfig(),
-            )
-    finally:
-        loop.set_task_factory(original_factory)
+            await classification_executor(classification_state(), ClassifyConfig())
 
     assert cancelled_before_start == {"jev/classifier"}
     assert provider_calls["second"] == 0
@@ -887,18 +861,14 @@ async def test_graph_first_win_retries_after_prestart_cancelled_candidate(
 @pytest.mark.asyncio
 async def test_fallback_retry_uses_residual_after_unknown_failure_and_actual_settlement() -> None:
     """Fallback reserves each retry from residual capacity and settles actual success."""
-    run_manager = BudgetManager(12)
-    pool_manager = BudgetManager(12, parent=run_manager)
-    invocation_manager = BudgetManager(None, parent=pool_manager)
+    invocation_manager, pool_manager, run_manager = _ledger_chain(12)
     candidate = ModelPoolCandidate("local/retry", BaseModel(provider="local", model_name="retry"))
     attempts = 0
 
     async def invoke(_candidate: ModelPoolCandidate) -> str:
         nonlocal attempts
         attempts += 1
-        reservation = get_active_budget_reservation()
-        assert reservation is not None
-        reservation.mark_provider_started()
+        reservation = _start_provider_io()
         if attempts == 1:
             raise ModelRateLimitError("temporary provider failure")
         await reservation.settle(4)
@@ -989,18 +959,9 @@ async def test_graph_and_standalone_preflight_use_the_same_cost_and_run_lifetime
     await first.settle(estimate, provider_started=True)
     assert manager.spent_micros == estimate
 
-    recorder = _GraphRecorder()
-    censor = _GraphCensor(
-        _GraphPolicy(max_input_tokens=1_000_000, max_cost_micros=estimate * 2), recorder
-    )
-    monkeypatch.setattr(
-        "contextunity.router.service.mixins.execution.runtime_evidence_setup.get_active_router_censor",
-        lambda: censor,
-    )
-    gateway = ModelInvocationGateway(
-        AgenticGuidancePolicy(default_agentic_guidance_release()),
-        _GraphBudgetObserver(recorder),
-    )
+    censor = _install_censor(monkeypatch, max_input_tokens=1_000_000, max_cost_micros=estimate * 2)
+    recorder = censor.recorder
+    gateway = _gateway(_GraphBudgetObserver(recorder))
     for _ in range(2):
         await gateway.generate(
             model,
@@ -1020,19 +981,11 @@ async def test_graph_and_standalone_preflight_use_the_same_cost_and_run_lifetime
         )
     assert model.calls == 2
 
-    fresh_censor = _GraphCensor(
-        _GraphPolicy(max_input_tokens=1_000_000, max_cost_micros=estimate),
-        _GraphRecorder(),
-    )
-    monkeypatch.setattr(
-        "contextunity.router.service.mixins.execution.runtime_evidence_setup.get_active_router_censor",
-        lambda: fresh_censor,
+    fresh_censor = _install_censor(
+        monkeypatch, max_input_tokens=1_000_000, max_cost_micros=estimate
     )
     fresh_model = _GraphBudgetLLM()
-    fresh_gateway = ModelInvocationGateway(
-        AgenticGuidancePolicy(default_agentic_guidance_release()),
-        _GraphBudgetObserver(fresh_censor.recorder),
-    )
+    fresh_gateway = _gateway(_GraphBudgetObserver(fresh_censor.recorder))
     await fresh_gateway.generate(
         fresh_model,
         request,
@@ -1051,15 +1004,7 @@ async def test_graph_classify_shares_project_and_named_pool_budgets_per_run(
 ) -> None:
     """Real graph classification shares typed run/pool ledgers and isolates new tenants."""
     _install_test_platform_credentials(monkeypatch)
-    request_data = {
-        "subject": "A camping stove",
-        "instructions": "Choose the matching item.",
-        "options": [{"option_id": "opt-1", "description": "Camping stove"}],
-    }
-    classification_request = ClassificationRequest.model_validate(request_data)
-    budget_request = ModelRequest(
-        parts=[TextPart(text=classification_request.model_dump_json())],
-    )
+    request_data, budget_request = _camping_stove_request()
     classifier = SubQClassifier(RouterConfig(), api_key="[REDACTED:API key param]")
     estimated_cost = classifier.estimate_cost(budget_request)
     actual_usage = UsageStats(input_tokens=20, output_tokens=0).estimate_cost("subq/classifier")
@@ -1073,21 +1018,13 @@ async def test_graph_classify_shares_project_and_named_pool_budgets_per_run(
     async def post(_body: bytes) -> bytes:
         nonlocal provider_calls
         provider_calls += 1
-        return (
-            b'{"model":"subq-snap-preview","answers":{"classification":'
-            b'{"type":"choice","choice":"opt-1","probabilities":'
-            b'{"opt-1":0.9,"__no_match__":0.1},"confidence":0.9}},'
-            b'"usage":{"input_tokens":20,"output_tokens":0}}'
-        )
+        return _decision_body("subq")
 
     def candidates(*_args: object, **_kwargs: object) -> tuple[BaseClassifier, ...]:
         return (classifier,)
 
     monkeypatch.setattr(classifier, "_post", post)
-    monkeypatch.setattr(
-        "contextunity.router.cortex.compiler.platform_tools.classify.model_registry.create_classification_candidates",
-        candidates,
-    )
+    monkeypatch.setattr(_CLASSIFY_PATH, candidates)
     project_budget = (
         cumulative_limit
         if budget_scope == "project"
@@ -1096,60 +1033,18 @@ async def test_graph_classify_shares_project_and_named_pool_budgets_per_run(
     pool_budget = (
         cumulative_limit if budget_scope == "pool" else max(estimated_cost * 10, cumulative_limit)
     )
-    project_config = {
-        "router": {
-            "config": {
-                "conductor": {"budget": {"max_cost_micros": project_budget, "currency": "USD"}},
-                "model_pools": {
-                    "shared": {
-                        "type": "classifier",
-                        "strategy": "fallback",
-                        "models": [{"name": "subq/classifier"}],
-                        "budget": {"max_cost_micros": pool_budget, "currency": "USD"},
-                    }
-                },
-            },
-            "tools": {
-                "graph-classifier": {
-                    "tool": "platform:classify",
-                    "pool": "shared",
-                    "config": {"instructions": "Choose the matching item."},
-                }
-            },
-        }
-    }
+    project_config = _classify_project_config(
+        "fallback",
+        ("subq/classifier",),
+        {"max_cost_micros": project_budget, "currency": "USD"},
+        {"max_cost_micros": pool_budget, "currency": "USD"},
+    )
 
     def classification_state(tenant_id: str) -> GraphState:
-        graph_token = ContextToken(
-            token_id=f"graph-budget-{tenant_id}",
-            allowed_tenants=(tenant_id,),
-            permissions=(Permissions.ROUTER_EXECUTE_TOOL,),
-            project_binding=ProjectBound(tenant_id),
-        )
-        return require_graph_state(
-            {
-                "__token__": graph_token,
-                "metadata": {
-                    "tenant_id": tenant_id,
-                    "tool_id": "graph-classifier",
-                    "project_config": project_config,
-                },
-                "dynamic": {"classification_request": request_data},
-            }
-        )
+        return _classification_state(tenant_id, project_config, request_data)
 
-    censor_recorder = _GraphRecorder()
-    active_censor = _GraphCensor(
-        _GraphPolicy(
-            max_input_tokens=1_000_000,
-            max_cost_micros=max(estimated_cost * 10, cumulative_limit),
-        ),
-        censor_recorder,
-    )
-    monkeypatch.setattr(
-        "contextunity.router.service.mixins.execution.runtime_evidence_setup.get_active_router_censor",
-        lambda: active_censor,
-    )
+    run_limit = max(estimated_cost * 10, cumulative_limit)
+    _ = _install_censor(monkeypatch, max_input_tokens=1_000_000, max_cost_micros=run_limit)
 
     registry = PlatformToolRegistry()
     register_classify_tool(registry)
@@ -1161,13 +1056,7 @@ async def test_graph_classify_shares_project_and_named_pool_budgets_per_run(
         await classification_executor(classification_state("tenant-budget-a"), ClassifyConfig())
     assert provider_calls == 1
 
-    active_censor = _GraphCensor(
-        _GraphPolicy(
-            max_input_tokens=1_000_000,
-            max_cost_micros=max(estimated_cost * 10, cumulative_limit),
-        ),
-        _GraphRecorder(),
-    )
+    _ = _install_censor(monkeypatch, max_input_tokens=1_000_000, max_cost_micros=run_limit)
     await classification_executor(classification_state("tenant-budget-b"), ClassifyConfig())
     assert provider_calls == 2
 
@@ -1182,7 +1071,7 @@ async def test_tool_bound_gateway_enforces_and_settles_active_budget(
     adapter = _ToolBoundBudgetAdapter()
     manager = BudgetManager(ceiling)
     token = set_active_budget_manager(manager)
-    gateway = ModelInvocationGateway(AgenticGuidancePolicy(default_agentic_guidance_release()))
+    gateway = _gateway()
     try:
         if expected_calls:
             result = await gateway.invoke_tool_bound(
@@ -1274,21 +1163,13 @@ async def test_standalone_budget_denies_before_provider_io(
         nonlocal provider_calls, budget_seen
         provider_calls += 1
         budget_seen = get_active_budget_manager() is not None
-        return (
-            b'{"model":"subq-snap-preview","answers":{"classification":'
-            b'{"type":"choice","choice":"opt-1","probabilities":'
-            b'{"opt-1":0.9,"__no_match__":0.1},"confidence":0.9}},'
-            b'"usage":{"input_tokens":20,"output_tokens":0}}'
-        )
+        return _decision_body("subq")
 
     def candidates(*_args: object, **_kwargs: object) -> tuple[BaseClassifier, ...]:
         return (classifier,)
 
     monkeypatch.setattr(classifier, "_post", post)
-    monkeypatch.setattr(
-        "contextunity.router.cortex.compiler.platform_tools.classify.model_registry.create_classification_candidates",
-        candidates,
-    )
+    monkeypatch.setattr(_CLASSIFY_PATH, candidates)
     payload = ExecuteToolPayload(
         tool_name="budget-proof",
         config=(
@@ -1347,14 +1228,11 @@ async def test_subscription_skips_money_preflight_but_keeps_token_bounds(
 ) -> None:
     """Level 3 money never blocks a subscription call; Level 1 tokens still do."""
     recorder = _GraphRecorder(cost_micros=5)  # GraphRun money is already overspent
-    censor = _GraphCensor(
-        _GraphPolicy(max_input_tokens=max_input_tokens, max_cost_micros=0), recorder
+    _ = _install_censor(
+        monkeypatch,
+        _GraphCensor(_GraphPolicy(max_input_tokens=max_input_tokens, max_cost_micros=0), recorder),
     )
-    monkeypatch.setattr(
-        "contextunity.router.service.mixins.execution.runtime_evidence_setup.get_active_router_censor",
-        lambda: censor,
-    )
-    gateway = ModelInvocationGateway(AgenticGuidancePolicy(default_agentic_guidance_release()))
+    gateway = _gateway()
     model = _SubscriptionBudgetLLM()
     manager = BudgetManager(0)
     token = set_active_budget_manager(manager)

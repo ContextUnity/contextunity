@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from types import ModuleType
-from typing import cast
 
 import httpx
 import pytest
@@ -15,7 +14,7 @@ from contextunity.core.sdk.types import ClassificationRequest, ClassificationRes
 
 from contextunity.router.core import RouterConfig
 from contextunity.router.core.config.providers import TypeSafeConfig
-from contextunity.router.modules.models.base import BaseClassifier, BaseLLM, BaseModel
+from contextunity.router.modules.models.base import BaseClassifier, BaseModel
 from contextunity.router.modules.models.classifier import jev as jev_classifier
 from contextunity.router.modules.models.classifier import openai as openai_decisions
 from contextunity.router.modules.models.classifier import subq as subq_classifier
@@ -33,12 +32,12 @@ from contextunity.router.modules.models.types import (
     ModelQuotaExhaustedError,
     ModelRateLimitError,
     ModelRequest,
-    ModelResponse,
     ModelResponseFormatError,
-    ModelStreamEvent,
     ModelTimeoutError,
     TextPart,
 )
+
+from .._factories.models import StubLLM, classification_response
 
 
 def _http_status_error(status_code: int) -> httpx.HTTPStatusError:
@@ -49,21 +48,6 @@ def _http_status_error(status_code: int) -> httpx.HTTPStatusError:
         request=request,
         response=response,
     )
-
-
-class _TestLLM(BaseLLM):
-    async def _generate(self, request: ModelRequest) -> ModelResponse:
-        del request
-        raise NotImplementedError
-
-    def _stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
-        del request
-
-        async def empty_stream() -> AsyncIterator[ModelStreamEvent]:
-            if False:
-                yield cast(ModelStreamEvent, None)
-
-        return empty_stream()
 
 
 class _TestClassifier(BaseClassifier):
@@ -115,49 +99,15 @@ def _classification_request() -> ClassificationRequest:
     )
 
 
-def _provider_response(provider: str) -> dict[str, object]:
-    if provider == "openai":
-        return {
-            "model": "gpt-6-luna",
-            "answers": [
-                {
-                    "type": "choice",
-                    "name": "classification",
-                    "choice": "sku-2",
-                    "probabilities": [
-                        {"value": "sku-1", "probability": 0.1},
-                        {"value": "sku-2", "probability": 0.88},
-                        {"value": "__no_match__", "probability": 0.02},
-                    ],
-                    "confidence": 0.84,
-                }
-            ],
-            "usage": {"input_tokens": 50, "output_tokens": 2},
-        }
-    if provider == "subq":
-        return {
-            "model": "subq-snap-preview",
-            "answers": {
-                "classification": {
-                    "type": "choice",
-                    "choice": "sku-2",
-                    "probabilities": {"sku-1": 0.1, "sku-2": 0.88, "__no_match__": 0.02},
-                    "confidence": 0.84,
-                }
-            },
-            "usage": {"input_tokens": 50, "output_tokens": 2},
-        }
+def _sku_response(provider: str) -> dict[str, object]:
     return {
-        "model": "jev-1.13.0",
-        "answers": {
-            "classification": {
-                "type": "choice",
-                "choice": "sku-2",
-                "probabilities": {"sku-1": 0.1, "sku-2": 0.88, "__no_match__": 0.02},
-                "confidence": 0.84,
-            }
-        },
-        "usage": {"input_tokens": 50, "output_tokens": 2},
+        **classification_response(
+            provider,
+            probabilities={"sku-1": 0.1, "sku-2": 0.88, "__no_match__": 0.02},
+            confidence=0.84,
+            input_tokens=50,
+            output_tokens=2,
+        )
     }
 
 
@@ -195,29 +145,22 @@ def _provider_call(
     request = _classification_request()
     single_attempt = _retry_policy(max_attempts=1)
 
-    if provider == "jev-classifier":
-        model = JevClassifier(config, api_key="test-typesafe-key")
+    classifiers: dict[
+        str,
+        tuple[type[JevClassifier] | type[OpenAIDecisionClassifier] | type[SubQClassifier], str],
+    ] = {
+        "jev-classifier": (JevClassifier, "test-typesafe-key"),
+        "openai": (OpenAIDecisionClassifier, "test-openai-key"),
+        "subq": (SubQClassifier, "test-subq-key"),
+    }
+    if provider in classifiers:
+        classifier_type, key = classifiers[provider]
+        classifier = classifier_type(config, api_key=key)
 
-        async def invoke() -> object:
-            return await model.classify_with_usage(request, retry_policy=single_attempt)
+        async def classify() -> object:
+            return await classifier.classify_with_usage(request, retry_policy=single_attempt)
 
-        return model, invoke
-
-    if provider == "openai":
-        model = OpenAIDecisionClassifier(config, api_key="test-openai-key")
-
-        async def invoke() -> object:
-            return await model.classify_with_usage(request, retry_policy=single_attempt)
-
-        return model, invoke
-
-    if provider == "subq":
-        model = SubQClassifier(config, api_key="test-subq-key")
-
-        async def invoke() -> object:
-            return await model.classify_with_usage(request, retry_policy=single_attempt)
-
-        return model, invoke
+        return classifier, classify
 
     model = model_registry.create_llm("typesafe/jev-1.13.0", config=config)
     assert isinstance(model, JevAILLM)
@@ -233,6 +176,15 @@ def _provider_call(
         return await model.generate(model_request, retry_policy=single_attempt)
 
     return model, invoke
+
+
+def _instant_executor() -> RetryExecutor:
+    """Build an executor whose backoff and clock never advance."""
+    return RetryExecutor(
+        sleep=lambda _: asyncio.sleep(0),
+        uniform=lambda _lower, _upper: 0.0,
+        monotonic=lambda: 0.0,
+    )
 
 
 class _ControlFlowSignal(BaseException):
@@ -315,7 +267,7 @@ async def test_retry_executor_classifies_model_errors_and_caps_full_jitter() -> 
     assert len(jitter_bounds) == 4
 
 
-@pytest.mark.parametrize("model_type", [BaseModel, _TestLLM, _TestClassifier])
+@pytest.mark.parametrize("model_type", [BaseModel, StubLLM, _TestClassifier])
 def test_model_retry_classification_matrix(model_type: type[BaseModel]) -> None:
     model = model_type(provider="test", model_name="classification")
     policy = RetryPolicy(
@@ -440,10 +392,7 @@ def test_exponential_delay_cap_remains_bounded_for_large_retry_indices() -> None
         retry_on=["rate_limit"],
     )
 
-    delay_cap = cast(
-        Callable[[RetryPolicy, int], float],
-        getattr(RetryExecutor, "_delay_cap_seconds"),
-    )
+    delay_cap = RetryExecutor._delay_cap_seconds  # pyright: ignore[reportPrivateUsage]
     assert delay_cap(policy, 0) == 30.0
     assert delay_cap(policy, 1) == 60.0
     assert delay_cap(policy, 10_000) == 60.0
@@ -504,7 +453,7 @@ async def test_public_provider_call_retries_http_5xx_then_succeeds(
         if status == 503:
             return httpx.Response(status)
         provider_name = provider.removesuffix("-classifier").removesuffix("-llm")
-        return httpx.Response(status, json=_provider_response(provider_name))
+        return httpx.Response(status, json=_sku_response(provider_name))
 
     model, operation = _provider_call(provider, monkeypatch, respond)
     clock = _Clock()
@@ -582,7 +531,7 @@ async def test_jevai_preserves_authorization_on_successful_transport_request(
 
     def respond(request: httpx.Request) -> httpx.Response:
         captured_requests.append(request)
-        return httpx.Response(200, json=_provider_response("jev"))
+        return httpx.Response(200, json=_sku_response("jev"))
 
     _, operation = _provider_call("jev-llm", monkeypatch, respond)
 
@@ -605,14 +554,8 @@ async def test_public_provider_call_treats_http_400_as_fatal(
         return httpx.Response(400)
 
     model, operation = _provider_call(provider, monkeypatch, reject)
-    executor = RetryExecutor(
-        sleep=lambda _: asyncio.sleep(0),
-        uniform=lambda _lower, _upper: 0.0,
-        monotonic=lambda: 0.0,
-    )
-
     with pytest.raises(ModelError):
-        await executor.execute(
+        await _instant_executor().execute(
             model=model,
             operation=operation,
             policy=_retry_policy(max_attempts=3),
@@ -639,16 +582,10 @@ async def test_public_provider_call_retries_typed_transport_causes(
                 raise httpx.ReadTimeout("provider timed out", request=request)
             raise httpx.ConnectError("provider connection failed", request=request)
         provider_name = provider.removesuffix("-classifier").removesuffix("-llm")
-        return httpx.Response(200, json=_provider_response(provider_name))
+        return httpx.Response(200, json=_sku_response(provider_name))
 
     model, operation = _provider_call(provider, monkeypatch, fail_once)
-    executor = RetryExecutor(
-        sleep=lambda _: asyncio.sleep(0),
-        uniform=lambda _lower, _upper: 0.0,
-        monotonic=lambda: 0.0,
-    )
-
-    result = await executor.execute(
+    result = await _instant_executor().execute(
         model=model,
         operation=operation,
         policy=_retry_policy(max_attempts=2),
@@ -675,14 +612,8 @@ async def test_public_provider_call_fails_fast_for_unknown_request_error_cause(
         raise error
 
     model, operation = _provider_call(provider, monkeypatch, fail_with_unknown_cause)
-    executor = RetryExecutor(
-        sleep=lambda _: asyncio.sleep(0),
-        uniform=lambda _lower, _upper: 0.0,
-        monotonic=lambda: 0.0,
-    )
-
     with pytest.raises(ModelError) as raised:
-        await executor.execute(
+        await _instant_executor().execute(
             model=model,
             operation=operation,
             policy=_retry_policy(max_attempts=3),
@@ -739,11 +670,7 @@ async def test_retry_deadline_cancels_inflight_operation_and_raises_provider_tim
 
     with pytest.raises(ModelTimeoutError) as raised:
         await asyncio.wait_for(
-            RetryExecutor(
-                sleep=lambda _: asyncio.sleep(0),
-                uniform=lambda _lower, _upper: 0.0,
-                monotonic=lambda: 0.0,
-            ).execute(
+            _instant_executor().execute(
                 model=model,
                 operation=never_finishes,
                 policy=_retry_policy(max_attempts=3, timeout_sec=1.0),
