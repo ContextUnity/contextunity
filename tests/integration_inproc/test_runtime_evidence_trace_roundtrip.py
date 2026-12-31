@@ -23,7 +23,7 @@ from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.agentic_guidance import InvocationOrigin
 from contextunity.core.sdk.payload import get_json_dict, get_json_dict_list, get_str
 from contextunity.core.sdk.provider_usage import ProviderUsageDetails
-from contextunity.core.tokens import ProjectBound, mint_service_token
+from contextunity.core.tokens import ProjectBound, is_canonical_token_id, mint_service_token
 from contextunity.core.types import JsonDict, is_json_dict, is_object_list
 from contextunity.forge.dashboard.pages.trace_view import build_trace_detail_context
 from contextunity.forge.data.brain_admin_client import BrainAdminClient
@@ -189,7 +189,7 @@ async def _finalize_run(token: ContextToken, *, include_control_verdict: bool) -
             tenant_id=TENANT_ID,
             params=ExecuteAgentPayload(agent_id=GRAPH_ID, input={}),
             metadata=metadata,
-            effective_user_id=None,
+            effective_user_id=token.user_id,
             graph_name=GRAPH_ID,
             wall_ms=7,
             last_user_msg="",
@@ -243,7 +243,12 @@ async def _assert_terminal_snapshot_roundtrip(
 ) -> None:
     token = _service_token() if service_principal else runtime_token(token_builder)
     _configure_runtime(monkeypatch, brain_grpc_addr, token)
-    assert await _finalize_run(token, include_control_verdict=include_control_verdict) is not None
+    snapshot = await _finalize_run(token, include_control_verdict=include_control_verdict)
+    assert snapshot is not None
+    # Userless principals are the verified UUIDv4 token ID and never become a trace user.
+    assert token.user_id is None
+    assert is_canonical_token_id(snapshot.identity.principal_id)
+    assert snapshot.identity.principal_id == token.token_id
     async with BrainAdminClient(host=brain_grpc_addr) as forge_client:
         matching_traces = rows_with_id(await search_trace_rows(forge_client, limit=10), str(TRACE_ID))
         assert len(matching_traces) == 1

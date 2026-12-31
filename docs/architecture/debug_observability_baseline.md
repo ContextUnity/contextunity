@@ -21,6 +21,15 @@ The runtime preserves four distinct evidence lanes.
   exposes only bounded raw-content-free control snapshots, and closes one
   immutable terminal snapshot. Brain remains terminal persistence, never live
   control state.
+- `ExecutionIdentity.principal_id` is the verified token's `user_id`, otherwise
+  its `token_id`, copied verbatim. Newly issued root, session and service
+  `token_id` values are canonical UUIDv4. Signed tokens without `token_kind` may
+  keep a bounded legacy ID, starting with a letter or digit, while Core's
+  code-owned compatibility window is open; other IDs fail verification. User IDs
+  need not be UUIDs, and every principal must be a bounded canonical identifier.
+- A userless run keeps `effective_user_id` empty, so its ordinary terminal trace
+  has no user. Protected model-I/O capture requires a `user_id` and is denied
+  before execution under both `required` and `best_effort` failure policies.
 - The terminal path is the Router product default. An explicit rollback gate
   may use the legacy writer only with empty prompt/answer content, typed failure
   codes, no detailed step payloads, and no episode write.

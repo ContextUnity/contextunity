@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from uuid import UUID, uuid4
 
 import pytest
-from contextunity.core import ContextToken, PlatformBound, ProjectBound
+from contextunity.core import ContextToken, PlatformBound, ProjectBound, TokenBuilder
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.search_cells import terminal_project_scope_path
-from contextunity.core.tokens import is_canonical_token_id, mint_service_token
+from contextunity.core.signing import HmacBackend
+from contextunity.core.token_utils import serialize_token, verify_token_string
+from contextunity.core.tokens import (
+    LEGACY_TOKEN_ID_COMPAT_ENABLED,
+    TokenKind,
+    is_canonical_token_id,
+    mint_service_token,
+    new_token_id,
+)
 
 from contextunity.router.modules.observability.evidence_validation import (
     validate_canonical_identifier,
@@ -82,6 +91,23 @@ def test_generates_a_distinct_router_run_id_for_each_resolution() -> None:
     assert second.run_id.version == 4
 
 
+def _verify_signed(token: ContextToken) -> ContextToken | None:
+    """Send a token through the Core sign and verify seam."""
+    backend = HmacBackend("project-1", "test-secret-1234")
+    return verify_token_string(serialize_token(token, backend=backend), backend)
+
+
+def _resolved_principal(token: ContextToken) -> str:
+    identity, _ = resolve_runtime_evidence_identity(
+        token=token,
+        tenant_id="tenant-1",
+        project_id="project-1",
+        graph_id="graph-1",
+        trace_id=TRACE_ID,
+    )
+    return identity.principal_id
+
+
 def test_falls_back_to_verified_token_id_when_user_id_is_missing() -> None:
     identity, _ = resolve_runtime_evidence_identity(
         token=_token(user_id=None, token_id="service-token-1"),
@@ -101,9 +127,11 @@ def test_userless_service_token_principal_is_its_uuid4_token_id() -> None:
         allowed_tenants=("tenant-1",),
         project_binding=ProjectBound("project-1"),
     )
+    verified = _verify_signed(token)
+    assert verified is not None
 
     identity, _ = resolve_runtime_evidence_identity(
-        token=token,
+        token=verified,
         tenant_id="tenant-1",
         project_id="project-1",
         graph_id="graph-1",
@@ -117,6 +145,68 @@ def test_userless_service_token_principal_is_its_uuid4_token_id() -> None:
         validate_canonical_identifier(identity.principal_id, field_name="principal_id")
         == token.token_id
     )
+
+
+def _uuid_root_token() -> ContextToken:
+    return TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=(),
+        project_binding=ProjectBound("project-1"),
+        allowed_tenants=("tenant-1",),
+        ttl_s=60.0,
+    )
+
+
+def _uuid_session_token() -> ContextToken:
+    return ContextToken(
+        token_id=new_token_id(),
+        token_kind=TokenKind.SESSION,
+        project_binding=ProjectBound("project-1"),
+    )
+
+
+@pytest.mark.parametrize("issue", [_uuid_root_token, _uuid_session_token])
+def test_userless_issued_token_principal_is_its_uuid4_token_id(
+    issue: Callable[[], ContextToken],
+) -> None:
+    issued = issue()
+    verified = _verify_signed(issued)
+
+    assert verified is not None
+    assert verified.user_id is None
+    principal_id = _resolved_principal(verified)
+    assert is_canonical_token_id(principal_id)
+    assert principal_id == issued.token_id
+    assert validate_canonical_identifier(principal_id, field_name="principal_id") == issued.token_id
+
+
+@pytest.mark.parametrize(
+    "token_id",
+    ["tok-0123abcd", "session:project-1:1700000000", "worker-brain-service"],
+)
+def test_admitted_legacy_token_id_is_the_verbatim_principal(token_id: str) -> None:
+    assert LEGACY_TOKEN_ID_COMPAT_ENABLED
+    verified = _verify_signed(_token(token_id=token_id, user_id=None))
+
+    assert verified is not None
+    assert _resolved_principal(verified) == token_id
+
+
+@pytest.mark.parametrize("user_id", ["alice@example.com", "user_123", "dr_ivanov"])
+def test_user_principal_keeps_its_own_non_uuid_contract(user_id: str) -> None:
+    verified = _verify_signed(_token(token_id=new_token_id(), user_id=user_id))
+
+    assert verified is not None
+    assert _resolved_principal(verified) == user_id
+
+
+@pytest.mark.parametrize("principal", ["_leading", "-leading", "has space", "line\n", "a" * 129])
+def test_rejects_malformed_principal(principal: str) -> None:
+    # A legacy token ID never survives verification; a signed user ID is rejected at the identity.
+    assert _verify_signed(_token(token_id=principal, user_id=None)) is None
+    for token in (_token(token_id=principal, user_id=None), _token(user_id=principal)):
+        with pytest.raises(ValueError, match="principal_id"):
+            _resolved_principal(token)
 
 
 @pytest.mark.parametrize("field_name", ["tenant_id", "project_id", "graph_id"])
