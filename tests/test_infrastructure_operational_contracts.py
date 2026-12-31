@@ -266,7 +266,8 @@ def render_ansible_template(relative: str, **variables: object) -> str:
     from jinja2 import Environment, StrictUndefined
 
     environment = Environment(undefined=StrictUndefined, autoescape=False)
-    # Ansible's `bool` filter, as used by the role templates.
+    # Ansible's `to_json` and `bool` filters, as used by the role templates.
+    environment.filters["to_json"] = json.dumps
     environment.filters["bool"] = lambda value: str(value).strip().lower() in {"1", "true", "yes", "on"}
     return environment.from_string(repository_text(f"infrastructure/ansible/roles/{relative}")).render(**variables)
 
@@ -291,9 +292,14 @@ def test_deployed_shield_selects_persistent_secret_backend() -> None:
 
 def test_ansible_temporal_and_postgres_are_internal_only() -> None:
     variables = inventory_vars()
-    unit = render_ansible_template(
-        "temporal/templates/temporal.service.j2", temporal_bind_ip="192.168.77.121", log_level="INFO"
+    rendered_config = render_ansible_template(
+        "temporal/templates/production.yaml.j2",
+        temporal_bind_ip="192.168.77.121",
+        temporal_db_address="192.168.77.123",
+        vault_temporal_db_password="vaulted-fixture",
     )
+    config = as_mapping(yaml.safe_load(rendered_config), label="Temporal config")
+    services = as_mapping(config["services"], label="Temporal services")
     environment = render_ansible_template(
         "temporal/templates/temporal.env.j2",
         temporal_bind_ip="192.168.77.121",
@@ -304,9 +310,12 @@ def test_ansible_temporal_and_postgres_are_internal_only() -> None:
     common = repository_text("infrastructure/ansible/roles/common/tasks/main.yml")
 
     assert variables["temporal_bind_ip"] == "{{ ansible_host }}"
-    assert "--ip 192.168.77.121" in unit
+    assert {
+        name: as_mapping(as_mapping(service, label=name)["rpc"], label=name)["bindOnIP"]
+        for name, service in services.items()
+    } == dict.fromkeys(("frontend", "history", "matching", "worker"), "192.168.77.121")
     assert "TEMPORAL_ADDRESS=192.168.77.121:7233" in environment
-    assert "0.0.0.0" not in unit + environment
+    assert "0.0.0.0" not in rendered_config + environment
     assert "archive/latest" not in temporal_tasks
     assert "checksum:" in temporal_tasks
     assert "ufw allow 5432" not in common

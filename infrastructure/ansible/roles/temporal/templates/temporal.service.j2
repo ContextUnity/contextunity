@@ -7,19 +7,8 @@ Wants=network-online.target
 Type=simple
 User=temporal
 Group=temporal
-EnvironmentFile=/etc/temporal/temporal.env
 
-# start-dev: in-memory state (--db-filename ""), no TLS or client auth.
-# --namespace creates "default". A persistent, TLS-enabled deployment needs
-# the temporal-server binary with a YAML config.
-ExecStart=/usr/local/bin/temporal server start-dev \
-    --namespace default \
-    --db-filename "" \
-    --ip {{ temporal_bind_ip }} \
-    --port 7233 \
-    --ui-port 8080 \
-    --log-format json \
-    --log-level {{ log_level | default('info') | lower }}
+ExecStart=/opt/temporal/bin/temporal-server --root /etc/temporal --config config --env production start
 
 Restart=on-failure
 RestartSec=5s

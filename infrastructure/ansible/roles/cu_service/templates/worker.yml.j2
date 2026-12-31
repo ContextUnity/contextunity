@@ -22,4 +22,11 @@ tls_server_cert: "{{ svc_install_dir }}/certs/worker.crt"
 tls_server_key: "{{ svc_install_dir }}/certs/worker.key"
 tls_client_cert: "{{ svc_install_dir }}/certs/client.crt"
 tls_client_key: "{{ svc_install_dir }}/certs/client.key"
+
+# Temporal frontend mTLS (the frontend rejects callers without a client certificate)
+temporal_tls_enabled: true
+temporal_tls_ca_cert: "{{ svc_install_dir }}/certs/ca.crt"
+temporal_tls_client_cert: "{{ svc_install_dir }}/certs/client.crt"
+temporal_tls_client_key: "{{ svc_install_dir }}/certs/client.key"
+temporal_tls_server_name: temporal
 {% endif %}

@@ -1,4 +1,4 @@
-"""Hermetic Ansible contracts for Redis exposure and tenant registration output."""
+"""Hermetic Ansible contracts for store exposure, platform PKI, Temporal mTLS and tenant registration."""
 
 from __future__ import annotations
 
@@ -10,10 +10,12 @@ import shutil
 import stat
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 import yaml
+from contextunity.worker.config import WorkerConfig
 
 ROOT = Path(__file__).resolve().parents[3]
 ANSIBLE = ROOT / "infrastructure/ansible"
@@ -470,3 +472,251 @@ def test_local_wheel_build_fails_without_locked_backend(tmp_path: Path) -> None:
     assert built.returncode != 0
     assert "hatchling" in built.stderr.lower()
     assert not list((tmp_path / "wheelhouse").glob("*.whl"))
+
+
+PKI_SCRIPT = ROOT / "infrastructure/scripts/generate-certs.sh"
+PKI_INVENTORY = """
+all:
+  hosts:
+    cu-data: {ansible_host: 192.0.2.10, cu_data_services: [postgresql]}
+    cu-infra: {ansible_host: 192.0.2.11, cu_data_services: [redis, temporal]}
+    cu-brain: {ansible_host: 192.0.2.21, cu_data_host: db.internal, cu_redis_host: 192.0.2.11}
+    cu-worker: {ansible_host: 192.0.2.23, cu_redis_host: redis.internal, cu_temporal_host: temporal.internal}
+  children:
+    cu_app:
+      hosts: {cu-brain: {}, cu-worker: {}}
+"""
+
+
+def openssl(*args: str | Path) -> str:
+    run = subprocess.run(["openssl", *map(str, args)], capture_output=True, check=False, text=True)
+    assert run.returncode == 0, run.stderr
+    return run.stdout
+
+
+def generate_certs(cert_dir: Path, *inventory: Path) -> subprocess.CompletedProcess[str]:
+    args = ["bash", str(PKI_SCRIPT), str(cert_dir), "2", *map(str, inventory)]
+    return subprocess.run(args, capture_output=True, check=False, text=True)
+
+
+def run_tasks(tmp_path: Path, tasks: list[object], variables: Mapping[str, object]) -> subprocess.CompletedProcess[str]:
+    playbook = tmp_path / "tasks.yml"
+    play = {"hosts": "localhost", "connection": "local", "gather_facts": False, "vars": dict(variables), "tasks": tasks}
+    playbook.write_text(yaml.safe_dump([play]), encoding="utf-8")
+    args = ["ansible-playbook", "-i", "localhost,", str(playbook)]
+    return subprocess.run(args, cwd=ANSIBLE, capture_output=True, check=False, text=True)
+
+
+def role_tasks(role: str) -> dict[str, dict[str, object]]:
+    tasks = yaml.safe_load((ANSIBLE / f"roles/{role}/tasks/main.yml").read_text(encoding="utf-8"))
+    return {task["name"]: task for task in tasks}
+
+
+@pytest.mark.parametrize(
+    ("with_inventory", "clients", "sans"),
+    [
+        pytest.param(
+            True,
+            {"cu-brain", "cu-worker", "cu-infra"},
+            {
+                "redis": {"IP Address:192.0.2.11", "DNS:redis.internal"},
+                "postgres": {"IP Address:192.0.2.10", "DNS:db.internal", "DNS:cu-data"},
+                "temporal": {"IP Address:192.0.2.11", "DNS:temporal.internal", "DNS:temporal"},
+            },
+            id="inventory",
+        ),
+        pytest.param(
+            False,
+            {"cu-brain", "cu-router", "cu-worker", "cu-shield", "cu-forge", "cu-infra"},
+            {"redis": {"DNS:cu-infra"}, "postgres": {"DNS:cu-data"}, "temporal": {"DNS:temporal"}},
+            id="positional-only",
+        ),
+    ],
+)
+def test_generated_pki_chains_to_a_real_ca(
+    tmp_path: Path, with_inventory: bool, clients: set[str], sans: dict[str, set[str]]
+) -> None:
+    inventory = tmp_path / "hosts.yml"
+    inventory.write_text(PKI_INVENTORY, encoding="utf-8")
+    certs = tmp_path / "certs"
+
+    run = generate_certs(certs, *([inventory] if with_inventory else []))
+
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "CA:TRUE" in openssl("x509", "-noout", "-ext", "basicConstraints", "-in", certs / "ca.crt")
+    assert "Certificate Sign, CRL Sign" in openssl("x509", "-noout", "-ext", "keyUsage", "-in", certs / "ca.crt")
+    assert {path.stem for path in certs.glob("clients/*.crt")} == clients
+    for host in clients:
+        cert = certs / f"clients/{host}.crt"
+        openssl("verify", "-purpose", "sslclient", "-CAfile", certs / "ca.crt", cert)
+        assert "Server Authentication" not in openssl("x509", "-noout", "-ext", "extendedKeyUsage", "-in", cert)
+        assert f"subject=CN={host}," in openssl("x509", "-noout", "-subject", "-nameopt", "RFC2253", "-in", cert)
+    for store, expected in sans.items():
+        cert = certs / f"{store}.crt"
+        openssl("verify", "-purpose", "sslserver", "-CAfile", certs / "ca.crt", cert)
+        names = openssl("x509", "-noout", "-ext", "subjectAltName", "-in", cert)
+        assert expected <= set(re.split(r",\s*", names.split("\n", 1)[1].strip()))
+    for path in certs.rglob("*.*"):
+        assert stat.S_IMODE(path.stat().st_mode) == (0o600 if path.suffix == ".key" else 0o644), path
+
+
+@pytest.mark.parametrize(
+    "inventory_text",
+    [
+        pytest.param(None, id="missing-file"),
+        pytest.param("all: [unclosed", id="unparsable"),
+        pytest.param(PKI_INVENTORY.replace("db.internal", '"{{ undeclared }}"'), id="templated-host"),
+        pytest.param(PKI_INVENTORY.replace("[redis, temporal]", "[temporal]"), id="no-redis-host"),
+        pytest.param(PKI_INVENTORY.replace("redis.internal", "192.0.2.999"), id="malformed-ipv4"),
+        pytest.param(PKI_INVENTORY.replace("redis.internal", '"fe80::zz"'), id="malformed-ipv6"),
+        pytest.param(PKI_INVENTORY.replace("cu-worker", "w" * 65), id="client-name-over-cn-limit"),
+    ],
+)
+def test_pki_generation_fails_closed_without_partial_output(tmp_path: Path, inventory_text: str | None) -> None:
+    inventory = tmp_path / "hosts.yml"
+    if inventory_text is not None:
+        inventory.write_text(inventory_text, encoding="utf-8")
+
+    certs = tmp_path / "certs"
+    assert generate_certs(certs, inventory).returncode != 0
+    assert not certs.exists()
+
+    certs.mkdir()
+    (certs / "ca.crt").write_text("existing CA", encoding="utf-8")
+    assert generate_certs(certs, inventory).returncode != 0
+    assert {path.name: path.read_text(encoding="utf-8") for path in certs.iterdir()} == {"ca.crt": "existing CA"}
+
+
+def test_pki_issues_client_certificates_for_nested_cu_app_groups(tmp_path: Path) -> None:
+    inventory = tmp_path / "hosts.yml"
+    nested = "      hosts: {cu-brain: {}}\n      children:\n        cu_workers:\n          hosts: {cu-worker: {}}\n"
+    inventory.write_text(
+        PKI_INVENTORY.replace("      hosts: {cu-brain: {}, cu-worker: {}}\n", nested), encoding="utf-8"
+    )
+
+    run = generate_certs(tmp_path / "certs", inventory)
+
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert {path.stem for path in (tmp_path / "certs").glob("clients/*.crt")} == {"cu-brain", "cu-worker", "cu-infra"}
+
+
+@pytest.mark.parametrize(("database_host", "accepted"), [("192.0.2.10", True), ("192.0.2.99", False)])
+def test_postgres_serves_a_certificate_clients_can_verify(tmp_path: Path, database_host: str, accepted: bool) -> None:
+    inventory = tmp_path / "hosts.yml"
+    inventory.write_text(PKI_INVENTORY, encoding="utf-8")
+    assert generate_certs(tmp_path / "certs", inventory).returncode == 0
+    tasks = role_tasks("postgres")
+    check = tasks["Require the PostgreSQL certificate to name every client database host"]
+    check["loop"] = ["localhost"]
+    read = {
+        "command": f"openssl x509 -noout -ext subjectAltName -in {tmp_path}/certs/postgres.crt",
+        "register": "postgres_certificate_san",
+    }
+
+    client = {"set_fact": {"cu_data_host": database_host}}
+
+    run = run_tasks(tmp_path, [client, read, check], {"ansible_become": False})
+
+    assert (run.returncode == 0) is accepted, run.stdout + run.stderr
+    settings = str(tasks["Point PostgreSQL at the platform certificates"]["loop"])
+    assert all(key in settings for key in ("ssl_cert_file", "ssl_key_file", "ssl_ca_file"))
+    assert list(tasks.values())[-1]["meta"] == "flush_handlers"
+    secrets = yaml.safe_load((ANSIBLE / "inventory/group_vars/all/secrets.yml.example").read_text(encoding="utf-8"))
+    assert secrets["postgres_dsn"].endswith("?sslmode=verify-full&sslrootcert=/opt/contextunity/brain/certs/ca.crt")
+
+
+def test_temporal_frontend_admits_only_client_certificates(tmp_path: Path) -> None:
+    role = ANSIBLE / "roles/temporal"
+    tasks = role_tasks("temporal")
+    deploy = tasks["Deploy Temporal server config"]
+    assert deploy["diff"] is False and deploy["no_log"] is True
+    rendered = tmp_path / "production.yaml"
+    template = {"src": str(role / "templates/production.yaml.j2"), "dest": str(rendered), "mode": "0600"}
+    variables = {
+        "temporal_bind_ip": "192.0.2.11",
+        "temporal_db_address": "192.0.2.10",
+        "vault_temporal_db_password": 'quo"te: #1',
+    }
+
+    run = run_tasks(tmp_path, [{"template": template}], variables)
+
+    assert run.returncode == 0, run.stdout + run.stderr
+    config = yaml.safe_load(rendered.read_text(encoding="utf-8"))
+    for channel in ("frontend", "internode"):
+        server = config["global"]["tls"][channel]["server"]
+        assert server["requireClientAuth"] is True
+        assert server["clientCaFiles"] == ["/etc/temporal/tls/ca.crt"]
+    for store in config["persistence"]["datastores"].values():
+        assert store["sql"]["password"] == 'quo"te: #1'
+        assert store["sql"]["tls"]["enabled"] is True
+        assert store["sql"]["tls"]["enableHostVerification"] is True
+    assert {service["rpc"]["bindOnIP"] for service in config["services"].values()} == {"192.0.2.11"}
+    sources = "".join(path.read_text(encoding="utf-8") for path in role.rglob("*") if path.is_file())
+    assert "start-dev" not in sources and "0.0.0.0" not in sources
+    for name in ("Check if default namespace exists", "Create default namespace"):
+        flags = str(tasks[name]["vars"])
+        assert "{{ temporal_cli_tls }}" in str(tasks[name]["command"])
+        assert "--tls-cert-path /etc/temporal/tls/client.crt" in flags
+        assert "--tls-key-path /etc/temporal/tls/client.key" in flags
+    order = list(tasks)
+    assert order.index("Apply Temporal restarts") < order.index("Check if default namespace exists")
+    assert tasks["Apply Temporal restarts"]["meta"] == "flush_handlers"
+
+
+# Mirrors temporal-sql-tool 1.27.2: setup-schema keeps a newer version; update-schema requires a version row.
+FAKE_SQL_TOOL = """#!/bin/sh
+state="$(dirname "$0")/$2.version"
+case "$3" in
+    setup-schema) [ -s "$state" ] || echo 0.0 >"$state" ;;
+    update-schema) [ -s "$state" ] || exit 1; echo 1.0 >"$state"; echo UpdateSchemaTask done ;;
+esac
+"""
+
+
+def test_temporal_redeploy_completes_an_interrupted_schema_setup(tmp_path: Path) -> None:
+    tool = tmp_path / "temporal-sql-tool"
+    tool.write_text(FAKE_SQL_TOOL, encoding="utf-8")
+    tool.chmod(0o700)
+    # temporal stopped after its version tables were created; temporal_visibility already holds a version.
+    (tmp_path / "temporal_visibility.version").write_text("1.0\n", encoding="utf-8")
+    schema = role_tasks("temporal")["Install and upgrade the Temporal SQL schema"]
+    redirected = yaml.safe_load(yaml.safe_dump(schema).replace("/opt/temporal/bin/temporal-sql-tool", str(tool)))
+    tables_exist = [{"item": db, "query_result": [{"ready": True}]} for db in ("temporal", "temporal_visibility")]
+    variables = {
+        "ansible_become": False,
+        "temporal_db_address": "192.0.2.10",
+        "vault_temporal_db_password": "secret",
+        "temporal_schema": {"results": tables_exist},
+    }
+
+    run = run_tasks(tmp_path, [redirected], variables)
+
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert {path.stem: path.read_text(encoding="utf-8") for path in tmp_path.glob("*.version")} == {
+        "temporal": "1.0\n",
+        "temporal_visibility": "1.0\n",
+    }
+
+
+@pytest.mark.parametrize("tls", [True, False])
+def test_worker_config_presents_its_client_certificate_to_temporal(tmp_path: Path, tls: bool) -> None:
+    rendered = tmp_path / "worker.yml"
+    template = {"src": str(ANSIBLE / "roles/cu_service/templates/worker.yml.j2"), "dest": str(rendered)}
+    variables = {
+        "grpc_tls_enabled": tls,
+        "service_ports": {"worker": 50052, "brain": 50051, "router": 50050, "shield": 50054},
+        "ansible_default_ipv4": {"address": "192.0.2.23"},
+        "log_level": "INFO",
+        "svc_install_dir": "/opt/contextunity/worker",
+    }
+
+    run = run_tasks(tmp_path, [{"template": template}], variables)
+
+    assert run.returncode == 0, run.stdout + run.stderr
+    config = WorkerConfig.model_validate(yaml.safe_load(rendered.read_text(encoding="utf-8")))
+    certs = "/opt/contextunity/worker/certs"
+    assert config.temporal_tls_enabled is tls
+    assert config.temporal_tls_ca_cert == (f"{certs}/ca.crt" if tls else None)
+    assert config.temporal_tls_client_cert == (f"{certs}/client.crt" if tls else None)
+    assert config.temporal_tls_client_key == (f"{certs}/client.key" if tls else None)
+    assert config.temporal_tls_server_name == ("temporal" if tls else None)

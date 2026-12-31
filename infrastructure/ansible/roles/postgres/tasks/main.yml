@@ -76,6 +76,63 @@
     line: "ssl = on"
   notify: restart postgresql
 
+- name: Create PostgreSQL TLS directory
+  become: true
+  file:
+    path: "/etc/postgresql/{{ postgres_version }}/main/tls"
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: "0750"
+
+- name: Deploy PostgreSQL TLS material
+  become: true
+  copy:
+    src: "{{ cu_platform_pki_dir }}/{{ item.name }}"
+    dest: "/etc/postgresql/{{ postgres_version }}/main/tls/{{ item.name }}"
+    owner: postgres
+    group: postgres
+    mode: "{{ item.mode }}"
+  loop:
+    - { name: ca.crt, mode: "0644" }
+    - { name: postgres.crt, mode: "0644" }
+    - { name: postgres.key, mode: "0600" }
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: "{{ item.mode == '0600' }}"
+  notify: restart postgresql
+
+- name: Point PostgreSQL at the platform certificates
+  become: true
+  lineinfile:
+    path: "/etc/postgresql/{{ postgres_version }}/main/postgresql.conf"
+    regexp: "^#?{{ item.key }}\\s*="
+    line: "{{ item.key }} = '/etc/postgresql/{{ postgres_version }}/main/tls/{{ item.file }}'"
+  loop:
+    - { key: ssl_cert_file, file: postgres.crt }
+    - { key: ssl_key_file, file: postgres.key }
+    - { key: ssl_ca_file, file: ca.crt }
+  notify: restart postgresql
+
+- name: Read PostgreSQL certificate subject alternative names
+  become: true
+  command: openssl x509 -noout -ext subjectAltName -in /etc/postgresql/{{ postgres_version }}/main/tls/postgres.crt
+  register: postgres_certificate_san
+  changed_when: false
+  check_mode: false
+
+# sslmode=verify-full matches the DSN host: an IP needs an IP Address SAN, a name a DNS SAN.
+- name: Require the PostgreSQL certificate to name every client database host
+  become: false
+  vars:
+    postgres_client_target: "{{ hostvars[item].cu_data_host | default(ansible_host) }}"
+    postgres_expected_san: "{{ ('IP Address:' if (postgres_client_target is match('^[0-9.]+$') or ':' in postgres_client_target) else 'DNS:') ~ postgres_client_target }}"
+  assert:
+    that:
+      - postgres_certificate_san.stdout is search('(?:^|[ ,])' ~ (postgres_expected_san | regex_escape) ~ '(?:,|$)', multiline=True)
+    fail_msg: "PostgreSQL certificate SAN must include the database host used by {{ item }}."
+  loop: "{{ groups['cu_app'] | default([]) }}"
+
 # pg_hba is first-match: drop every non-loopback host* rule except exact 'hostssl ... scram-sha-256'.
 - name: Remove remote pg_hba rules that are not hostssl scram-sha-256
   become: true
@@ -170,3 +227,8 @@
     role_attr_flags: NOLOGIN,BYPASSRLS
     state: present
     db: contextunity
+
+# Temporal connects with certificate verification later in this same play.
+- name: Apply PostgreSQL restarts before dependent roles
+  become: true
+  meta: flush_handlers

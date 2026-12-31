@@ -30,7 +30,6 @@
   loop:
     - /opt/temporal
     - /opt/temporal/bin
-    - /opt/temporal/config
     - /var/log/temporal
 
 # -- Install Temporal CLI (pinned release, checksum-verified) --
@@ -60,6 +59,27 @@
     dest: /usr/local/bin/temporal
     state: link
     force: true
+
+# -- Install Temporal server and schema tool (pinned release, checksum-verified) --
+- name: Download Temporal server
+  become: true
+  vars:
+    temporal_release: "https://github.com/temporalio/temporal/releases/download/v{{ temporal_version }}"
+  get_url:
+    url: "{{ temporal_release }}/temporal_{{ temporal_version }}_linux_amd64.tar.gz"
+    checksum: "{{ temporal_server_sha256 | default('sha256:' + temporal_release + '/checksums.txt') }}"
+    dest: /tmp/temporal-server.tar.gz
+    mode: "0644"
+  register: temporal_server_download
+
+- name: Extract Temporal server
+  become: true
+  unarchive:
+    src: /tmp/temporal-server.tar.gz
+    dest: /opt/temporal/bin
+    remote_src: true
+  when: temporal_server_download.changed
+  notify: restart temporal
 
 # -- PostgreSQL databases --
 # These tasks delegate to cu-data where PostgreSQL runs
@@ -124,18 +144,98 @@
   become: true
   become_user: postgres
 
-# -- Temporal server config --
-# In dev/small-prod mode we use `temporal server start-dev` with PostgreSQL
-# For full production, switch to the official Temporal Server binary with
-# the config template below.
-- name: Create Temporal config directory
+# -- TLS material, schema and server config --
+- name: Create Temporal config directories
   become: true
   file:
-    path: /etc/temporal
+    path: "{{ item }}"
     state: directory
     owner: temporal
     group: temporal
-    mode: "0755"
+    mode: "0750"
+  loop:
+    - /etc/temporal
+    - /etc/temporal/config
+    - /etc/temporal/tls
+
+# client.{crt,key} is this host's own certificate, used by the operator CLI.
+- name: Deploy Temporal TLS material
+  become: true
+  copy:
+    src: "{{ cu_platform_pki_dir }}/{{ item.src }}"
+    dest: "/etc/temporal/tls/{{ item.dest }}"
+    owner: temporal
+    group: temporal
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: ca.crt, dest: ca.crt, mode: "0644" }
+    - { src: temporal.crt, dest: temporal.crt, mode: "0644" }
+    - { src: temporal.key, dest: temporal.key, mode: "0600" }
+    - { src: "clients/{{ inventory_hostname }}.crt", dest: client.crt, mode: "0644" }
+    - { src: "clients/{{ inventory_hostname }}.key", dest: client.key, mode: "0600" }
+  loop_control:
+    label: "{{ item.dest }}"
+  no_log: "{{ item.mode == '0600' }}"
+  notify: restart temporal
+
+- name: Resolve the Temporal database address
+  become: false
+  set_fact:
+    temporal_db_address: "{{ temporal_db_host | default(cu_data_host | default(hostvars['cu-data'].ansible_host)) }}"
+
+- name: Allow the Temporal user to create schema objects
+  community.postgresql.postgresql_privs:
+    db: "{{ item }}"
+    role: temporal
+    type: schema
+    objs: public
+    privs: CREATE,USAGE
+  loop: [temporal, temporal_visibility]
+  delegate_to: cu-data
+  become: true
+  become_user: postgres
+
+- name: Install and upgrade the Temporal SQL schema
+  environment:
+    SQL_PLUGIN: postgres12
+    SQL_HOST: "{{ temporal_db_address }}"
+    SQL_PORT: "5432"
+    SQL_USER: temporal
+    SQL_PASSWORD: "{{ vault_temporal_db_password }}"
+    SQL_TLS: "true"
+    SQL_TLS_CA_FILE: /etc/temporal/tls/ca.crt
+    SQL_TLS_SERVER_NAME: "{{ temporal_db_address }}"
+  no_log: true
+  block:
+    # Safe to repeat: temporal-sql-tool keeps a newer recorded version and completes an interrupted setup.
+    - name: Initialize Temporal schema versioning
+      become: true
+      command: /opt/temporal/bin/temporal-sql-tool --db {{ item }} setup-schema -v 0.0
+      loop: [temporal, temporal_visibility]
+      changed_when: false
+
+    - name: Update Temporal schema
+      become: true
+      command: >
+        /opt/temporal/bin/temporal-sql-tool --db {{ item.db }}
+        update-schema --schema-name postgresql/v12/{{ item.schema }}
+      loop:
+        - { db: temporal, schema: temporal }
+        - { db: temporal_visibility, schema: visibility }
+      register: temporal_schema_update
+      changed_when: "'UpdateSchemaTask done' in temporal_schema_update.stdout"
+
+- name: Deploy Temporal server config
+  become: true
+  template:
+    src: production.yaml.j2
+    dest: /etc/temporal/config/production.yaml
+    owner: temporal
+    group: temporal
+    mode: "0600"
+  notify: restart temporal
+  diff: false
+  no_log: true
 
 - name: Deploy Temporal environment file
   become: true
@@ -165,6 +265,11 @@
     enabled: true
     daemon_reload: true
 
+# The new unit must be serving mTLS before the namespace commands run.
+- name: Apply Temporal restarts
+  become: true
+  meta: flush_handlers
+
 - name: Wait for Temporal gRPC port
   become: true
   wait_for:
@@ -178,7 +283,11 @@
   become: true
   command: >
     /usr/local/bin/temporal operator namespace describe default
-    --address {{ temporal_bind_ip }}:7233
+    --address {{ temporal_bind_ip }}:7233 {{ temporal_cli_tls }}
+  vars: &temporal_cli_mtls
+    temporal_cli_tls: >-
+      --tls-ca-path /etc/temporal/tls/ca.crt --tls-cert-path /etc/temporal/tls/client.crt
+      --tls-key-path /etc/temporal/tls/client.key --tls-server-name temporal
   register: ns_check
   failed_when: false
   changed_when: false
@@ -188,5 +297,10 @@
   command: >
     /usr/local/bin/temporal operator namespace create default
     --retention 72h
-    --address {{ temporal_bind_ip }}:7233
+    --address {{ temporal_bind_ip }}:7233 {{ temporal_cli_tls }}
+  vars: *temporal_cli_mtls
+  register: ns_create
+  until: ns_create.rc == 0
+  retries: 12
+  delay: 5
   when: ns_check.rc != 0
