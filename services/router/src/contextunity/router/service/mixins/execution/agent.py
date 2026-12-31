@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from contextlib import nullcontext
 from dataclasses import asdict, is_dataclass
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from contextunity.core import contextunit_pb2, get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError, SecurityError
@@ -171,6 +172,7 @@ class AgentExecutionMixin(UnaryAgentExecutionMixin):
                     iter_graph_events,
                 )
 
+                replay_owned: set[UUID] = set()
                 async for event in iter_graph_events(
                     graph,
                     execution_input,
@@ -178,7 +180,9 @@ class AgentExecutionMixin(UnaryAgentExecutionMixin):
                 ):
                     # Feed event into tracer for Brain trace logging
                     # (callbacks are unreliable on astream_events path)
-                    await replay_astream_event_to_tracer(auto_tracer, event)
+                    await replay_astream_event_to_tracer(
+                        auto_tracer, event, replay_owned=replay_owned
+                    )
 
                     kind = str(event.get("event", ""))
                     name = str(event.get("name", ""))

@@ -58,15 +58,14 @@ class StreamMixin:
         request_iterator: AsyncIterator[contextunit_pb2.ContextUnit],
         context: ServicerContext[contextunit_pb2.ContextUnit, contextunit_pb2.ContextUnit],
     ) -> AsyncIterator[contextunit_pb2.ContextUnit]:
-        manager = get_stream_executor_manager()
-        project_id: str | None = None
-        send_queue: asyncio.Queue[ContextUnitPayload | None] = asyncio.Queue()
-        stream_done = manager.track_stream(send_queue)
         from contextunity.core.authz.context import get_auth_context
 
         auth_ctx = get_auth_context()
         if auth_ctx is None:
             await context.abort(grpc.StatusCode.UNAUTHENTICATED, "verified auth token required")
+        manager = get_stream_executor_manager()
+        send_queue: asyncio.Queue[ContextUnitPayload | None] = asyncio.Queue()
+        stream_done = manager.track_stream(send_queue)
         reader_task = asyncio.create_task(
             self.stream_reader(request_iterator, manager, send_queue, context, auth_ctx)
         )
@@ -78,22 +77,25 @@ class StreamMixin:
                     payload = RouterKeepalive().to_payload()
                 if payload is None:
                     break
-                if payload.get("message_type") == "executor_registered":
-                    raw_project = payload.get("project_id")
-                    project_id = raw_project if isinstance(raw_project, str) else None
                 yield ContextUnit(
                     payload=payload,
                     provenance=["router:tool_delivery:v1"],
                 ).to_protobuf(contextunit_pb2)
-        except asyncio.CancelledError:
-            logger.info("ToolExecutorStream sender cancelled: project=%s", project_id or "unknown")
         finally:
             _ = reader_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await reader_task
-            if project_id:
-                _ = manager.unregister(project_id, send_queue=send_queue)
-            manager.untrack_stream(send_queue, stream_done)
+            # Release before any await: a cancelled handler abandons a reader still
+            # closing its iterator, and untracking publishes completed teardown.
+            # ``_authorize_ready`` confines registration to the bound project.
+            binding = auth_ctx.project_binding
+            if isinstance(binding, ProjectBound):
+                _ = manager.unregister(binding.project_id, send_queue=send_queue)
+            try:
+                # ``wait`` raises only when this handler itself is cancelled.
+                _ = await asyncio.wait({reader_task})
+            finally:
+                manager.untrack_stream(send_queue, stream_done)
+            if not reader_task.cancelled():
+                reader_task.result()
 
     async def stream_reader(
         self,
@@ -194,6 +196,10 @@ class StreamMixin:
         except asyncio.CancelledError:
             logger.info("ToolExecutorStream reader cancelled: project=%s", project_id or "unknown")
         finally:
+            # Release as soon as the reader ends; the queue identity check keeps a
+            # rejected or replaced stream from releasing another live executor.
+            if project_id is not None:
+                _ = manager.unregister(project_id, send_queue=send_queue)
             with contextlib.suppress(asyncio.QueueFull):
                 send_queue.put_nowait(None)
 

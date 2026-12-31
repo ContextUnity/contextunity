@@ -19,6 +19,16 @@ from contextunity.router.modules.observability.contracts import copy_object_dict
 
 logger = get_contextunit_logger(__name__)
 
+_START_KINDS = frozenset({"on_chain_start", "on_chat_model_start", "on_tool_start"})
+_END_KINDS_REQUIRING_OUTPUT = frozenset({"on_chat_model_end", "on_llm_end", "on_tool_end"})
+_TERMINAL_KINDS = _END_KINDS_REQUIRING_OUTPUT | {
+    "on_chain_end",
+    "on_chain_error",
+    "on_chat_model_error",
+    "on_llm_error",
+    "on_tool_error",
+}
+
 
 def _as_uuid(value: object) -> UUID | None:
     """Coerce *value* to ``UUID``; return ``None`` for empty / non-coercible input.
@@ -76,11 +86,46 @@ def _coerce_message_batches(raw: object) -> list[list[BaseMessage]]:
     return batches
 
 
+def _admit_transition(
+    tracer: BrainAutoTracer,
+    kind: str,
+    run_id: UUID,
+    data: dict[str, object],
+    replay_owned: set[UUID] | None,
+) -> bool:
+    """Return whether replay must forward this event, updating run ownership.
+
+    A span that already exists at start was opened by the native callback, which
+    also closes it, so replay never takes ownership of that run.
+    """
+    if kind in _START_KINDS:
+        if str(run_id) in tracer.spans:
+            return False
+        if replay_owned is not None:
+            replay_owned.add(run_id)
+    elif kind in _TERMINAL_KINDS:
+        if kind in _END_KINDS_REQUIRING_OUTPUT and data.get("output") is None:
+            return False
+        if replay_owned is not None:
+            if run_id not in replay_owned:
+                return False
+            replay_owned.remove(run_id)
+    return True
+
+
 async def replay_astream_event_to_tracer(
     tracer: BrainAutoTracer,
     event: dict[str, object],
+    *,
+    replay_owned: set[UUID] | None = None,
 ) -> None:
-    """Feed one ``astream_events`` v2 event into ``BrainAutoTracer`` callbacks."""
+    """Feed one ``astream_events`` v2 event into ``BrainAutoTracer`` callbacks.
+
+    ``replay_owned`` is per-stream state holding the runs this replay started and
+    has not yet closed. When given, an end or error event is forwarded only for
+    such a run, so a transition already delivered by a native callback or by an
+    earlier event is skipped.
+    """
     kind = str(event.get("event", ""))
     if not kind:
         return
@@ -96,11 +141,10 @@ async def replay_astream_event_to_tracer(
     name = str(event.get("name", ""))
     data = _event_data(event)
 
-    run_key = str(run_id)
+    if not _admit_transition(tracer, kind, run_id, data, replay_owned):
+        return
 
     if kind == "on_chain_start":
-        if run_key in tracer.spans:
-            return
         inputs = copy_object_dict(data.get("input"))
         await tracer.on_chain_start(
             {},
@@ -133,8 +177,6 @@ async def replay_astream_event_to_tracer(
         return
 
     if kind == "on_chat_model_start":
-        if run_key in tracer.spans:
-            return
         serialized = copy_object_dict(data.get("serialized"))
         messages: list[list[BaseMessage]] = []
         input_raw = data.get("input")
@@ -151,11 +193,8 @@ async def replay_astream_event_to_tracer(
         return
 
     if kind in {"on_chat_model_end", "on_llm_end"}:
-        output = data.get("output")
-        if output is None:
-            return
         await tracer.on_chat_model_end(
-            output,
+            data.get("output"),
             run_id=run_id,
             parent_run_id=parent_run_id,
             tags=tags,
@@ -172,8 +211,6 @@ async def replay_astream_event_to_tracer(
         return
 
     if kind == "on_tool_start":
-        if run_key in tracer.spans:
-            return
         serialized = copy_object_dict(data.get("serialized"))
         input_val = data.get("input")
         input_str = str(input_val)[:5000] if input_val is not None else ""
@@ -188,11 +225,8 @@ async def replay_astream_event_to_tracer(
         return
 
     if kind == "on_tool_end":
-        output = data.get("output")
-        if output is None:
-            return
         await tracer.on_tool_end(
-            output,
+            data.get("output"),
             run_id=run_id,
             parent_run_id=parent_run_id,
             tags=tags,
