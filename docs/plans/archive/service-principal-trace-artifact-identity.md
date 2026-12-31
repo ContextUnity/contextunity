@@ -21,6 +21,6 @@ through Router, Brain, Shield and archive storage. Nullable user ID alone cannot
 establish ownership. Existing tenant, signed project, capability, encryption,
 idempotency and retention boundaries remain enforced under ADR-0017/0018.
 
-[P-001 token identity unification](../../specs/platform/P-001-token-identity-unification.md)
+[P-001 token identity unification](../../specs/platform/archive/P-001-token-identity-unification.md)
 owns token issuance and principal identifier syntax. It is a prerequisite, distinct
 from service artifact authorization. This proposal does not claim implementation.

@@ -81,7 +81,7 @@ replaces that capture restriction only after the complete service-principal
 path is verified.
 
 The source proposal is [service principal artifact identity](../../plans/archive/service-principal-trace-artifact-identity.md).
-[P-001](P-001-token-identity-unification.md) owns token issuance, UUID transition
+[P-001](archive/P-001-token-identity-unification.md) owns token issuance, UUID transition
 and accepted principal identifier syntax, including DEF-002. P-002 consumes that
 contract; it does not change token generation or grant permissions by token shape.
 

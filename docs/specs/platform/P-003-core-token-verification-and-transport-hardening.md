@@ -42,7 +42,7 @@ invariants:
 
 Close the non-critical Core security and correctness findings from the
 2026-12-03 audit (`K1`–`K3`, `K5`–`K9`, `K11`, `K12`) before 0.7 services build
-on Core tokens and transport. [P-001](P-001-token-identity-unification.md) owns
+on Core tokens and transport. [P-001](archive/P-001-token-identity-unification.md) owns
 token identity; this milestone owns verifier freshness, signed-claim coverage,
 permission attenuation, and transport posture.
 
