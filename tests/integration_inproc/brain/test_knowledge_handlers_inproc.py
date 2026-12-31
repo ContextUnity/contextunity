@@ -2,34 +2,95 @@
 
 from __future__ import annotations
 
+from base64 import b64encode
+from dataclasses import replace
 from pathlib import Path
 from typing import override
 
 import grpc
 import pytest
+from contextunity.brain.core.config import BrainConfig
+from contextunity.brain.service.handlers import cell_write
+from contextunity.brain.service.interceptors import BrainPermissionInterceptor
 from contextunity.brain.storage.sqlite import SqliteBrainStore
-from contextunity.core import ContextUnit, contextunit_pb2
+from contextunity.core import ContextToken, ContextUnit, contextunit_pb2
 from contextunity.core.braincell_identity import (
     BrainCellIdentityInput,
     canonical_braincell_content_hash,
 )
+from contextunity.core.ed25519 import Ed25519Backend
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.permissions import Permissions
+from contextunity.core.sdk.types import GrpcMetadata
 from contextunity.core.search_cells import CellKind, CellVisibility
+from contextunity.core.signing import HmacBackend
+from contextunity.core.token_utils import serialize_token
+from contextunity.core.tokens import TokenKind
 from contextunity.core.types import JsonDict
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from services.brain.tests.integration.knowledge_handlers_lifecycle_support import (
     SourceRevision,
     read_source_lifecycle,
 )
+from tests.integration_inproc.brain.harness import BrainHarness
 from tests.integration_inproc.brain.knowledge_handlers_support import (
     knowledge_client,
     knowledge_harness,
     knowledge_metadata,
+    knowledge_token,
     source_command,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
+
+
+class _ShieldSessionSigner(HmacBackend):
+    """Sign client metadata with the platform project's Shield session key."""
+
+    def __init__(self, signer: Ed25519Backend) -> None:
+        super().__init__("platform", project_secret="unused")
+        self._signer = signer
+
+    @override
+    def create_grpc_metadata(self, token: ContextToken | str) -> GrpcMetadata:
+        assert isinstance(token, ContextToken)
+        return (("authorization", f"Bearer {serialize_token(token, backend=self._signer)}"),)
+
+
+class _ShieldSessionHarness(BrainHarness):
+    """Sign and verify with a Shield project key, so session tokens reach the handlers."""
+
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        super().__init__()
+        kid = "platform:session-v1"
+        private_key = Ed25519PrivateKey.generate()
+        private_path = tmp_path / "session.key"
+        _ = private_path.write_bytes(
+            private_key.private_bytes(
+                serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+            )
+        )
+        public_key_b64 = b64encode(
+            private_key.public_key().public_bytes(
+                serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+            )
+        ).decode()
+
+        async def fetch_public_key(*_args: object, **_kwargs: object) -> tuple[str, str]:
+            return public_key_b64, kid
+
+        monkeypatch.setattr("contextunity.core.token_utils.fetch_project_public_key_async", fetch_public_key)
+        self._session_signer = _ShieldSessionSigner(Ed25519Backend(private_key_path=str(private_path), kid=kid))
+
+    @override
+    def _build_interceptors(self, resolved_config: BrainConfig) -> list[grpc.aio.ServerInterceptor]:
+        return [BrainPermissionInterceptor(shield_url="fake-shield", config=resolved_config)]
+
+    @override
+    def _signing_backend(self, token: ContextToken) -> HmacBackend:
+        return self._session_signer
 
 
 class _CorruptProjectionStore(SqliteBrainStore):
@@ -213,6 +274,60 @@ async def test_worker_upsert_owns_synthesis_identity_and_provenance() -> None:
     assert metadata["fact_key"] == "worker-fact"
     assert result["id"] == stored["id"]
     assert result["content_hash"] == stored["content_hash"] == expected_hash
+
+
+@pytest.mark.parametrize(
+    ("kind", "token_id", "provenance", "compat", "source_type"),
+    (
+        (TokenKind.SERVICE, None, ("service:router-brain-service",), True, "auto_extract"),
+        (None, "worker-brain-service", (), True, "synthesis"),
+        (None, "worker-brain-service", (), False, None),
+        (TokenKind.ROOT, None, ("service:worker-brain-service",), True, None),
+        (TokenKind.ROOT, None, ("service:worker-brain-service",), False, None),
+        (TokenKind.SESSION, None, ("service:worker-brain-service",), True, None),
+        (TokenKind.SERVICE, None, (), True, None),
+        (TokenKind.SERVICE, None, ("worker-brain-service",), True, None),
+    ),
+    ids=(
+        "service-router",
+        "legacy-worker",
+        "legacy-compat-off",
+        "forged-root",
+        "forged-root-compat-off",
+        "forged-session",
+        "service-without-provenance",
+        "service-unprefixed-provenance",
+    ),
+)
+async def test_upsert_producer_follows_signed_service_claims(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    kind: TokenKind | None,
+    token_id: str | None,
+    provenance: tuple[str, ...],
+    compat: bool,
+    source_type: str | None,
+) -> None:
+    monkeypatch.setattr(cell_write, "LEGACY_TOKEN_ID_COMPAT_ENABLED", compat)
+    session = kind is TokenKind.SESSION
+    async with _ShieldSessionHarness(tmp_path, monkeypatch) if session else knowledge_harness() as harness:
+        base = knowledge_token(harness, Permissions.BRAIN_WRITE)
+        token = replace(base, token_kind=kind, token_id=token_id or base.token_id, provenance=provenance)
+        fact: JsonDict = {"fact_key": "claimed-fact"}
+        async with harness.client(tenant="tenant-a", token=token) as client:
+            if source_type is None:
+                with pytest.raises(PlatformServiceError) as denied:
+                    await client.upsert_cell(
+                        cell_kind="fact", content="claimed", metadata=fact, source_type="synthesis"
+                    )
+                # Raised by the handler's producer check, past transport authentication.
+                assert denied.value.details["upstream_error_code"] == "SECURITY_ERROR"
+                assert await harness.storage.query_cells(tenant_id="tenant-a") == []
+                return
+            result = await client.upsert_cell(
+                cell_kind="fact", content="claimed", metadata=fact, source_type=source_type
+            )
+    assert result["source_type"] == source_type
 
 
 async def test_upsert_rejects_tenant_spoof_before_mutation() -> None:

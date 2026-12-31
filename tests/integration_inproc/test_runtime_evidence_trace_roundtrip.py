@@ -5,14 +5,25 @@ from __future__ import annotations
 from pathlib import Path
 from uuid import UUID, uuid4
 
+import grpc
 import pytest
-from contextunity.core import ContextToken, TokenBuilder
+from contextunity.core import (
+    ContextToken,
+    ContextUnit,
+    TokenBuilder,
+    contextunit_pb2,
+    create_grpc_metadata_with_token,
+    get_signing_backend,
+)
 from contextunity.core.config import get_core_config
+from contextunity.core.config.models import RedisConfig
 from contextunity.core.narrowing import as_int
 from contextunity.core.parsing import json_loads
+from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.agentic_guidance import InvocationOrigin
 from contextunity.core.sdk.payload import get_json_dict, get_json_dict_list, get_str
 from contextunity.core.sdk.provider_usage import ProviderUsageDetails
+from contextunity.core.tokens import ProjectBound, mint_service_token
 from contextunity.core.types import JsonDict, is_json_dict, is_object_list
 from contextunity.forge.dashboard.pages.trace_view import build_trace_detail_context
 from contextunity.forge.data.brain_admin_client import BrainAdminClient
@@ -22,6 +33,7 @@ from contextunity.router.modules.models.agentic_guidance import (
     AgenticGuidancePolicy,
     default_agentic_guidance_release,
 )
+from contextunity.router.modules.models.pricing import get_default_model, get_model_price
 from contextunity.router.modules.observability.run_evidence import (
     CorrelationContext,
     EvidenceHash,
@@ -31,10 +43,14 @@ from contextunity.router.modules.observability.run_evidence import (
 from contextunity.router.modules.observability.runtime_run_recorder import RuntimeRunRecorder
 from contextunity.router.modules.tools.brain_trace_tools import get_brain_trace_client
 from contextunity.router.service.mixins.execution.runtime_evidence_finalizer import finalize_runtime_evidence
+from contextunity.router.service.mixins.execution.runtime_evidence_identity import (
+    resolve_runtime_evidence_identity,
+)
 from contextunity.router.service.mixins.execution.runtime_evidence_setup import RuntimeEvidenceSetup
 from contextunity.router.service.mixins.execution.types import ExecutionMetadata
-from contextunity.router.service.payloads import ExecuteAgentPayload
+from contextunity.router.service.payloads import ExecuteAgentPayload, ExecuteToolPayload
 
+from tests.integration_inproc.router.harness import RouterHarness
 from tests.integration_inproc.runtime_evidence_trace_support import (
     TENANT_ID,
     rows_with_id,
@@ -74,10 +90,23 @@ def _terminal_run_and_trace_ids() -> tuple[UUID, UUID]:
 RUN_ID, TRACE_ID = _terminal_run_and_trace_ids()
 
 
-def _runtime_setup() -> tuple[RuntimeEvidenceSetup, RuntimeRunRecorder]:
+def _service_token() -> ContextToken:
+    """Issue a userless service principal through the production minting path."""
+    return mint_service_token(
+        "runtime-evidence-service",
+        permissions=(Permissions.TRACE_WRITE, Permissions.ADMIN_ALL),
+        allowed_tenants=(TENANT_ID,),
+        project_binding=ProjectBound(TENANT_ID),
+    )
+
+
+def _runtime_setup(token: ContextToken) -> tuple[RuntimeEvidenceSetup, RuntimeRunRecorder]:
+    resolved, _ = resolve_runtime_evidence_identity(
+        token=token, tenant_id=TENANT_ID, project_id=TENANT_ID, graph_id=GRAPH_ID, trace_id=TRACE_ID
+    )
     identity = ExecutionIdentity(
         tenant_id=TENANT_ID,
-        principal_id="runtime-evidence-user",
+        principal_id=resolved.principal_id,
         project_id=TENANT_ID,
         graph_id=GRAPH_ID,
         run_id=RUN_ID,
@@ -129,10 +158,12 @@ def _record_run(recorder: RuntimeRunRecorder, *, include_control_verdict: bool) 
         )
 
 
-def _configure_runtime(monkeypatch: pytest.MonkeyPatch, brain_addr: str, token: ContextToken) -> None:
+def _configure_runtime(
+    monkeypatch: pytest.MonkeyPatch, brain_addr: str, token: ContextToken, *, config: RouterConfig | None = None
+) -> None:
     monkeypatch.setenv("CU_BRAIN_GRPC_URL", brain_addr)
     set_forge_bearer(monkeypatch, token)
-    set_core_config(RouterConfig(runtime_evidence_v1=True))
+    set_core_config(config or RouterConfig(runtime_evidence_v1=True))
     core_config = get_core_config()
     monkeypatch.setattr(core_config, "brain_url", brain_addr)
     monkeypatch.setattr(core_config.security, "platform_secret", "test-secret-1234")
@@ -147,7 +178,7 @@ async def _finalize_run(token: ContextToken, *, include_control_verdict: bool) -
         "graph_name": GRAPH_ID,
         "session_id": "runtime-evidence-session",
     }
-    setup, recorder = _runtime_setup()
+    setup, recorder = _runtime_setup(token)
     _record_run(recorder, include_control_verdict=include_control_verdict)
     try:
         snapshot = await finalize_runtime_evidence(
@@ -208,8 +239,9 @@ async def _assert_terminal_snapshot_roundtrip(
     monkeypatch: pytest.MonkeyPatch,
     *,
     include_control_verdict: bool = False,
+    service_principal: bool = False,
 ) -> None:
-    token = runtime_token(token_builder)
+    token = _service_token() if service_principal else runtime_token(token_builder)
     _configure_runtime(monkeypatch, brain_grpc_addr, token)
     assert await _finalize_run(token, include_control_verdict=include_control_verdict) is not None
     async with BrainAdminClient(host=brain_grpc_addr) as forge_client:
@@ -219,6 +251,8 @@ async def _assert_terminal_snapshot_roundtrip(
         detail = await trace_detail(forge_client, persisted_trace_id)
     assert persisted_trace_id == str(TRACE_ID)
     _assert_terminal_detail(detail)
+    # Brain's admin projection renders the nullable trace user as an empty string.
+    assert detail.get("user_id") == ""
     _assert_terminal_steps(detail, include_control_verdict=include_control_verdict)
 
     forge_detail = build_trace_detail_context(detail, persisted_trace_id)
@@ -254,6 +288,97 @@ async def test_router_censor_trace_v1_round_trips_through_sqlite_brain_to_forge(
         monkeypatch,
         include_control_verdict=True,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.inproc
+async def test_userless_service_principal_trace_round_trips_through_sqlite_brain_to_forge(
+    brain_grpc_addr: str,
+    token_builder: TokenBuilder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _assert_terminal_snapshot_roundtrip(brain_grpc_addr, token_builder, monkeypatch, service_principal=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.inproc
+@pytest.mark.parametrize("failure_policy", ["required", "best_effort"])
+async def test_execute_tool_denies_protected_capture_for_a_service_token_before_execution(
+    brain_grpc_addr: str,
+    router_permission_config: RouterConfig,
+    token_builder: TokenBuilder,
+    monkeypatch: pytest.MonkeyPatch,
+    failure_policy: str,
+) -> None:
+    """A verified userless SERVICE token cannot run a protected-capture tool."""
+    token = mint_service_token(
+        "protected-capture-service",
+        permissions=(Permissions.ROUTER_EXECUTE_TOOL, Permissions.TRACE_WRITE),
+        allowed_tenants=(TENANT_ID,),
+        project_binding=ProjectBound(TENANT_ID),
+    )
+    registrar = token_builder.mint_root(
+        user_ctx={},
+        permissions=(f"tools:register:{TENANT_ID}",),
+        project_binding=ProjectBound(TENANT_ID),
+        allowed_tenants=(TENANT_ID,),
+        user_id="tool-trace-registerer",
+        ttl_s=3600.0,
+    )
+    trace_id = uuid4()
+    request = ContextUnit(
+        trace_id=trace_id,
+        payload=ExecuteToolPayload(
+            tool_name="classify",
+            project_id=TENANT_ID,
+            payload={"classification_request": {"subject": "private", "options": "invalid-options"}},
+        ).model_dump(),
+    ).to_protobuf(contextunit_pb2)
+    monkeypatch.setenv("CU_BRAIN_GRPC_URL", brain_grpc_addr)
+    async with RouterHarness(config=router_permission_config, redis_mode="disabled") as router:
+        model_key = get_default_model(model_type="llm", tier="balanced")
+        model_entry = get_model_price(model_key)
+        assert model_entry is not None
+        bundle: JsonDict = {
+            "project_id": TENANT_ID,
+            "allowed_tenants": [TENANT_ID],
+            "graph": {},
+            "tools": {"classify": {"tool": "platform:classify", "instructions": "Classify.", "model": model_key}},
+            "policy": {},
+            "observability": {
+                "tracing": {"model_io": {"capture": "brain_protected", "failure_policy": failure_policy}}
+            },
+        }
+        protected_config = RouterConfig.model_validate(
+            {
+                "runtime_evidence_v1": True,
+                model_entry.provider: {"api_key": "test-catalog-api-key"},
+                "observability_export": {
+                    "protected_model_io": {
+                        "protector": "shield_rpc",
+                        "lifecycle_profiles": [{"profile_id": "trace-artifacts-standard", "hot_for_days": 1}],
+                    }
+                },
+            }
+        )
+        _configure_runtime(monkeypatch, brain_grpc_addr, runtime_token(token_builder), config=protected_config)
+        monkeypatch.setattr(get_core_config(), "local_mode", True)
+        monkeypatch.setattr(get_core_config(), "redis", RedisConfig(enabled=False))
+        try:
+            assert get_str(await router.register_manifest(bundle, token=registrar), "status") == "ok"
+            async with router.stub() as stub:
+                with pytest.raises(grpc.aio.AioRpcError) as denied:
+                    await stub.ExecuteTool(
+                        request, metadata=create_grpc_metadata_with_token(token, backend=get_signing_backend())
+                    )
+                assert denied.value.code() == grpc.StatusCode.PERMISSION_DENIED
+        finally:
+            reset_core_config()
+
+    async with BrainAdminClient(host=brain_grpc_addr) as forge_client:
+        assert rows_with_id(await search_trace_rows(forge_client, limit=10), str(trace_id)) == []
 
 
 @pytest.mark.integration_live

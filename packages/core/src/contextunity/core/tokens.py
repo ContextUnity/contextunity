@@ -442,7 +442,7 @@ def _tenant_scope_tuple(allowed_tenants: Iterable[str]) -> tuple[str, ...]:
 
 
 def mint_service_token(
-    token_id: str,
+    service_identity: str,
     *,
     permissions: Iterable[str],
     ttl_s: float = _DEFAULT_SERVICE_TTL,
@@ -451,13 +451,13 @@ def mint_service_token(
 ) -> ContextToken:
     """Mint or return a cached service-to-service ContextToken.
 
-    The cache key includes token ID, permissions, tenant scope, and project
-    binding. An expired cached token is regenerated under the cache lock.
-
-    Thread-safe. Token is regenerated when it expires.
+    The cache key is the stable service identity, permissions, tenant scope, and
+    project binding. A cache hit returns the identical token; each fresh or
+    post-expiry issuance receives a new UUIDv4 ``token_id``. Thread-safe.
 
     Args:
-        token_id: Stable identifier for audit (e.g. ``"worker-brain-service"``).
+        service_identity: Stable service name (e.g. ``"worker-brain-service"``),
+            recorded as provenance ``service:<service_identity>``.
         permissions: Required permission strings.
         ttl_s: Token lifetime in seconds (default: 3600 = 1 hour).
         allowed_tenants: Tenant restriction. Empty grants no tenant access unless
@@ -466,7 +466,10 @@ def mint_service_token(
             token. A different binding creates a distinct cache entry.
 
     Returns:
-        A valid, non-expired ContextToken.
+        A valid, non-expired ContextToken of kind ``TokenKind.SERVICE``.
+
+    Raises:
+        ConfigurationError: If ``service_identity`` is blank.
 
     Usage::
 
@@ -479,9 +482,11 @@ def mint_service_token(
         )
         client = BrainClient(host=host, mode="grpc", token=token)
     """
+    if not service_identity.strip():
+        raise ConfigurationError("Service token requires a non-empty service identity")
     tenants = _tenant_scope_tuple(allowed_tenants)
     permission_tuple = tuple(permissions)
-    cache_key = (token_id, permission_tuple, tenants, project_binding)
+    cache_key = (service_identity, permission_tuple, tenants, project_binding)
 
     with _service_token_lock:
         _purge_expired_service_tokens()
@@ -489,13 +494,16 @@ def mint_service_token(
         if cached is not None and not cached.is_expired():
             return cached
 
+        now = time.time()
         token = ContextToken(
-            token_id=token_id,
+            token_id=new_token_id(),
+            token_kind=TokenKind.SERVICE,
             project_binding=project_binding,
             permissions=permission_tuple,
             allowed_tenants=tenants,
-            exp_unix=time.time() + ttl_s,
-            provenance=(f"service:{token_id}",),
+            iat=now,
+            exp_unix=now + ttl_s,
+            provenance=(f"service:{service_identity}",),
         )
         _service_token_cache[cache_key] = token
         _trim_service_token_cache()

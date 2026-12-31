@@ -8,7 +8,11 @@ import pytest
 from contextunity.core import ContextToken, PlatformBound, ProjectBound
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.search_cells import terminal_project_scope_path
+from contextunity.core.tokens import is_canonical_token_id, mint_service_token
 
+from contextunity.router.modules.observability.evidence_validation import (
+    validate_canonical_identifier,
+)
 from contextunity.router.modules.observability.run_evidence import EvidenceHash
 from contextunity.router.service.mixins.execution.runtime_evidence_identity import (
     resolve_runtime_evidence_identity,
@@ -88,6 +92,31 @@ def test_falls_back_to_verified_token_id_when_user_id_is_missing() -> None:
     )
 
     assert identity.principal_id == "service-token-1"
+
+
+def test_userless_service_token_principal_is_its_uuid4_token_id() -> None:
+    token = mint_service_token(
+        "evidence-service",
+        permissions=(),
+        allowed_tenants=("tenant-1",),
+        project_binding=ProjectBound("project-1"),
+    )
+
+    identity, _ = resolve_runtime_evidence_identity(
+        token=token,
+        tenant_id="tenant-1",
+        project_id="project-1",
+        graph_id="graph-1",
+        trace_id=TRACE_ID,
+    )
+
+    assert token.user_id is None
+    assert is_canonical_token_id(identity.principal_id)
+    assert identity.principal_id == token.token_id
+    assert (
+        validate_canonical_identifier(identity.principal_id, field_name="principal_id")
+        == token.token_id
+    )
 
 
 @pytest.mark.parametrize("field_name", ["tenant_id", "project_id", "graph_id"])

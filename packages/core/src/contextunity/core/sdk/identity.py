@@ -7,11 +7,12 @@ Project code reads the cached identity through ``get_project_id`` and
 Usage::
 
     from contextunity.core.sdk.identity import get_project_id, get_allowed_tenants
+    from contextunity.core.tokens import mint_service_token
 
-    token = ContextToken(
-        token_id=f"{get_project_id()}-service",
+    token = mint_service_token(
+        f"{get_project_id()}-service",
+        permissions=permissions,
         allowed_tenants=get_allowed_tenants(),
-        ...
     )
 
 Set by bootstrap — not meant to be called by project code directly::

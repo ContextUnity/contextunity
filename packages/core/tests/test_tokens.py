@@ -308,6 +308,20 @@ class TestServiceTokenTenants:
         assert tenant_scope.allowed_tenants == ("tenant-a",)
         assert empty_scope is not tenant_scope
 
+    def test_each_issuance_mints_uuid4_and_keeps_stable_identity(self) -> None:
+        tokens = [mint_service_token(name, permissions=("brain:read",)) for name in ("svc-a", "svc-b")]
+        assert mint_service_token("svc-a", permissions=("brain:read",)) is tokens[0]
+        assert tokens[0].token_id != tokens[1].token_id
+        for token, name in zip(tokens, ("svc-a", "svc-b"), strict=True):
+            assert is_canonical_token_id(token.token_id)
+            assert (token.token_kind, token.provenance) == (TokenKind.SERVICE, (f"service:{name}",))
+            assert token.iat is not None
+
+    @pytest.mark.parametrize("identity", ["", "   "])
+    def test_service_token_rejects_blank_identity(self, identity: str) -> None:
+        with pytest.raises(ConfigurationError, match="non-empty service identity"):
+            _ = mint_service_token(identity, permissions=("brain:read",))
+
     def test_service_token_remint_after_expiry(self, monkeypatch: pytest.MonkeyPatch) -> None:
         now = 2_000_000.0
         monkeypatch.setattr(time, "time", lambda: now)
@@ -316,6 +330,8 @@ class TestServiceTokenTenants:
         second = mint_service_token("svc", permissions=("brain:read",), ttl_s=5)
         assert second is not first
         assert not second.is_expired()
+        assert second.token_id != first.token_id
+        assert second.provenance == first.provenance
 
     def test_service_token_unknown_caller(self) -> None:
         with pytest.raises(ConfigurationError, match="Unsupported Brain service caller"):

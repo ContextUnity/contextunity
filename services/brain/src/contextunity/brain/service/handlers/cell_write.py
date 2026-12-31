@@ -19,6 +19,7 @@ from contextunity.core.exceptions import SecurityError
 from contextunity.core.grpc_errors import grpc_error_handler, grpc_stream_error_handler
 from contextunity.core.permissions import Permissions
 from contextunity.core.tenant_policy import canonical_cell_kind_for_tenant
+from contextunity.core.tokens import LEGACY_TOKEN_ID_COMPAT_ENABLED, ContextToken, TokenKind
 from contextunity.core.types import JsonDict
 
 from ...core.exceptions import BrainCellNotFoundError, BrainValidationError
@@ -47,25 +48,35 @@ from ..helpers import (
 from ..read_bulkhead import get_brain_read_bulkhead
 
 
-def _resolved_source_producer(token: object, *, tenant_id: str) -> str:
-    """Derive producer provenance only from verified token/service authority."""
-    token_id = getattr(token, "token_id", None)
-    has_permission = getattr(token, "has_permission", None)
-    if tenant_id == "_doc" and callable(has_permission) and has_permission(Permissions.DOCS_WRITE):
+def _resolved_source_producer(token: ContextToken | None, *, tenant_id: str) -> str:
+    """Derive producer provenance only from verified token/service authority.
+
+    A service token names its producer in the signed ``service:<identity>``
+    provenance root. A kind-less legacy token names it in ``token_id`` while
+    legacy ID compatibility is enabled. Every other token is ``manual``.
+    """
+    if token is None:
+        return "manual"
+    if tenant_id == "_doc" and token.has_permission(Permissions.DOCS_WRITE):
         return "documentation"
-    if token_id == "router-brain-service":
+    identity = ""
+    if token.token_kind is TokenKind.SERVICE:
+        root = token.provenance[0] if token.provenance else ""
+        if root.startswith("service:"):
+            identity = root.removeprefix("service:")
+    elif token.token_kind is None and LEGACY_TOKEN_ID_COMPAT_ENABLED:
+        identity = token.token_id
+    if identity == "router-brain-service":
         return "auto_extract"
-    if token_id == "worker-brain-service":
+    if identity == "worker-brain-service":
         return "synthesis"
-    if isinstance(token_id, str) and token_id.endswith("-brain-service"):
-        service_name = token_id.removesuffix("-brain-service")
-        if service_name:
-            return service_name
+    if identity.endswith("-brain-service"):
+        return identity.removesuffix("-brain-service") or "manual"
     return "manual"
 
 
 def _canonical_upsert_source_type(
-    token: object,
+    token: ContextToken | None,
     *,
     tenant_id: str,
     asserted_source_type: str | None,

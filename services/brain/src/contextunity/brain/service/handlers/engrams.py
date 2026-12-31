@@ -407,9 +407,7 @@ class EngramHandlersMixin(BrainHandlerBase):
         if binding.audience != audience:
             raise BrainValidationError("Engram service binding audience does not match the request")
         if audience.kind not in {"project", "tenant"}:
-            raise BrainValidationError(
-                "service consolidation supports only Project or Tenant owners"
-            )
+            raise BrainValidationError("service consolidation requires a Project or Tenant owner")
         try:
             binding.validate_token_claims(
                 token_id=token.token_id,
@@ -421,6 +419,7 @@ class EngramHandlersMixin(BrainHandlerBase):
                 iat=token.iat,
                 user_id=token.user_id,
                 agent_id=token.agent_id,
+                token_kind=token.token_kind,
             )
             tenant_id = resolve_tenant_id(token, binding.tenant_id)
             validate_tenant_access(

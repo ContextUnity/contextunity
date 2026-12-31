@@ -20,6 +20,11 @@ def extract_registration_token_string(
     return extract_bearer_token(context)
 
 
+def _is_session_key_version(key_version: str) -> bool:
+    """Return whether the ``kid`` key-version part names a Shield session key."""
+    return "session" in key_version
+
+
 async def build_registration_verifier(
     *,
     token_str: str,
@@ -52,7 +57,7 @@ async def build_registration_verifier(
         shield_enabled=shield_enabled,
     )
 
-    if "session" in key_version:
+    if _is_session_key_version(key_version):
         if not posture.shield_enabled:
             raise SecurityError(
                 "Shield session token rejected because this manifest disables Shield"
@@ -146,7 +151,7 @@ async def get_verified_registration_auth_context(
             token,
             authority=(
                 VerifierAuthority.SHIELD_PROJECT
-                if "session" in token_str.rsplit(".", 2)[0]
+                if _is_session_key_version(token_str.rsplit(".", 2)[0].partition(":")[2])
                 else VerifierAuthority.PLATFORM_HMAC
             ),
             verifier_project_id=project_id,

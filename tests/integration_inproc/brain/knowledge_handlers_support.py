@@ -10,6 +10,7 @@ from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.core import BrainClient, ContextToken
 from contextunity.core.sdk.types import GrpcMetadata
 from contextunity.core.search_cells import CellVisibility
+from contextunity.core.tokens import TokenKind, new_token_id
 
 from tests.integration_inproc.brain.harness import BrainHarness
 
@@ -36,9 +37,17 @@ def knowledge_token(
     service_token_id: str | None = None,
     user_namespace: str = "default",
 ) -> ContextToken:
-    """Mint a platform-project token, optionally carrying a service identity."""
+    """Mint a platform-project token, or a service token when a service identity is named."""
     token = harness.token(tenant=tenant_id, permissions=permissions, project_id="platform", user_id=user_id)
-    return replace(token, token_id=service_token_id or token.token_id, user_namespace=user_namespace)
+    token = replace(token, user_namespace=user_namespace)
+    if service_token_id is None:
+        return token
+    return replace(
+        token,
+        token_id=new_token_id(),
+        token_kind=TokenKind.SERVICE,
+        provenance=(f"service:{service_token_id}",),
+    )
 
 
 def knowledge_client(

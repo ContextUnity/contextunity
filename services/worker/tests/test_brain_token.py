@@ -15,7 +15,7 @@ from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.sdk.types import GrpcMetadata
 from contextunity.core.signing import HmacBackend, get_signing_backend, reset_signing_backend, set_signing_backend
 from contextunity.core.token_utils.serialization import verify_token_string
-from contextunity.core.tokens import ContextToken, ProjectBound
+from contextunity.core.tokens import ContextToken, ProjectBound, TokenKind, is_canonical_token_id
 from contextunity.worker.config import WorkerConfig, reset_config, set_config
 from contextunity.worker.core import brain_token
 
@@ -217,7 +217,9 @@ async def test_manifest_project_identity_reaches_brain_metadata(
 
     assert token.project_binding == ProjectBound("sample-project")
     assert token.allowed_tenants == ("tenant-a",)
-    assert token.token_id == "worker-brain-service"
+    assert is_canonical_token_id(token.token_id)
+    assert token.token_kind is TokenKind.SERVICE
+    assert token.provenance == ("service:worker-brain-service",)
 
 
 def test_invalid_manifest_fails_closed_through_worker_config(tmp_path: Path) -> None:

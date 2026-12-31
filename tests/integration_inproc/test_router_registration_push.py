@@ -96,8 +96,10 @@ def _setup_ed25519_session(
 
 
 @pytest.mark.asyncio
-async def test_register_manifest_projects_public_graph_and_tools() -> None:
-    project_id = f"registration-push-project-{uuid.uuid4().hex}"
+@pytest.mark.parametrize("prefix", ["registration-push-project", "session-hmac-project"])
+async def test_register_manifest_projects_public_graph_and_tools(prefix: str) -> None:
+    """A no-Shield HMAC registration is admitted whatever the project is named."""
+    project_id = f"{prefix}-{uuid.uuid4().hex}"
     async with RouterHarness(project_id=project_id, tenants=(_TENANT_ID,)) as harness:
         payload = await harness.register_manifest(_push_bundle(project_id))
 
