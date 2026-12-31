@@ -12,6 +12,7 @@ registration config, never hardcoded here.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
+from json import JSONEncoder
 from typing import ClassVar, Literal
 
 from contextunity.core import get_contextunit_logger
@@ -33,6 +34,7 @@ from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
     build_data_context,
     compute_column_summary,
     extract_json,
+    fit_rows_to_budget,
     invoke_model,
     needs_chart,
     needs_table,
@@ -55,6 +57,67 @@ from contextunity.router.modules.models.pool_executor import ModelPoolCandidate
 RowList = list[JsonMap]
 ColList = list[str]
 ModelInvokeFunc = Callable[..., Awaitable[tuple[AIMessage, TokenUsageDict]]]
+
+_MAX_TABLE_ROWS = 200
+_MAX_MESSAGE_CHARS = 2000
+
+
+class _TableComponent(ParsedComponent, total=False):
+    """Table component carrying its row-bounding metadata."""
+
+    total_rows: int
+    truncated: bool
+
+
+def _bounded_table(component: ParsedComponent, rows: RowList) -> _TableComponent:
+    """Attach at most ``_MAX_TABLE_ROWS`` result rows and state what was dropped."""
+    return {
+        **component,
+        "rows": rows[:_MAX_TABLE_ROWS],
+        "total_rows": len(rows),
+        "truncated": len(rows) > _MAX_TABLE_ROWS,
+    }
+
+
+def _bound_tables(components: list[ParsedComponent], rows: RowList) -> list[ParsedComponent]:
+    """Replace the rows of every table component with the bounded SQL result rows."""
+    return [_bounded_table(c, rows) if c.get("type") == "table" else c for c in components]
+
+
+def _encode_within(value: object, max_chars: int) -> str | None:
+    """Encode *value* incrementally; return None as soon as it exceeds *max_chars*."""
+    chunks: list[str] = []
+    size = 0
+    for chunk in JSONEncoder(ensure_ascii=False, default=str).iterencode(value):
+        size += len(chunk)
+        if size > max_chars:
+            return None
+        chunks.append(chunk)
+    return "".join(chunks)
+
+
+def _message_content(components: list[ParsedComponent]) -> str:
+    """Serialize components for chat history as valid JSON within the message budget.
+
+    Oversized payloads keep only each leading component's type, title and clipped text.
+    """
+    full = _encode_within({"components": components, "truncated": False}, _MAX_MESSAGE_CHARS)
+    if full is not None:
+        return full
+    slim: list[JsonMap] = [
+        {
+            key: value[:500]
+            for key, value in component.items()
+            if key in ("type", "title", "content") and isinstance(value, str)
+        }
+        for component in components
+    ]
+    summary = {
+        "components": fit_rows_to_budget(slim, _MAX_MESSAGE_CHARS - 100),
+        "total_components": len(components),
+        "truncated": True,
+    }
+    return json_dumps(summary, ensure_ascii=False, default=str)
 
 
 def _narrow_dict(obj: object) -> JsonMap:
@@ -231,11 +294,7 @@ def make_visualizer_node(
             return {
                 "components": comps,
                 "final_output": result_payload,
-                "messages": [
-                    AIMessage(
-                        content=json_dumps(result_payload, ensure_ascii=False, default=str)[:2000]
-                    )
-                ],
+                "messages": [AIMessage(content=_message_content(comps))],
                 "_token_usage": acc_tokens(state, usage),
             }
         except Exception as e:  # wraps-to-domain: re-raises as typed exception
@@ -270,10 +329,7 @@ async def _single_path(
     raw_content = extract_message_content(response)
     data = extract_json(raw_content)
     comps = _coerce_components(data.get("components", []) if data else [])
-    for comp in comps:
-        if comp.get("type") == "table" and rows:
-            comp["rows"] = rows[:200]
-    return comps, usage
+    return _bound_tables(comps, rows), usage
 
 
 async def _parallel_path(
@@ -368,10 +424,7 @@ def _merge_results(
         total_usage["total_tokens"] += int(usage.get("total_tokens", 0))
         total_usage["total_cost"] += float(usage.get("total_cost", 0.0))
 
-        for comp in comps:
-            if call_name == "table" and comp.get("type") == "table" and rows:
-                comp["rows"] = rows[:200]
-            all_components.append(comp)
+        all_components.extend(_bound_tables(comps, rows))
 
     # Order: text → KPIs → tables → charts → conclusions → other
     _CHART_TYPES = {"bar_chart", "line_chart", "pie_chart"}
@@ -429,7 +482,7 @@ def _extract_planner_intent(state: GraphState) -> str:
 def _make_table_fallback(columns: ColList, rows: RowList) -> StateUpdate:
     """Create a raw table fallback when no llm prompts are available."""
     col_objs = [{"key": c, "label": c} for c in columns] if columns else []
-    fallback: list[ParsedComponent] = [{"type": "table", "columns": col_objs, "rows": rows[:200]}]
+    fallback: list[ParsedComponent] = [_bounded_table({"type": "table", "columns": col_objs}, rows)]
     return {
         "components": fallback,
         "final_output": {"components": fallback},

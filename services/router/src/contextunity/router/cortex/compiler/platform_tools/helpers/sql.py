@@ -23,6 +23,33 @@ logger = get_contextunit_logger(__name__)
 
 JsonMap = dict[str, object]
 
+DEFAULT_MAX_SQL_LENGTH = 20_000
+_MAX_CONTEXT_DATA_CHARS = 4000
+
+_MUTATING_KEYWORD = re.compile(
+    r"\b(DROP|TRUNCATE|ALTER|INSERT|UPDATE|DELETE|CREATE|GRANT|REVOKE)\b", re.IGNORECASE
+)
+
+
+def _sql_token_pattern(single_quoted: str) -> re.Pattern[str]:
+    """Compile a lexer for comments, quoted identifiers and string literals."""
+    return re.compile(
+        r"(?P<comment>--[^\r\n]*|/\*.*?\*/)"
+        + r'''|"(?:""|[^"])*"'''
+        + r"|(?<![\w$])(?P<tag>\$(?:[^\W\d]\w*)?\$).*?(?P=tag)"
+        + f"|{single_quoted}",
+        re.DOTALL,
+    )
+
+
+_BACKSLASH_STRING = r"'(?:\\.|''|[^'\\])*'"
+# Both dialect readings of a backslash are checked: PostgreSQL (escape only in E'...')
+# and escape-everywhere. A keyword visible under either reading is rejected.
+_SQL_TOKENS = (
+    _sql_token_pattern(rf"(?<![\w$])[eE]{_BACKSLASH_STRING}|'(?:''|[^'])*'"),
+    _sql_token_pattern(_BACKSLASH_STRING),
+)
+
 
 # ── SQL schemas ──────────────────────────────────────────────────────
 
@@ -236,16 +263,40 @@ def acc_tokens(state: GraphState, usage: TokenUsageDict) -> TokenUsageDict:
     }
 
 
-def validate_sql_syntax(sql: str) -> str | None:
-    """Quick pre-validation for obvious SQL syntax errors.
+def _mask_sql_token(token: re.Match[str]) -> str:
+    """Blank a comment; keep a placeholder operand for a quoted token."""
+    return " " if token.group("comment") else " ? "
 
-    Returns error message if invalid, None if OK.
+
+def validate_sql_syntax(sql: str, *, max_length: int = DEFAULT_MAX_SQL_LENGTH) -> str | None:
+    """Pre-validate SQL as a bounded, read-only statement.
+
+    Comments and quoted text are masked before keyword and structure checks.
+    Returns an error message when the input is rejected, None if OK.
     """
-    if re.search(r"\bIN\s*\(\s*\)", sql, re.IGNORECASE):
+    if max_length <= 0:
+        return f"Invalid SQL length cap: {max_length}. It must be positive."
+    if len(sql) > max_length:
+        return f"SQL length {len(sql)} exceeds the limit of {max_length} characters."
+    if not sql.strip():
+        return "SQL is empty."
+
+    for pattern in _SQL_TOKENS:
+        # Nested and executable comments run differently across databases.
+        for token in pattern.finditer(sql):
+            comment = token.group("comment") or ""
+            if comment.startswith("/*") and ("/*" in comment[2:] or comment[2:3] == "!"):
+                return "SQL contains a nested or executable comment. Remove it."
+        keyword = _MUTATING_KEYWORD.search(pattern.sub(_mask_sql_token, sql))
+        if keyword:
+            return f"SQL contains forbidden keyword {keyword.group(1).upper()}. Only reads are allowed."
+
+    code = _SQL_TOKENS[0].sub(_mask_sql_token, sql)
+    if re.search(r"\bIN\s*\(\s*\)", code, re.IGNORECASE):
         return "SQL contains empty IN() clause. Use a valid list or remove the condition."
 
-    if sql.count("(") != sql.count(")"):
-        return f"Unbalanced parentheses: {sql.count('(')} opening vs {sql.count(')')} closing."
+    if code.count("(") != code.count(")"):
+        return f"Unbalanced parentheses: {code.count('(')} opening vs {code.count(')')} closing."
 
     return None
 
@@ -306,6 +357,16 @@ def compute_column_summary(rows: list[JsonMap], columns: list[str]) -> dict[str,
     return summary
 
 
+def fit_rows_to_budget(rows: list[JsonMap], max_chars: int) -> list[JsonMap]:
+    """Return the longest prefix of whole rows whose JSON array fits *max_chars*."""
+    used = 2  # brackets
+    for index, row in enumerate(rows):
+        used += len(json_dumps(row, ensure_ascii=False, default=str)) + (2 if index else 0)
+        if used > max_chars:
+            return rows[:index]
+    return rows
+
+
 def build_data_context(
     user_q: str,
     columns: list[str],
@@ -322,13 +383,17 @@ def build_data_context(
     ]
     if summary:
         parts.append(f"Column stats (for KPI cards): {json_dumps(summary, ensure_ascii=False)}")
-    parts.append(
-        f"Data ({data_note}): {json_dumps(data_rows, ensure_ascii=False, default=str)[:4000]}"
-    )
+    payload: JsonMap = {"total_rows": len(rows), "truncated": False, "rows": []}
+    # The budget covers the whole payload; the rows budget already counts the "[]".
+    overhead = len(json_dumps(payload, ensure_ascii=False, default=str)) - 2
+    included = fit_rows_to_budget(data_rows, _MAX_CONTEXT_DATA_CHARS - overhead)
+    payload.update(truncated=len(included) < len(rows), rows=included)
+    parts.append(f"Data ({data_note}): {json_dumps(payload, ensure_ascii=False, default=str)}")
     return "\n".join(parts)
 
 
 __all__ = [
+    "DEFAULT_MAX_SQL_LENGTH",
     # Schemas
     "SqlResultDict",
     "TokenUsageDict",
@@ -338,6 +403,7 @@ __all__ = [
     "build_data_context",
     "compute_column_summary",
     "extract_json",
+    "fit_rows_to_budget",
     "invoke_model",
     "is_debug",
     "needs_chart",
