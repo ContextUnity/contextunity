@@ -299,7 +299,14 @@ def test_signed_kind_must_match_verifier_authority(
 ) -> None:
     monkeypatch.setattr(identity, "LEGACY_TOKEN_ID_COMPAT_ENABLED", compat)
     binding = ProjectBound("sample-project")
-    token = ContextToken(token_id=token_id, token_kind=kind, project_binding=binding, iat=1000.0)
+    token = ContextToken(
+        token_id=token_id,
+        token_kind=kind,
+        project_binding=binding,
+        iat=1000.0,
+        exp_unix=4_000_000_000.0,
+        revocation_id="session:sample-project:rid",
+    )
 
     def resolve() -> object:
         return resolve_verified_project_binding(
@@ -311,3 +318,48 @@ def test_signed_kind_must_match_verifier_authority(
     else:
         with pytest.raises(PermissionError):
             _ = resolve()
+
+
+@pytest.mark.parametrize(
+    ("exp_unix", "revocation_id"),
+    [
+        (None, "rid"),
+        (float("nan"), "rid"),
+        (float("inf"), "rid"),
+        (10**400, "rid"),
+        (4_000_000_000.0, None),
+        (4_000_000_000.0, ""),
+        (4_000_000_000.0, "  "),
+        (4_000_000_000.0, 123),
+        (4_000_000_000.0, True),
+    ],
+    ids=[
+        "no-exp",
+        "nan-exp",
+        "inf-exp",
+        "oversized-exp",
+        "no-rid",
+        "empty-rid",
+        "blank-rid",
+        "numeric-rid",
+        "bool-rid",
+    ],
+)
+def test_signed_session_requires_finite_expiry_and_revocation_identity(
+    exp_unix: float | None,
+    revocation_id: object,
+) -> None:
+    token = ContextToken(
+        token_id=_UUID,
+        token_kind=TokenKind.SESSION,
+        project_binding=ProjectBound("sample-project"),
+        iat=1000.0,
+        exp_unix=exp_unix,
+        revocation_id=None,
+    )
+    object.__setattr__(token, "revocation_id", revocation_id)
+
+    with pytest.raises(PermissionError):
+        _ = resolve_verified_project_binding(
+            token, authority=_SHIELD, verifier_project_id="sample-project", allow_legacy_project=True
+        )

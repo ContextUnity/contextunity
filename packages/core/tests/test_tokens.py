@@ -8,6 +8,7 @@ from uuid import UUID
 
 import pytest
 from contextunity.core import ContextToken, ContextUnit, SecurityScopes, TokenBuilder
+from contextunity.core import tokens as core_tokens
 from contextunity.core.engram_audience import TenantEngramAudience
 from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.parsing import json_dumps
@@ -293,6 +294,10 @@ class TestMintRootDefaults:
 
 
 class TestServiceTokenTenants:
+    @pytest.fixture(autouse=True)
+    def _isolate_service_token_cache(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(core_tokens, "_service_token_cache", {})
+
     def test_service_token_allows_explicit_tenant_scope(self) -> None:
         token = get_brain_service_token("router", allowed_tenants=("tenant-a",))
         assert token.allowed_tenants == ("tenant-a",)
@@ -493,3 +498,50 @@ class TestTokenIdentity:
         monkeypatch.setattr(identity, "LEGACY_TOKEN_ID_COMPAT_ENABLED", compat)
         assert is_session_token(token_id, kind) is session
         assert parse_legacy_session_project_id(token_id) == project
+
+    @pytest.mark.parametrize(
+        ("extra_claims", "expected_iat", "expected_rid", "accepted"),
+        [
+            ({}, None, None, True),
+            ({"iat": 1000.5, "revocation_id": "session:proj:rid"}, 1000.5, "session:proj:rid", True),
+            ({"iat": 1000, "revocation_id": ""}, 1000, "", True),
+            ({"iat": None}, None, None, False),
+            ({"iat": True}, None, None, False),
+            ({"iat": "1000"}, None, None, False),
+            ({"iat": 10**400}, None, None, False),
+            ({"revocation_id": None}, None, None, False),
+            ({"revocation_id": 123}, None, None, False),
+            ({"revocation_id": True}, None, None, False),
+            ({"revocation_id": []}, None, None, False),
+            ({"revocation_id": {}}, None, None, False),
+        ],
+        ids=[
+            "omitted",
+            "valid-float-and-rid",
+            "valid-int-and-empty-rid",
+            "null-iat",
+            "bool-iat",
+            "str-iat",
+            "oversized-iat",
+            "null-rid",
+            "numeric-rid",
+            "bool-rid",
+            "list-rid",
+            "dict-rid",
+        ],
+    )
+    def test_wire_decoder_validates_iat_and_revocation_id(
+        self,
+        extra_claims: dict[str, JsonValue],
+        expected_iat: float | None,
+        expected_rid: str | None,
+        accepted: bool,
+    ) -> None:
+        backend = HmacBackend("identity", project_secret="identity-secret")
+        payload: dict[str, JsonValue] = {"token_id": _UUID4, "token_kind": "session", **extra_claims}
+        raw = backend.sign(json_dumps(payload).encode()).serialize()
+        restored = verify_token_string(raw, backend)
+        assert (restored is not None) is accepted
+        if restored is not None:
+            assert restored.iat == expected_iat
+            assert restored.revocation_id == expected_rid

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from base64 import b64encode
+from collections import OrderedDict
 from dataclasses import replace
 from pathlib import Path
 from typing import override
@@ -82,6 +83,10 @@ class _ShieldSessionHarness(BrainHarness):
             return public_key_b64, kid
 
         monkeypatch.setattr("contextunity.core.token_utils.fetch_project_public_key_async", fetch_public_key)
+        # Verified fixture keys land in a test-local cache; teardown restores Core's process-global one.
+        monkeypatch.setattr(
+            "contextunity.core.security.backend_resolver._session_verifiers", OrderedDict[tuple[str, str], object]()
+        )
         self._session_signer = _ShieldSessionSigner(Ed25519Backend(private_key_path=str(private_path), kid=kid))
 
     @override

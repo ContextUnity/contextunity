@@ -82,8 +82,9 @@ def _require_kind_for_authority(token: ContextToken, authority: VerifierAuthorit
     """Fail closed unless the signed token kind belongs to the verifying key family.
 
     Shield project keys sign session tokens only; platform HMAC never does. A
-    signed session kind carries ``ProjectBound`` and a finite ``iat``. A
-    kind-less Shield token passes only as this project's legacy session ID.
+    signed session kind carries ``ProjectBound``, a finite ``iat``, a finite
+    ``exp_unix`` and a non-blank ``revocation_id``. A kind-less Shield token
+    passes only as this project's legacy session ID.
     """
     if authority is VerifierAuthority.PLATFORM_HMAC:
         if token.token_kind is TokenKind.SESSION:
@@ -93,6 +94,12 @@ def _require_kind_for_authority(token: ContextToken, authority: VerifierAuthorit
         isinstance(token.project_binding, ProjectBound) and is_finite_timestamp(token.iat)
     ):
         raise PermissionError("Session token lacks a signed project binding or finite issue time")
+    if token.token_kind is TokenKind.SESSION and not (
+        is_finite_timestamp(token.exp_unix)
+        and isinstance(token.revocation_id, str)
+        and token.revocation_id.strip()
+    ):
+        raise PermissionError("Session token lacks a finite signed expiry or revocation identifier")
     if is_session_token(token.token_id, token.token_kind) and (
         token.token_kind is TokenKind.SESSION or parse_legacy_session_project_id(token.token_id) == verifier_project
     ):

@@ -59,7 +59,9 @@ class _IssuanceDenied(ContextUnityError):
 async def _require_live_parent(
     get_revocation_store: Callable[[], RevocationStore], parent: ContextToken, project_id: str
 ) -> None:
-    """Reject renewal from a revoked or pre-epoch parent session."""
+    """Reject renewal from a malformed, revoked or pre-epoch parent session."""
+    if parent.iat is not None and not is_finite_timestamp(parent.iat):
+        raise _IssuanceDenied("unauthenticated", "Parent session token has a malformed issue time")
     try:
         revocations = get_revocation_store()
         if parent.revocation_id and await revocations.get_reason(parent.revocation_id):

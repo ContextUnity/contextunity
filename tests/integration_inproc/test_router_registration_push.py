@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from base64 import b64encode
 from pathlib import Path
@@ -83,6 +84,7 @@ def _setup_ed25519_session(
         permissions=(f"tools:register:{project_id}",),
         allowed_tenants=(_TENANT_ID,),
         iat=100.0,
+        exp_unix=time.time() + 600 if token_kind is TokenKind.SESSION else None,
         revocation_id=f"session:{project_id}:revocation",
     )
     raw_token = serialize_token(token, backend=signing_backend)

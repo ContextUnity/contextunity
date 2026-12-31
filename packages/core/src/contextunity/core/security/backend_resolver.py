@@ -46,11 +46,6 @@ def cache_session_verifier(*, shield_url: str, kid: str, backend: VerifierBacken
         _session_verifiers.popitem(last=False)
 
 
-def reset_session_verifier_cache() -> None:
-    """Clear verifier state for tests and explicit runtime reconfiguration."""
-    _session_verifiers.clear()
-
-
 def _session_epoch_scope(token: ContextToken) -> tuple[str, float] | None:
     """Return the ``(project_id, iat)`` to compare with the project epoch.
 
@@ -377,5 +372,4 @@ __all__ = [
     "build_verifier_backend",
     "cache_session_verifier",
     "is_token_revoked",
-    "reset_session_verifier_cache",
 ]

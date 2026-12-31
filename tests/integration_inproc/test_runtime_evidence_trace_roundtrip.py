@@ -15,6 +15,7 @@ from contextunity.core import (
     create_grpc_metadata_with_token,
     get_signing_backend,
 )
+from contextunity.core import tokens as core_tokens
 from contextunity.core.config import get_core_config
 from contextunity.core.config.models import RedisConfig
 from contextunity.core.narrowing import as_int
@@ -88,6 +89,11 @@ def _terminal_run_and_trace_ids() -> tuple[UUID, UUID]:
 
 
 RUN_ID, TRACE_ID = _terminal_run_and_trace_ids()
+
+
+@pytest.fixture(autouse=True)
+def isolate_service_token_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(core_tokens, "_service_token_cache", {})
 
 
 def _service_token() -> ContextToken:

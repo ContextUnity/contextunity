@@ -121,17 +121,28 @@ authorization checks authenticate it.
 
 - `TokenBuilder.mint_root` issues a canonical lowercase UUIDv4 `token_id` with
   the signed `token_kind` `root`. `attenuate` preserves both.
+- `mint_service_token` issues the `service` kind with `iat`. Its stable service
+  identity keys the cache (with permissions, tenants, and project binding) and
+  is signed as `service:{identity}` provenance. A cache hit returns the same
+  token; each new issuance receives a new UUIDv4. Brain derives the
+  `producer_source_type` of a `*-brain-service` writer from that provenance, or
+  from `token_id` for a kind-less token during the legacy window; `_doc` writes
+  with `docs:write` are `documentation`.
 - `token_kind` is one of `root`, `session`, `service`. A token carrying a kind
   requires a canonical UUIDv4. An unknown kind fails verification.
 - A payload without `token_kind` is admitted with a UUIDv4, or, while the
   code-owned `LEGACY_TOKEN_ID_COMPAT_ENABLED` is true, with a legacy ID of 1-128
-  ASCII characters starting with a letter or digit. The verified ID is kept
-  verbatim.
+  ASCII letters, digits, or `._:@/-`, starting with a letter or digit. The
+  verified ID is kept verbatim.
 - An Engram service binding requires a UUIDv4 and a `service` or absent kind.
 - `resolve_verified_project_binding` ties the signed kind to the verifying key
   family. A Shield project key admits `session` only (or, during the legacy
   window, a kind-less `session:{project_id}:{unix_ts}` ID naming that project).
   Platform HMAC never admits `session`.
+- A token with the `session` kind is admitted only with `ProjectBound`, a finite
+  `iat`, a finite `exp_unix`, and a non-blank `revocation_id`.
+- Shield session renewal and project key rotation reject a parent session whose
+  present `iat` is non-finite, whether or not a project epoch is stored.
 - Shield `IssueSessionToken` issues a new UUIDv4 `token_id`, the `session` kind,
   `ProjectBound`, a precise `iat`, and a separate
   `session:{project_id}:{random}` `revocation_id`.

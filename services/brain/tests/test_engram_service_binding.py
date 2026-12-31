@@ -1,4 +1,4 @@
-"""Brain service-consolidation authorization over verified service-token claims."""
+"""Handler-level Brain service-consolidation guard tests over injected service-token claims."""
 
 from __future__ import annotations
 
@@ -108,4 +108,4 @@ async def test_source_selection_requires_uuid4_service_claims(
     assert codes == [grpc.StatusCode.INVALID_ARGUMENT]
 
 
-pytestmark = [pytest.mark.integration, pytest.mark.inproc]
+pytestmark = pytest.mark.unit

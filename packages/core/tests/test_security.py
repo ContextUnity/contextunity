@@ -7,6 +7,7 @@ import logging
 import os
 import time
 import uuid
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
@@ -373,7 +374,7 @@ class TestServicePermissionInterceptor:
         async def fail_key_refresh(*_args: object, **_kwargs: object) -> tuple[str, str]:
             raise RuntimeError("retry-exception-canary")
 
-        backend_resolver.reset_session_verifier_cache()
+        _isolate_session_verifier_cache(monkeypatch)
         backend_resolver.cache_session_verifier(
             shield_url=shield_url,
             kid="project-canary:session-key-canary",
@@ -389,14 +390,11 @@ class TestServicePermissionInterceptor:
         )
         caplog.set_level(logging.DEBUG)
 
-        try:
-            handler = await _intercept(
-                _interceptor(shield_url=shield_url),
-                "/test.Service/SearchCells",
-                metadata,
-            )
-        finally:
-            backend_resolver.reset_session_verifier_cache()
+        handler = await _intercept(
+            _interceptor(shield_url=shield_url),
+            "/test.Service/SearchCells",
+            metadata,
+        )
 
         await _assert_denied(handler, code=grpc.StatusCode.UNAUTHENTICATED, reason="invalid token")
         assert token_str not in caplog.text
@@ -790,6 +788,11 @@ class TestServicePermissionInterceptor:
         await _assert_denied(handler, code=grpc.StatusCode.UNAUTHENTICATED, reason="token revoked")
 
 
+def _isolate_session_verifier_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Bind a pytest-scoped verifier cache so process-wide entries stay untouched."""
+    monkeypatch.setattr(backend_resolver, "_session_verifiers", OrderedDict[tuple[str, str], object]())
+
+
 def _session_token(**overrides: object) -> ContextToken:
     claims = ContextToken(
         token_id=str(uuid.uuid4()),
@@ -797,6 +800,7 @@ def _session_token(**overrides: object) -> ContextToken:
         project_binding=ProjectBound("proj-s"),
         permissions=(Permissions.BRAIN_READ,),
         iat=1000.950,
+        exp_unix=time.time() + 600,
         revocation_id="session:proj-s:rid",
     )
     return replace(claims, **overrides)
@@ -847,18 +851,15 @@ class TestSignedSessionAuthority:
             _FakeRedis(revoked=frozenset({revoked}), epochs={"contextunity:epoch:proj-s": epoch}),
         )
         _enable_redis_for_revocation(monkeypatch)
-        backend_resolver.reset_session_verifier_cache()
+        _isolate_session_verifier_cache(monkeypatch)
         backend_resolver.cache_session_verifier(shield_url="shield:50054", kid="proj-s:session-v1", backend=signer)
         raw = serialize_token(_session_token(**overrides), backend=signer)
 
-        try:
-            handler = await _intercept(
-                _interceptor(shield_url="shield:50054"),
-                "/test.Service/SearchCells",
-                [("authorization", f"Bearer {raw}")],
-            )
-        finally:
-            backend_resolver.reset_session_verifier_cache()
+        handler = await _intercept(
+            _interceptor(shield_url="shield:50054"),
+            "/test.Service/SearchCells",
+            [("authorization", f"Bearer {raw}")],
+        )
 
         if denial is None:
             assert handler is _PASSTHROUGH
@@ -935,9 +936,7 @@ class TestHmacFallbackSemantics:
 
 @pytest.mark.asyncio
 async def test_session_verifier_cache_avoids_repeated_shield_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
-    from contextunity.core.security import backend_resolver
-
-    backend_resolver.reset_session_verifier_cache()
+    _isolate_session_verifier_cache(monkeypatch)
     cached = HmacBackend("sample", "secret")
     backend_resolver.cache_session_verifier(
         shield_url="shield:50054",
@@ -952,13 +951,10 @@ async def test_session_verifier_cache_avoids_repeated_shield_fetch(monkeypatch: 
         "contextunity.core.token_utils.fetch_project_public_key_async",
         fail_fetch,
     )
-    try:
-        resolved = await backend_resolver.build_verifier_backend(
-            "sample:session-v1.payload.signature",
-            shield_url="shield:50054",
-        )
-    finally:
-        backend_resolver.reset_session_verifier_cache()
+    resolved = await backend_resolver.build_verifier_backend(
+        "sample:session-v1.payload.signature",
+        shield_url="shield:50054",
+    )
 
     assert resolved is cached
 

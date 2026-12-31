@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Callable, Mapping
 from json import JSONDecodeError
-from typing import Protocol, runtime_checkable
+from typing import Protocol, TypeGuard, runtime_checkable
 
 from contextunity.core.parsing import json_dumps, json_loads
 from contextunity.core.types import JsonValue, is_json_dict, is_json_value
@@ -85,11 +86,30 @@ def _identity_from_payload(data: TokenPayloadDict | TokenSessionDict) -> tuple[s
     return validate_wire_token_id(token_id, token_kind=token_kind), token_kind
 
 
+def _is_str(value: object) -> TypeGuard[str]:
+    return isinstance(value, str)
+
+
+def _optional_claim[T](
+    data: Mapping[str, object],
+    key: str,
+    guard: Callable[[object], TypeGuard[T]],
+    error_message: str,
+) -> T | None:
+    """Return a validated optional claim when present; reject present null or wrong-typed values."""
+    if key not in data:
+        return None
+    raw = data[key]
+    if not guard(raw):
+        raise ValueError(error_message)
+    return raw
+
+
 def token_from_payload_dict(data: TokenPayloadDict) -> ContextToken:
     """Build a ContextToken from a decoded payload mapping.
 
     Raises:
-        ValueError: The token ID, kind, or binding claims are not admitted.
+        ValueError: The token ID, kind, binding, iat, or revocation_id claims are not admitted.
     """
     token_id, token_kind = _identity_from_payload(data)
 
@@ -112,8 +132,8 @@ def token_from_payload_dict(data: TokenPayloadDict) -> ContextToken:
         permissions=_string_tuple(data.get("permissions")),
         allowed_tenants=_string_tuple(data.get("allowed_tenants")),
         exp_unix=data.get("exp_unix"),
-        iat=data.get("iat"),
-        revocation_id=data.get("revocation_id"),
+        iat=_optional_claim(data, "iat", is_finite_timestamp, "Token iat must be a finite numeric timestamp"),
+        revocation_id=_optional_claim(data, "revocation_id", _is_str, "Token revocation_id must be a string"),
         user_id=data.get("user_id"),
         agent_id=data.get("agent_id"),
         user_namespace=data.get("user_namespace", "default"),
@@ -126,7 +146,7 @@ def token_from_session_dict(data: TokenSessionDict) -> ContextToken:
     """Build a ContextToken from session-stored token data.
 
     Raises:
-        ValueError: The token ID, kind, or binding claims are not admitted.
+        ValueError: The token ID, kind, binding, or iat claims are not admitted.
     """
     token_id, token_kind = _identity_from_payload(data)
     return ContextToken(
@@ -136,7 +156,7 @@ def token_from_session_dict(data: TokenSessionDict) -> ContextToken:
         permissions=_string_tuple(data.get("permissions")),
         allowed_tenants=_string_tuple(data.get("allowed_tenants")),
         exp_unix=data.get("exp_unix"),
-        iat=data.get("iat"),
+        iat=_optional_claim(data, "iat", is_finite_timestamp, "Token iat must be a finite numeric timestamp"),
         user_id=data.get("user_id"),
         user_namespace=data.get("user_namespace") or "default",
         agent_id=data.get("agent_id", ""),

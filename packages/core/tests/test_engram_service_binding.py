@@ -57,4 +57,4 @@ def test_token_claims_require_uuid4_service_identity(token_id: str, kind: TokenK
         validate()
 
 
-pytestmark = pytest.mark.ordinary
+pytestmark = pytest.mark.unit

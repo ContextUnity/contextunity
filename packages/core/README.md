@@ -59,9 +59,10 @@ unit = ContextUnit(
 
 ```python
 from contextunity.core import ContextToken
+from contextunity.core.tokens import new_token_id
 
 token = ContextToken(
-    token_id="token_123",
+    token_id=new_token_id(),  # canonical UUIDv4
     user_id="user@example.com",
     permissions=("brain:read", "catalog:read"),
     allowed_tenants=("my_project",),

@@ -192,6 +192,8 @@ async def rotate_project_key(
     if is_session_token(verified_token.token_id, verified_token.token_kind):
         if not verified_token.revocation_id:
             return respond({"error": "unauthenticated", "message": "Session token has no revocation identifier"})
+        if verified_token.iat is not None and not is_finite_timestamp(verified_token.iat):
+            return respond({"error": "unauthenticated", "message": "Session token has a malformed issue time"})
         try:
             revocations = get_revocation_store()
             if await revocations.is_revoked(verified_token.revocation_id):

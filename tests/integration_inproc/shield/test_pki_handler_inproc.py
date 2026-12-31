@@ -7,6 +7,7 @@ import base64
 import json
 import time
 import uuid
+from typing import Literal
 
 import pytest
 from contextunity.core.ed25519 import Ed25519Backend
@@ -628,11 +629,20 @@ async def test_cli_revoke_all_rejects_pre_epoch_session_and_accepts_post_epoch_s
     assert get_str(await _renew(shield, project, post_epoch_bearer), "session_token")
 
 
-def _project_signed(shield: ShieldTransport, record: ProjectKeyRecord, token: ContextToken) -> str:
+def _project_signed(
+    shield: ShieldTransport,
+    record: ProjectKeyRecord,
+    token: ContextToken,
+    *,
+    raw_overrides: dict[str, object] | None = None,
+) -> str:
     """Sign claims with the project's Shield key, as a tampering holder of that key would."""
     key = ShieldDB(str(shield.db_path), master_key=shield.master_key, dev_mode=False).get_private_key(record.project_id)
     assert key is not None
-    payload = base64.b64encode(json.dumps(token_to_payload_dict(token)).encode()).decode()
+    claims: dict[str, object] = dict(token_to_payload_dict(token))
+    if raw_overrides is not None:
+        claims.update(raw_overrides)
+    payload = base64.b64encode(json.dumps(claims).encode()).decode()
     return f"{record.kid}.{payload}.{base64.b64encode(key.sign(payload.encode())).decode()}"
 
 
@@ -674,6 +684,7 @@ async def test_same_second_sessions_are_distinct_and_independently_revocable(
 
 # Decodes as a JSON integer but is not a finite timestamp; NaN and Infinity never pass decoding.
 _OVERSIZED_IAT = 10**400
+_NULL_IAT: Literal["null"] = "null"
 
 
 @pytest.mark.asyncio
@@ -682,10 +693,14 @@ _OVERSIZED_IAT = 10**400
     [
         (TokenKind.SESSION, False, 60.0, True, None),
         (None, True, 60.0, True, None),
+        (None, True, None, False, None),
         (TokenKind.SESSION, False, -60.0, True, "unauthenticated"),
         (TokenKind.SESSION, False, None, True, "unauthenticated"),
         (None, True, _OVERSIZED_IAT, True, "unauthenticated"),
+        (None, True, _OVERSIZED_IAT, False, "unauthenticated"),
+        (None, True, _NULL_IAT, False, "unauthenticated"),
         (TokenKind.SESSION, False, None, False, "unauthenticated"),
+        (TokenKind.SESSION, False, _NULL_IAT, False, "unauthenticated"),
         (TokenKind.SESSION, False, _OVERSIZED_IAT, False, "unauthenticated"),
         (TokenKind.ROOT, False, 60.0, True, "unauthenticated"),
         (TokenKind.SERVICE, False, 60.0, True, "unauthenticated"),
@@ -694,10 +709,14 @@ _OVERSIZED_IAT = 10**400
     ids=[
         "session",
         "legacy",
+        "clean-store-legacy-omitted-iat",
         "pre-epoch",
         "no-iat",
         "legacy-non-finite-iat",
+        "clean-store-legacy-non-finite-iat",
+        "clean-store-legacy-null-iat",
         "clean-store-no-iat",
+        "clean-store-session-null-iat",
         "clean-store-non-finite-iat",
         "root",
         "service",
@@ -709,7 +728,7 @@ async def test_parent_session_authority_comes_from_signed_claims(
     fake_redis: FakeAsyncRedis,
     kind: TokenKind | None,
     legacy_id: bool,
-    iat_offset: float | None,
+    iat_offset: float | Literal["null"] | None,
     stored_epoch: bool,
     error: str | None,
 ) -> None:
@@ -718,6 +737,12 @@ async def test_parent_session_authority_comes_from_signed_claims(
     epoch = time.time() - 30
     if stored_epoch:
         await fake_redis.set(f"contextunity:epoch:{project}", repr(epoch))
+    raw_overrides: dict[str, object] | None = {"iat": None} if iat_offset == _NULL_IAT else None
+    iat_value: float | None = (
+        None
+        if iat_offset is None or iat_offset == _NULL_IAT
+        else (iat_offset if iat_offset == _OVERSIZED_IAT else epoch + iat_offset)
+    )
     parent = ContextToken(
         token_id=f"session:{project}:1" if legacy_id else str(uuid.uuid4()),
         token_kind=kind,
@@ -725,10 +750,10 @@ async def test_parent_session_authority_comes_from_signed_claims(
         permissions=(Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.SHIELD_PROJECT_KEY_ROTATE),
         allowed_tenants=(project,),
         exp_unix=time.time() + 600,
-        iat=iat_offset if iat_offset is None or iat_offset == _OVERSIZED_IAT else epoch + iat_offset,
+        iat=iat_value,
         revocation_id=f"session:{project}:parent",
     )
-    bearer = _project_signed(shield, record, parent)
+    bearer = _project_signed(shield, record, parent, raw_overrides=raw_overrides)
     metadata = (("authorization", f"Bearer {bearer}"),)
 
     renewed = await _renew(shield, project, bearer)
@@ -757,3 +782,47 @@ async def test_parent_session_without_expiry_cannot_renew(shield: ShieldTranspor
     )
     response = await _renew(shield, project, _project_signed(shield, record, parent))
     assert get_str(response, "error") == "unauthenticated"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("exp_offset", "revocation_id"),
+    [
+        (None, "rid"),
+        (_OVERSIZED_IAT, "rid"),
+        (600.0, None),
+        (600.0, ""),
+        (600.0, "  "),
+        (600.0, 123),
+    ],
+    ids=["no-exp", "non-finite-exp", "no-rid", "empty-rid", "blank-rid", "non-string-rid"],
+)
+async def test_session_parent_without_expiry_or_revocation_identity_is_denied(
+    shield: ShieldTransport,
+    exp_offset: float | None,
+    revocation_id: str | int | None,
+) -> None:
+    project = "incomplete-parent-proj"
+    record = shield.create_project(project, hmac_secret=f"{project}-bootstrap")
+    wire_rid = revocation_id if isinstance(revocation_id, str) else None
+    raw_overrides: dict[str, object] | None = (
+        None if isinstance(revocation_id, str) or revocation_id is None else {"revocation_id": revocation_id}
+    )
+    parent = ContextToken(
+        token_id=str(uuid.uuid4()),
+        token_kind=TokenKind.SESSION,
+        project_binding=ProjectBound(project),
+        permissions=(Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.SHIELD_PROJECT_KEY_ROTATE),
+        allowed_tenants=(project,),
+        exp_unix=exp_offset if exp_offset is None or exp_offset == _OVERSIZED_IAT else time.time() + exp_offset,
+        iat=time.time(),
+        revocation_id=wire_rid,
+    )
+    bearer = _project_signed(shield, record, parent, raw_overrides=raw_overrides)
+
+    renewed = await _renew(shield, project, bearer)
+    rotated = await shield.rotate_project_key_raw({"project_id": project}, (("authorization", f"Bearer {bearer}"),))
+
+    assert get_str(renewed, "error") == "unauthenticated"
+    assert get_str(rotated, "error") == "unauthenticated"
+    assert get_str(await shield.public_key(project), "kid") == record.kid

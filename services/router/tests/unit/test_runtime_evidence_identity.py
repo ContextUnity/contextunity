@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from contextunity.core import ContextToken, PlatformBound, ProjectBound, TokenBuilder
+from contextunity.core import tokens as core_tokens
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.search_cells import terminal_project_scope_path
 from contextunity.core.signing import HmacBackend
@@ -120,7 +121,8 @@ def test_falls_back_to_verified_token_id_when_user_id_is_missing() -> None:
     assert identity.principal_id == "service-token-1"
 
 
-def test_userless_service_token_principal_is_its_uuid4_token_id() -> None:
+def test_userless_service_token_principal_is_its_uuid4_token_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(core_tokens, "_service_token_cache", {})
     token = mint_service_token(
         "evidence-service",
         permissions=(),
