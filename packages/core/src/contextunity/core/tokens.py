@@ -19,6 +19,17 @@ from .engram_service_binding import EngramServiceBinding
 from .exceptions import ConfigurationError
 from .project_binding import PlatformBound, ProjectBinding, ProjectBound
 from .sdk import ContextUnit, SecurityScopes
+from .token_utils.identity import (
+    LEGACY_TOKEN_ID_COMPAT_ENABLED,
+    TokenKind,
+    is_admitted_legacy_token_id,
+    is_canonical_token_id,
+    is_session_token,
+    new_token_id,
+    parse_legacy_session_project_id,
+    validate_canonical_token_id,
+    validate_wire_token_id,
+)
 from .types import JsonValue
 
 
@@ -28,6 +39,8 @@ class ContextToken:
 
     ContextToken provides:
     - token_id: Unique identifier for audit trails
+    - token_kind: Signed issuance kind; when set, ``token_id`` must be a
+      canonical UUIDv4 (None = legacy or caller-built token)
     - permissions: List of capability strings (e.g., "catalog:read", "product:write")
     - allowed_tenants: Tenant IDs this token can access. Empty grants no tenant
       access unless the token has ``admin:all``.
@@ -59,6 +72,7 @@ class ContextToken:
     # Traceability — cryptographically tied data lineage
     provenance: tuple[str, ...] = ()
     service_binding: EngramServiceBinding | None = None
+    token_kind: TokenKind | None = None
 
     # Pre-computed expanded permissions (set in __post_init__)
     _effective_permissions: frozenset[str] = field(default=frozenset(), init=False, repr=False)
@@ -72,6 +86,8 @@ class ContextToken:
         """
         from .permissions.inheritance import expand_permissions
 
+        if self.token_kind is not None:
+            _ = validate_canonical_token_id(self.token_id)
         object.__setattr__(
             self,
             "_effective_permissions",
@@ -89,6 +105,7 @@ class ContextToken:
                 iat=self.iat,
                 user_id=self.user_id,
                 agent_id=self.agent_id,
+                token_kind=self.token_kind,
             )
 
     @property
@@ -221,7 +238,7 @@ class TokenBuilder:
             ContextToken: A newly minted cryptographic token holding the defined capabilities.
         """
         _ = user_ctx  # reserved for future datalog facts
-        token_id = f"tok-{secrets.token_urlsafe(32)}"  # 256 bits
+        token_id = new_token_id()
         revocation_id = f"rev-{secrets.token_urlsafe(16)}"
         now = time.time()
         exp_unix = now + ttl_s
@@ -230,6 +247,7 @@ class TokenBuilder:
 
         return ContextToken(
             token_id=token_id,
+            token_kind=TokenKind.ROOT,
             project_binding=project_binding,
             permissions=tuple(permissions),
             allowed_tenants=tuple(allowed_tenants or ()),
@@ -312,6 +330,7 @@ class TokenBuilder:
 
         return ContextToken(
             token_id=token.token_id,
+            token_kind=token.token_kind,
             project_binding=token.project_binding,
             permissions=perms,
             allowed_tenants=tenants,
@@ -549,4 +568,13 @@ __all__ = [
     "TokenBuilder",
     "mint_service_token",
     "get_brain_service_token",
+    "LEGACY_TOKEN_ID_COMPAT_ENABLED",
+    "TokenKind",
+    "is_admitted_legacy_token_id",
+    "is_canonical_token_id",
+    "is_session_token",
+    "new_token_id",
+    "parse_legacy_session_project_id",
+    "validate_canonical_token_id",
+    "validate_wire_token_id",
 ]

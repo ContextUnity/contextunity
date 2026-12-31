@@ -12,6 +12,7 @@ class TokenPayloadDict(TypedDict, total=False):
     """JSON payload embedded in a signed ContextToken."""
 
     token_id: str
+    token_kind: str
     project_binding: JsonDict
     service_binding: JsonDict
     permissions: list[str]
@@ -39,6 +40,7 @@ class TokenSessionDict(TypedDict, total=False):
     """Session-stored token payload (Django/Flask)."""
 
     token_id: str
+    token_kind: str
     project_binding: JsonDict
     permissions: list[str]
     allowed_tenants: list[str]

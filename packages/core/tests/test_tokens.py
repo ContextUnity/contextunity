@@ -3,15 +3,34 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
+from uuid import UUID
 
 import pytest
 from contextunity.core import ContextToken, ContextUnit, SecurityScopes, TokenBuilder
+from contextunity.core.engram_audience import TenantEngramAudience
 from contextunity.core.exceptions import ConfigurationError, SecurityError
-from contextunity.core.tokens import get_brain_service_token, mint_service_token
+from contextunity.core.parsing import json_dumps
+from contextunity.core.signing import HmacBackend
+from contextunity.core.token_utils import identity, serialize_token, verify_token_string
+from contextunity.core.tokens import (
+    EngramServiceBinding,
+    ProjectBound,
+    TokenKind,
+    get_brain_service_token,
+    is_canonical_token_id,
+    is_session_token,
+    mint_service_token,
+    new_token_id,
+    parse_legacy_session_project_id,
+)
+from contextunity.core.types import JsonValue
 
 pytestmark = pytest.mark.unit
 
 _NOW = 1_700_000_000.0
+_UUID4 = "3f2b8c1e-9a4d-4e7b-8c2a-1d5f6a7b8c9d"
+_NO_KIND = "<absent>"
 
 
 def _builder() -> TokenBuilder:
@@ -259,9 +278,9 @@ class TestMintRootDefaults:
         assert token.user_id is None
         assert token.agent_id is None
         assert token.allowed_tenants == ()
-        assert token.token_id
-        assert token.token_id.startswith("tok-")
-        assert token.token_id[0].isalnum()
+        assert is_canonical_token_id(token.token_id)
+        assert UUID(token.token_id).version == 4
+        assert token.token_kind is TokenKind.ROOT
         assert token.provenance == ("*system",)
         assert token.exp_unix is not None
         assert token.exp_unix > _NOW - 10_000
@@ -325,3 +344,136 @@ class TestAttenuateEdgeCases:
             return
         with pytest.raises(SecurityError, match="requested tenants"):
             _builder().attenuate(parent, allowed_tenants=["tenant-b"])
+
+
+class TestTokenIdentity:
+    @pytest.mark.parametrize("kind", [TokenKind.ROOT, TokenKind.SESSION, TokenKind.SERVICE, None])
+    def test_issued_identity_survives_attenuation_and_wire(self, kind: TokenKind | None) -> None:
+        backend = HmacBackend("identity", project_secret="identity-secret")
+        parent = replace(_mint(["brain:read"]), token_kind=kind)
+        child = _builder().attenuate(parent, agent_id="child")
+        restored = verify_token_string(serialize_token(child, backend=backend), backend)
+        assert restored is not None
+        for token in (child, restored):
+            assert (token.token_id, token.token_kind) == (parent.token_id, kind)
+        assert new_token_id() != new_token_id()
+
+    @pytest.mark.parametrize(
+        ("token_id", "kind", "compat", "strict"),
+        [
+            (_UUID4, "root", True, True),
+            (_UUID4, "session", True, True),
+            (_UUID4, "service", True, True),
+            (_UUID4, _NO_KIND, True, True),
+            ("tok-abc_-9", _NO_KIND, True, False),
+            ("session:my_project:1700000000", _NO_KIND, True, False),
+            ("router-brain-service", _NO_KIND, True, False),
+            ("a" * 128, _NO_KIND, True, False),
+            ("a" * 129, _NO_KIND, False, False),
+            ("", _NO_KIND, False, False),
+            ("   ", _NO_KIND, False, False),
+            ("tok\nabc", _NO_KIND, False, False),
+            ("tök", _NO_KIND, False, False),
+            ("_leading", _NO_KIND, False, False),
+            ("-leading", _NO_KIND, False, False),
+            ("tok-abc", "root", False, False),
+            ("session:proj:1", "session", False, False),
+            (_UUID4.upper(), "root", False, False),
+            (_UUID4.replace("-", ""), "root", False, False),
+            (_UUID4.replace("-4e7b", "-1e7b"), "root", False, False),
+            (_UUID4.replace("-4e7b", "-5e7b"), "service", False, False),
+            (_UUID4.replace("-8c2a", "-cc2a"), "root", False, False),
+            ("00000000-0000-0000-0000-000000000000", "root", False, False),
+            (_UUID4, "admin", False, False),
+            (_UUID4, "", False, False),
+            (_UUID4, 123, False, False),
+            (_UUID4, None, False, False),
+        ],
+    )
+    def test_signed_identity_policy(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        token_id: str,
+        kind: JsonValue,
+        compat: bool,
+        strict: bool,
+    ) -> None:
+        backend = HmacBackend("identity", project_secret="identity-secret")
+        payload: dict[str, JsonValue] = {"token_id": token_id}
+        if kind != _NO_KIND:
+            payload["token_kind"] = kind
+        raw = backend.sign(json_dumps(payload).encode()).serialize()
+        for enabled, accepted in ((True, compat), (False, strict)):
+            monkeypatch.setattr(identity, "LEGACY_TOKEN_ID_COMPAT_ENABLED", enabled)
+            restored = verify_token_string(raw, backend)
+            assert (restored is not None) is accepted
+            if restored is not None:
+                assert restored.token_id == token_id
+                assert restored.token_kind == payload.get("token_kind")
+
+    def test_signed_kind_requires_uuid4_at_construction(self) -> None:
+        with pytest.raises(ValueError, match="UUIDv4"):
+            _ = ContextToken(token_id="tok-abc", token_kind=TokenKind.SERVICE)
+
+    @pytest.mark.parametrize(
+        ("token_id", "kind", "error"),
+        [
+            (_UUID4, TokenKind.SERVICE, None),
+            (_UUID4, None, None),
+            (_UUID4, TokenKind.ROOT, "requires a service token"),
+            (_UUID4, TokenKind.SESSION, "requires a service token"),
+            (_UUID4.upper(), None, "UUIDv4"),
+        ],
+    )
+    def test_engram_binding_identity(self, token_id: str, kind: TokenKind | None, error: str | None) -> None:
+        binding = EngramServiceBinding(
+            issuer="contextunity.router",
+            service_id="contextunity.router",
+            purpose="engram_consolidation",
+            tenant_id="t1",
+            producer_project_id="p1",
+            audience=TenantEngramAudience(kind="tenant", tenant_id="t1"),
+        )
+        now = time.time()
+
+        def build() -> ContextToken:
+            return ContextToken(
+                token_id=token_id,
+                token_kind=kind,
+                project_binding=ProjectBound("p1"),
+                permissions=("brain:engram:consolidate",),
+                allowed_tenants=("t1",),
+                iat=now,
+                exp_unix=now + 60,
+                service_binding=binding,
+            )
+
+        if error is None:
+            assert build().service_binding == binding
+            return
+        with pytest.raises(ValueError, match=error):
+            _ = build()
+
+    @pytest.mark.parametrize(
+        ("token_id", "kind", "compat", "session", "project"),
+        [
+            (_UUID4, TokenKind.SESSION, False, True, None),
+            ("session:proj:1", None, True, True, "proj"),
+            ("session:proj:1", None, False, False, "proj"),
+            ("session:proj:1", TokenKind.ROOT, True, False, "proj"),
+            ("session:BAD:1", None, True, True, None),
+            (_UUID4, None, True, False, None),
+        ],
+    )
+    def test_session_recognition(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        token_id: str,
+        kind: TokenKind | None,
+        compat: bool,
+        session: bool,
+        project: str | None,
+    ) -> None:
+        monkeypatch.setattr(identity, "LEGACY_TOKEN_ID_COMPAT_ENABLED", compat)
+        assert is_session_token(token_id, kind) is session
+        assert parse_legacy_session_project_id(token_id) == project

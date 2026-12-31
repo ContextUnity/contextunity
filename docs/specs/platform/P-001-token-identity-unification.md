@@ -18,10 +18,12 @@ owners:
   - packages/core/src/contextunity/core/token_utils/
   - packages/core/src/contextunity/core/engram_service_binding.py
   - packages/core/src/contextunity/core/security/backend_resolver.py
+  - packages/core/src/contextunity/core/auth_posture.py
   - packages/core/src/contextunity/core/authz/
   - packages/core/src/contextunity/core/sdk/identity.py
   - packages/core/tests/test_tokens.py
   - packages/core/tests/test_security.py
+  - packages/core/tests/test_auth_posture.py
   - packages/core/tests/test_engram_service_binding.py
   - services/shield/src/contextunity/shield/service/handlers/pki_session.py
   - services/shield/src/contextunity/shield/service/handlers/pki_policy.py
@@ -35,7 +37,11 @@ owners:
   - services/router/src/contextunity/router/modules/observability/run_evidence.py
   - services/router/tests/unit/test_runtime_evidence_identity.py
   - services/brain/src/contextunity/brain/service/handlers/engrams.py
+  - services/brain/src/contextunity/brain/service/handlers/cell_write.py
   - services/brain/tests/test_engram_service_binding.py
+  - services/worker/tests/test_brain_token.py
+  - tests/integration_inproc/brain/knowledge_handlers_support.py
+  - tests/integration_inproc/brain/test_knowledge_handlers_inproc.py
   - tests/integration_inproc/test_runtime_evidence_trace_roundtrip.py
   - docs/architecture/security-model.md
   - docs/architecture/debug_observability_baseline.md
@@ -198,8 +204,8 @@ malformed input rejection, and the chosen compatibility boundary.
 
 ```yaml
 task_ref: shield-uuid-session-authority
-contract_revision: 1
-max_net_loc: 360
+contract_revision: 2
+max_net_loc: 420
 target: Issue UUID session token identities while preserving session renewal, rotation, and revocation authority through signed claims
 depends_on:
 - canonical-token-identity-contract
@@ -207,10 +213,13 @@ scope:
 - services/shield/src/contextunity/shield/service/handlers/pki_session.py
 - services/shield/src/contextunity/shield/service/handlers/pki_policy.py
 - packages/core/src/contextunity/core/security/backend_resolver.py
+- packages/core/src/contextunity/core/auth_posture.py
 - packages/core/tests/test_security.py
+- packages/core/tests/test_auth_posture.py
 - services/shield/tests/test_pki.py
 - tests/integration_inproc/shield/test_pki_handler_inproc.py
 - tests/integration_inproc/test_router_registration_push.py
+- docs/architecture/security-model.md
 tags: [default]
 status: planned
 invariants:
@@ -233,8 +242,8 @@ replacement that bypasses any session check fails acceptance.
 
 ```yaml
 task_ref: service-and-runtime-token-identity
-contract_revision: 3
-max_net_loc: 420
+contract_revision: 4
+max_net_loc: 460
 target: Integrate UUID service issuance and platform consumers with stable service cache identity and correct runtime evidence behavior
 depends_on:
 - canonical-token-identity-contract
@@ -252,7 +261,11 @@ scope:
 - services/router/src/contextunity/router/modules/observability/run_evidence.py
 - services/router/tests/unit/test_runtime_evidence_identity.py
 - services/brain/src/contextunity/brain/service/handlers/engrams.py
+- services/brain/src/contextunity/brain/service/handlers/cell_write.py
 - services/brain/tests/test_engram_service_binding.py
+- services/worker/tests/test_brain_token.py
+- tests/integration_inproc/brain/knowledge_handlers_support.py
+- tests/integration_inproc/brain/test_knowledge_handlers_inproc.py
 - tests/integration_inproc/test_runtime_evidence_trace_roundtrip.py
 tags: [default]
 status: planned

@@ -14,6 +14,7 @@ from ..engram_service_binding import EngramServiceBinding, is_finite_timestamp
 from ..logging import get_contextunit_logger
 from ..tokens import ContextToken, PlatformBound, ProjectBinding, ProjectBound
 from .contracts import TokenPayloadDict, TokenSessionDict, is_token_payload_dict
+from .identity import TokenKind, validate_wire_token_id
 
 logger = get_contextunit_logger(__name__)
 
@@ -75,11 +76,22 @@ def _project_binding_payload(binding: ProjectBinding) -> dict[str, JsonValue]:
     return {"kind": "platform", "project_id": None}
 
 
-def token_from_payload_dict(data: TokenPayloadDict) -> ContextToken:
-    """Build a ContextToken from a decoded payload mapping."""
+def _identity_from_payload(data: TokenPayloadDict | TokenSessionDict) -> tuple[str, TokenKind | None]:
+    """Parse ``token_id`` and the signed kind; a present but unknown kind fails closed."""
     token_id = data.get("token_id")
     if not isinstance(token_id, str):
         raise ValueError("token payload missing token_id")
+    token_kind = TokenKind(data.get("token_kind")) if "token_kind" in data else None
+    return validate_wire_token_id(token_id, token_kind=token_kind), token_kind
+
+
+def token_from_payload_dict(data: TokenPayloadDict) -> ContextToken:
+    """Build a ContextToken from a decoded payload mapping.
+
+    Raises:
+        ValueError: The token ID, kind, or binding claims are not admitted.
+    """
+    token_id, token_kind = _identity_from_payload(data)
 
     provenance_raw = data.get("provenance")
     if provenance_raw is None:
@@ -95,6 +107,7 @@ def token_from_payload_dict(data: TokenPayloadDict) -> ContextToken:
 
     return ContextToken(
         token_id=token_id,
+        token_kind=token_kind,
         project_binding=_project_binding_from_payload(data),
         permissions=_string_tuple(data.get("permissions")),
         allowed_tenants=_string_tuple(data.get("allowed_tenants")),
@@ -110,9 +123,15 @@ def token_from_payload_dict(data: TokenPayloadDict) -> ContextToken:
 
 
 def token_from_session_dict(data: TokenSessionDict) -> ContextToken:
-    """Build a ContextToken from session-stored token data."""
+    """Build a ContextToken from session-stored token data.
+
+    Raises:
+        ValueError: The token ID, kind, or binding claims are not admitted.
+    """
+    token_id, token_kind = _identity_from_payload(data)
     return ContextToken(
-        token_id=data.get("token_id", ""),
+        token_id=token_id,
+        token_kind=token_kind,
         project_binding=_project_binding_from_payload(data),
         permissions=_string_tuple(data.get("permissions")),
         allowed_tenants=_string_tuple(data.get("allowed_tenants")),
@@ -125,17 +144,19 @@ def token_from_session_dict(data: TokenSessionDict) -> ContextToken:
     )
 
 
-def serialize_token(
-    token: ContextToken,
-    *,
-    backend: LocalSigningBackend,
-) -> str:
-    """Serialize ContextToken to string for network transmission."""
+def token_to_payload_dict(token: ContextToken) -> dict[str, JsonValue]:
+    """Encode a ContextToken as the canonical wire payload mapping.
+
+    Raises:
+        ValueError: The service binding does not serialize to a JSON object.
+    """
     data: dict[str, JsonValue] = {
         "token_id": token.token_id,
         "permissions": list(token.permissions),
         "provenance": list(token.provenance),
     }
+    if token.token_kind is not None:
+        data["token_kind"] = token.token_kind.value
     if token.project_binding is not None:
         data["project_binding"] = _project_binding_payload(token.project_binding)
     if token.service_binding is not None:
@@ -157,8 +178,16 @@ def serialize_token(
         data["agent_id"] = token.agent_id
     if token.user_namespace != "default":
         data["user_namespace"] = token.user_namespace
+    return data
 
-    payload = json_dumps(data, sort_keys=True).encode()
+
+def serialize_token(
+    token: ContextToken,
+    *,
+    backend: LocalSigningBackend,
+) -> str:
+    """Serialize ContextToken to string for network transmission."""
+    payload = json_dumps(token_to_payload_dict(token), sort_keys=True).encode()
     signed = backend.sign(payload)
     return signed.serialize()
 

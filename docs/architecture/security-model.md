@@ -113,6 +113,22 @@ Worker execution permissions are `Permissions.ROUTER_EXECUTE` and
 See [Project and tenant registration](project-tenant-registration.md) for the
 registration and tenant-scope rules.
 
+### Token identity
+
+[`token_utils/identity.py`](../../packages/core/src/contextunity/core/token_utils/identity.py)
+owns token identity. A UUID identifies a token; the signature, expiry, and
+authorization checks authenticate it.
+
+- `TokenBuilder.mint_root` issues a canonical lowercase UUIDv4 `token_id` with
+  the signed `token_kind` `root`. `attenuate` preserves both.
+- `token_kind` is one of `root`, `session`, `service`. A token carrying a kind
+  requires a canonical UUIDv4. An unknown kind fails verification.
+- A payload without `token_kind` is admitted with a UUIDv4, or, while the
+  code-owned `LEGACY_TOKEN_ID_COMPAT_ENABLED` is true, with a legacy ID of 1-128
+  ASCII characters starting with a letter or digit. The verified ID is kept
+  verbatim.
+- An Engram service binding requires a UUIDv4 and a `service` or absent kind.
+
 ### Synchronous verification helpers
 
 [`verify_token_string`](../../packages/core/src/contextunity/core/token_utils/serialization.py),

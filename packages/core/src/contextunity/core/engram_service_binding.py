@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 import time
 from typing import Literal, Self, TypeGuard
-from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
@@ -15,6 +14,7 @@ from .engram_audience import (
     UserEngramAudience,
 )
 from .project_binding import ProjectBinding, ProjectBound
+from .token_utils.identity import TokenKind, is_canonical_token_id
 
 
 def is_finite_timestamp(value: object) -> TypeGuard[int | float]:
@@ -69,6 +69,7 @@ class EngramServiceBinding(BaseModel):
         iat: float | None,
         user_id: str | None,
         agent_id: str | None,
+        token_kind: TokenKind | None = None,
     ) -> None:
         """Require the enclosing token to carry only this short-lived graph authority."""
         if not is_finite_timestamp(iat) or not is_finite_timestamp(exp_unix):
@@ -90,10 +91,10 @@ class EngramServiceBinding(BaseModel):
             or exp_unix <= now
         ):
             raise ValueError("Engram service token binding violates its closed authority")
-        try:
-            UUID(token_id)
-        except ValueError as exc:
-            raise ValueError("Engram service token id must be a UUID") from exc
+        if not is_canonical_token_id(token_id):
+            raise ValueError("Engram service token id must be a canonical lowercase UUIDv4")
+        if token_kind not in (None, TokenKind.SERVICE):
+            raise ValueError("Engram service token binding requires a service token")
 
 
 __all__ = ["EngramServiceBinding", "is_finite_timestamp"]
