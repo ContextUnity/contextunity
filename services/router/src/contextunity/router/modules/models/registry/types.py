@@ -21,6 +21,10 @@ BUILTIN_LLMS: dict[str, str] = {
     # Perplexity Sonar: built-in search LLM
     "perplexity/*": "contextunity.router.modules.models.llm.perplexity.PerplexityLLM",
     "typesafe/*": "contextunity.router.modules.models.llm.jevai.JevAILLM",
+    # Operator-local subscription CLIs; each adapter fails closed outside local mode.
+    "claude-cli/*": "contextunity.router.modules.models.llm.cli.adapters.ClaudeCliLLM",
+    "codex-cli/*": "contextunity.router.modules.models.llm.cli.adapters.CodexCliLLM",
+    "gemini-cli/*": "contextunity.router.modules.models.llm.cli.adapters.GeminiCliLLM",
     # Recursive Language Models: wraps any LLM with REPL-based recursive context processing
     # for handling massive contexts (50k+ items). Uses `rlm/<base_model>` format.
     # Example: "rlm/gpt-5.6-luna" for Luna with recursive capabilities.

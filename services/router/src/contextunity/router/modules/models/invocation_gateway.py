@@ -315,19 +315,14 @@ class RunRecorderModelInvocationObserver(ModelInvocationObserver):
         response: ModelResponse,
     ) -> None:
         _ = response
+        logical = record.record_scope == "logical_invocation"
         self._recorder.record_model_end(
             record.attempt_id,
             status="succeeded",
-            input_tokens=(
-                0 if record.record_scope == "logical_invocation" else record.input_tokens
-            ),
-            output_tokens=(
-                0 if record.record_scope == "logical_invocation" else record.output_tokens
-            ),
-            cost_micros=(0 if record.record_scope == "logical_invocation" else record.cost_micros),
-            provider_details=(
-                None if record.record_scope == "logical_invocation" else record.provider_details
-            ),
+            input_tokens=0 if logical else record.input_tokens,
+            output_tokens=0 if logical else record.output_tokens,
+            cost_micros=0 if logical else record.cost_micros or 0,
+            provider_details=None if logical else record.provider_details,
         )
 
     async def on_failed(self, record: SafeModelTelemetryRecord) -> None:
@@ -463,6 +458,7 @@ class ModelInvocationGateway:
             record_scope=record_scope,
             settlement_model_key=model.budget_model_key,
             estimate_cost=lambda: model.estimate_cost(request),
+            billing_mode=model.billing_mode,
             get_graph_censor=_active_router_censor,
         )
         return await run_unary_attempt(
@@ -584,21 +580,15 @@ class ModelInvocationGateway:
             return invocation
 
         active_budget = budget_manager or get_active_budget_manager()
-        estimates: dict[str, int] = {}
-        if active_budget is not None:
-            for candidate in candidates:
-                estimates[candidate.candidate_id] = models[candidate.candidate_id].estimate_cost(
-                    guided_request
-                )
-
         return await self._pool_executor.execute(
             candidates,
             strategy=strategy,
             retry_policy=policy,
             operation=invoke_candidate,
             budget_manager=active_budget,
+            # Priced when the pool reserves: fallback reaches a candidate before pricing it.
             estimate_cost=(
-                (lambda candidate: estimates[candidate.candidate_id])
+                (lambda candidate: models[candidate.candidate_id].estimate_cost(guided_request))
                 if active_budget is not None
                 else None
             ),
@@ -795,6 +785,7 @@ class ModelInvocationGateway:
             record_scope=record_scope,
             settlement_model_key=model.budget_model_key,
             estimate_cost=lambda: model.estimate_cost(request),
+            billing_mode=model.billing_mode,
             get_graph_censor=_active_router_censor,
         )
         delegate = run_stream_attempt(plan, observer, lambda: model.stream(request))

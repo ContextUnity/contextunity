@@ -113,7 +113,7 @@ class LangchainModelInvocationObserver(ModelInvocationObserver):
                 "prompt_tokens": input_tokens,
                 "completion_tokens": output_tokens,
                 "total_tokens": total_tokens,
-                "total_cost": cost_micros / 1_000_000,
+                **({} if cost_micros is None else {"total_cost": cost_micros / 1_000_000}),
             },
             "model_name": record.model_name,
         }

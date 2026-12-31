@@ -12,7 +12,7 @@ from contextunity.core.exceptions import ContextUnityError, register_error
 from contextunity.core.sdk.provider_usage import ProviderUsageDetails
 from contextunity.core.sdk.types import ClassificationResult
 from contextunity.core.types import JsonDict, WireValue
-from pydantic import BaseModel, ConfigDict, Field, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictStr, model_validator
 
 from contextunity.router.core.types import StructDataValue
 
@@ -28,6 +28,9 @@ class ModelType(str, Enum):
 
 ModelPoolStrategy = Literal["fallback", "first_win", "parallel"]
 """Execution strategy selected for a model pool."""
+
+BillingMode = Literal["api", "subscription"]
+"""Who pays for a call. Subscription calls carry token counts and no monetary value."""
 
 
 class ModelCapability(str, Enum):
@@ -172,11 +175,19 @@ class UsageStats(BaseModel):
     total_cost: float | None = None
     cost_micros: int | None = Field(default=None, ge=0)
     provider_details: ProviderUsageDetails | None = None
+    billing_mode: BillingMode = "api"
+
+    @model_validator(mode="after")
+    def _subscription_has_no_cost(self) -> "UsageStats":
+        costs = (self.input_cost, self.output_cost, self.total_cost, self.cost_micros)
+        if self.billing_mode == "subscription" and any(cost is not None for cost in costs):
+            raise ValueError("subscription usage carries no monetary cost")
+        return self
 
     def estimate_cost(self, model_name: str) -> "UsageStats":
         """Fill in token cost fields from the canonical model-price catalog."""
-        if self.total_cost is not None:
-            return self  # Already set by provider
+        if self.total_cost is not None or self.billing_mode == "subscription":
+            return self  # Already set by provider, or not billed per call
 
         from contextunity.router.modules.models.pricing import calculate_model_cost
 
@@ -367,6 +378,7 @@ class ModelBudgetExceededError(ModelError):
 __all__ = [
     "ModelType",
     "ModelPoolStrategy",
+    "BillingMode",
     "ModelCapability",
     "ResponseFormat",
     "ModelPart",

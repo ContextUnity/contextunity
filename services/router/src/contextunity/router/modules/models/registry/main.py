@@ -10,6 +10,8 @@ from contextunity.core.exceptions import SecurityError
 from langchain_core.language_models.chat_models import BaseChatModel
 
 from contextunity.router.core import RouterConfig, get_core_config
+from contextunity.router.core.config.models import CliSubscriptionProvider, CliSubscriptionsSettings
+from contextunity.router.core.context import get_current_access_token
 from contextunity.router.core.exceptions import RouterRegistryError
 
 from ..base import BaseClassifier, BaseEmbeddings, BaseLLM
@@ -28,6 +30,36 @@ _CLASSIFIER_CREDENTIAL_PROVIDERS: dict[str, str] = {
     "jev/classifier": "typesafe",
     "subq/classifier": "subq",
 }
+_CLI_FOR_API_PROVIDER: dict[str, CliSubscriptionProvider] = {
+    "anthropic": "claude",
+    "openai": "codex",
+    "vertex": "gemini",
+}
+
+
+def _has_credentials(kwargs: dict[str, object]) -> bool:
+    """Report caller credentials or a tenant Shield key bound to the active token."""
+    token = get_current_access_token()
+    bound = token is not None and any(
+        p.startswith("shield:secrets:read:") and "/api_keys/" in p for p in token.permissions
+    )
+    return bound or bool(kwargs.get("api_key") or kwargs.get("shield_key_name"))
+
+
+def _with_cli_candidates(
+    keys: list[str], settings: CliSubscriptionsSettings, kwargs: dict[str, object]
+) -> list[str]:
+    """Place each enabled subscription CLI ahead of its API model, unless the call has its own credentials."""
+    if not settings.enabled or _has_credentials(kwargs):
+        return keys
+    ordered: list[str] = []
+    for key in keys:
+        provider, _, name = key.partition("/")
+        cli = _CLI_FOR_API_PROVIDER.get(provider)
+        if cli in settings.providers and (provider != "vertex" or name.startswith("gemini")):
+            ordered.append(f"{cli}-cli/{name}")
+        ordered.append(key)
+    return list(dict.fromkeys(ordered))
 
 
 class _LLMProviderCtor(Protocol):
@@ -181,8 +213,10 @@ class ModelRegistry:
                 "LLM key must be 'provider/name' (e.g. 'vertex/gemini-2.5-flash-lite')"
             )
         cls = self._llms.get(k)
-        _provider, name = k.split("/", 1)
+        provider, name = k.split("/", 1)
         kwargs: dict[str, object] = {"model_name": name}
+        if provider.endswith("-cli"):
+            _ = self._provider_constructor_args(k, config=cfg, kwargs={})
         if not _is_llm_provider_ctor(cls):
             raise RouterRegistryError(f"LLM registry entry '{k}' is not callable")
         return cls(cfg, **kwargs)
@@ -294,6 +328,13 @@ class ModelRegistry:
             )
         provider_kwargs = dict(kwargs)
 
+        provider, name = key.split("/", 1)
+        if provider.endswith("-cli"):
+            # The CLI owns its own login, so no credential is resolved or forwarded.
+            if _has_credentials(provider_kwargs):
+                raise SecurityError(f"Model {key!r} does not accept project credentials")
+            return cfg, {"model_name": provider_kwargs.get("model_name", name)}
+
         # Resolve credentials in an explicit order: caller API key, attenuated
         # Shield path capability, then provider C0 config/env.
         _tid = provider_kwargs.pop("tenant_id", None)
@@ -313,8 +354,6 @@ class ModelRegistry:
             # SecureNode capability stripping leaves exactly one allowed path if a node has a model_secret_ref.
             if not shield_key_name and not shield_key_was_supplied:
                 try:
-                    from contextunity.router.core.context import get_current_access_token
-
                     ctx_token = get_current_access_token()
                     if ctx_token:
                         prefix = f"shield:secrets:read:{tenant_id}/api_keys/"
@@ -433,9 +472,10 @@ class ModelRegistry:
                 seen.add(k)
                 unique_keys.append(k)
 
+        unique_keys = _with_cli_candidates(unique_keys, cfg.models.cli_subscriptions, kwargs)
+
         tenant_id = kwargs.get("tenant_id")
         if not tenant_id:
-            from contextunity.router.core.context import get_current_access_token
             from contextunity.router.cortex.tenant_resolution import resolve_token_tenant
 
             ctx_token = get_current_access_token()

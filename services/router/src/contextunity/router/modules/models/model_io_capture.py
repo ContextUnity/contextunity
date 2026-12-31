@@ -335,7 +335,7 @@ class BrainProtectedModelIOObserver(
             status=status or record.status,
             input_tokens=0 if logical else record.input_tokens,
             output_tokens=0 if logical else record.output_tokens,
-            cost_micros=0 if logical else record.cost_micros,
+            cost_micros=0 if logical else record.cost_micros or 0,
             provider_details=None if logical else record.provider_details,
             error_code=error_code if error_code is not None else record.error_code,
         )

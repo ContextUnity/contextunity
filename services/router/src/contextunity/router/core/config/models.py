@@ -34,6 +34,19 @@ class ModelSelector(BaseModel):
     strategy: ModelSelectionStrategy = "fallback"
 
 
+CliSubscriptionProvider = Literal["claude", "codex", "gemini"]
+
+
+class CliSubscriptionsSettings(BaseModel):
+    """C0 operator-local CLI subscription transport (``router.yml`` only, default off)."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+    providers: frozenset[CliSubscriptionProvider] = frozenset({"claude", "codex", "gemini"})
+    timeout_sec: float = Field(default=300.0, gt=0, le=3600)
+
+
 class ModelsConfig(BaseModel):
     """Default model and embedding selection with optional fallback chain."""
 
@@ -47,6 +60,7 @@ class ModelsConfig(BaseModel):
     # Set via CU_ROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4,google/gemini-2.5-flash"
     fallback_llms: list[str] = Field(default_factory=list)
     allow_global_fallback: bool = False
+    cli_subscriptions: CliSubscriptionsSettings = Field(default_factory=CliSubscriptionsSettings)
 
     @field_validator("default_llm", "default_embeddings", mode="after")
     @classmethod

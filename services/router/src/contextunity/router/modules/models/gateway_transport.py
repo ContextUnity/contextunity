@@ -38,6 +38,7 @@ from .budget import (
 from .provider_usage import provider_usage_schema
 from .streaming import ModelStream
 from .types import (
+    BillingMode,
     ErrorEvent,
     ModelBudgetExceededError,
     ModelError,
@@ -98,7 +99,8 @@ class SafeModelTelemetryRecord(BaseModel):
     input_tokens: int = Field(ge=0)
     output_tokens: int = Field(ge=0)
     total_tokens: int = Field(ge=0)
-    cost_micros: int = Field(ge=0)
+    cost_micros: int | None = Field(ge=0)
+    billing_mode: BillingMode = "api"
     error_code: str | None = Field(default=None, pattern=_SAFE_ERROR_CODE)
     fault_class: FaultClass | None = None
     guidance_evidence: AgenticGuidanceEvidence | None = None
@@ -292,6 +294,7 @@ def _preflight_graph_budget(
     model_key: str,
     *,
     budget_model_key: str | None = None,
+    billing_mode: BillingMode = "api",
 ) -> _GraphBudgetReservation:
     """Atomically reserve estimated run budget before a provider attempt can perform I/O."""
     if censor is None:
@@ -303,15 +306,15 @@ def _preflight_graph_budget(
     estimated_input_tokens = max(1, len(input_text.encode("utf-8")) + 32)
     effective_model_key = budget_model_key or model_key
     provider = effective_model_key.partition("/")[0]
-    minimum_cost_micros = estimate_model_request_cost(
-        effective_model_key,
-        provider,
-        request,
+    subscription = billing_mode == "subscription"
+    minimum_cost_micros = (
+        0 if subscription else estimate_model_request_cost(effective_model_key, provider, request)
     )
     estimated_usage = UsageStats(
         input_tokens=estimated_input_tokens,
         output_tokens=request.max_output_tokens or 1,
-        cost_micros=minimum_cost_micros,
+        cost_micros=None if subscription else minimum_cost_micros,
+        billing_mode=billing_mode,
     )
     with _GRAPH_BUDGET_RESERVATION_LOCK:
         snapshot = censor.recorder.control_snapshot()
@@ -322,9 +325,8 @@ def _preflight_graph_budget(
             policy.max_input_tokens - snapshot.input_tokens - pending_input_tokens
         )
         remaining_cost_micros = policy.max_cost_micros - snapshot.cost_micros - pending_cost_micros
-        if (
-            estimated_input_tokens > remaining_input_tokens
-            or remaining_cost_micros < minimum_cost_micros
+        if estimated_input_tokens > remaining_input_tokens or (
+            not subscription and remaining_cost_micros < minimum_cost_micros
         ):
             raise ModelBudgetExceededError("GraphRun model budget exhausted")
         if state is None:
@@ -376,6 +378,8 @@ def _usage_cost_micros(usage: UsageStats | None, model_key: str) -> int | None:
     """Resolve provider usage to canonical integer microdollars when possible."""
     if usage is None:
         return None
+    if usage.billing_mode == "subscription":
+        return 0  # nothing to charge; never price a CLI model key from the catalog
     if usage.cost_micros is not None:
         return usage.cost_micros
     if usage.total_cost is not None:
@@ -422,6 +426,7 @@ class AttemptPlan:
     get_graph_censor: Callable[[], GraphBudgetCensor | None]
     preflight_model_key: str | None = None
     adopt_active_reservation: bool = True
+    billing_mode: BillingMode = "api"
 
 
 def _failure_record(
@@ -449,7 +454,8 @@ def _failure_record(
         input_tokens=0,
         output_tokens=0,
         total_tokens=0,
-        cost_micros=0,
+        cost_micros=None if plan.billing_mode == "subscription" else 0,
+        billing_mode=plan.billing_mode,
         error_code=error_code or (_failure_code(error) if error is not None else "provider_error"),
         fault_class=(
             None
@@ -499,7 +505,8 @@ def _success_record(plan: AttemptPlan, usage: UsageStats | None) -> SafeModelTel
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         total_tokens=total_tokens,
-        cost_micros=cost_micros,
+        cost_micros=None if plan.billing_mode == "subscription" else cost_micros,
+        billing_mode=plan.billing_mode,
         provider_details=provider_details,
     )
 
@@ -525,6 +532,7 @@ class _AttemptBudget:
             plan.request,
             plan.attempt.model_key,
             budget_model_key=plan.preflight_model_key,
+            billing_mode=plan.billing_mode,
         )
         current = get_active_budget_reservation()
         if current is not None:

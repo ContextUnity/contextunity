@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from contextvars import Context
 from dataclasses import dataclass
 from types import CoroutineType, SimpleNamespace
-from typing import TypeVar
+from typing import ClassVar, TypeVar
 
 import pytest
 from contextunity.core import ContextToken, ContextUnit, contextunit_pb2
@@ -59,6 +59,7 @@ from contextunity.router.modules.models.pool_executor import (
 )
 from contextunity.router.modules.models.registry import model_registry
 from contextunity.router.modules.models.types import (
+    BillingMode,
     FinalTextEvent,
     ModelBudgetExceededError,
     ModelRateLimitError,
@@ -1321,3 +1322,55 @@ async def test_standalone_budget_denies_before_provider_io(
         assert provider_calls == 0
         assert context.recorded_code is not None
         assert "ROUTER_MODEL_BUDGET_EXCEEDED" in (context.recorded_details or "")
+
+
+class _SubscriptionBudgetLLM(_GraphBudgetLLM):
+    """An unpriced subscription model: no catalog entry backs its identity."""
+
+    billing_mode: ClassVar[BillingMode] = "subscription"
+
+    def __init__(self) -> None:
+        BaseLLM.__init__(self, provider="claude-cli", model_name="unpriced")
+        self.calls = 0
+
+    async def _generate(self, request: ModelRequest) -> ModelResponse:
+        _ = request
+        self.calls += 1
+        usage = UsageStats(input_tokens=1, output_tokens=1, billing_mode="subscription")
+        return ModelResponse(text="ok", raw_provider=self.provider_info, usage=usage)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("max_input_tokens", "admitted"), [(1_000, True), (10, False)])
+async def test_subscription_skips_money_preflight_but_keeps_token_bounds(
+    monkeypatch: pytest.MonkeyPatch, max_input_tokens: int, admitted: bool
+) -> None:
+    """Level 3 money never blocks a subscription call; Level 1 tokens still do."""
+    recorder = _GraphRecorder(cost_micros=5)  # GraphRun money is already overspent
+    censor = _GraphCensor(
+        _GraphPolicy(max_input_tokens=max_input_tokens, max_cost_micros=0), recorder
+    )
+    monkeypatch.setattr(
+        "contextunity.router.service.mixins.execution.runtime_evidence_setup.get_active_router_censor",
+        lambda: censor,
+    )
+    gateway = ModelInvocationGateway(AgenticGuidancePolicy(default_agentic_guidance_release()))
+    model = _SubscriptionBudgetLLM()
+    manager = BudgetManager(0)
+    token = set_active_budget_manager(manager)
+    try:
+        call = gateway.generate(
+            model,
+            ModelRequest(parts=[TextPart(text="a bounded prompt")]),
+            context=ModelInvocationContext.platform_review_content(),
+            retry_policy=RetryPolicy(max_attempts=1),
+        )
+        if admitted:
+            assert (await call).telemetry.cost_micros is None
+        else:
+            with pytest.raises(ModelBudgetExceededError):
+                await call
+    finally:
+        reset_active_budget_manager(token)
+    assert model.calls == int(admitted)
+    assert (manager.spent_micros, manager.reserved_micros) == (0, 0)

@@ -26,6 +26,7 @@ from contextunity.core.sdk.types import (
 from .pricing import calculate_model_cost, get_model_price
 from .streaming import ModelStream
 from .types import (
+    BillingMode,
     ClassifierResponse,
     ModelBudgetExceededError,
     ModelCapabilities,
@@ -151,6 +152,7 @@ class BaseModel(ABC):
 
     model_type: ClassVar[ModelType]
     model_capabilities: ClassVar[frozenset[ModelCapability]] = frozenset()
+    billing_mode: ClassVar[BillingMode] = "api"
 
     def __init__(self, *, provider: str, model_name: str) -> None:
         """Set identity: build ``_model_key`` and ``_provider_info`` from provider/model_name."""
@@ -216,6 +218,8 @@ class BaseModel(ABC):
             ModelBudgetExceededError: If request modalities, pricing, tier, or
                 billed output bounds cannot be estimated before provider I/O.
         """
+        if self.billing_mode == "subscription":
+            return 0
         return estimate_model_request_cost(
             self.budget_model_key,
             self.provider_info.provider,

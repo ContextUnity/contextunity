@@ -86,7 +86,7 @@ class FakeArtifactClient:
         )
 
 
-def _runtime():
+def build_runtime():
     identity = ExecutionIdentity(
         tenant_id="tenant-a",
         principal_id="agent-a",
@@ -102,7 +102,7 @@ def _runtime():
     return identity, recorder
 
 
-def _attempt() -> InvocationAttempt:
+def build_attempt() -> InvocationAttempt:
     return InvocationAttempt(
         invocation_id=uuid4(),
         attempt_id=uuid4(),
@@ -111,7 +111,7 @@ def _attempt() -> InvocationAttempt:
     )
 
 
-def _record(attempt: InvocationAttempt) -> SafeModelTelemetryRecord:
+def build_record(attempt: InvocationAttempt) -> SafeModelTelemetryRecord:
     return SafeModelTelemetryRecord(
         invocation_id=attempt.invocation_id,
         attempt_id=attempt.attempt_id,
@@ -129,7 +129,7 @@ def _record(attempt: InvocationAttempt) -> SafeModelTelemetryRecord:
 
 @pytest.mark.asyncio
 async def test_capture_reserves_before_response_and_attaches_terminal_ref() -> None:
-    identity, recorder = _runtime()
+    identity, recorder = build_runtime()
     client = FakeArtifactClient()
     observer = BrainProtectedModelIOObserver(
         identity=identity,
@@ -140,7 +140,7 @@ async def test_capture_reserves_before_response_and_attaches_terminal_ref() -> N
             available=True,
         ),
     )
-    attempt = _attempt()
+    attempt = build_attempt()
 
     await observer.on_started(
         attempt,
@@ -148,7 +148,7 @@ async def test_capture_reserves_before_response_and_attaches_terminal_ref() -> N
     )
     assert len(client.reserved) == 1
     await observer.on_succeeded(
-        _record(attempt),
+        build_record(attempt),
         ModelResponse(
             text="world",
             raw_provider=ProviderInfo(
@@ -169,7 +169,7 @@ async def test_capture_reserves_before_response_and_attaches_terminal_ref() -> N
 
 @pytest.mark.asyncio
 async def test_redacted_external_projection_removes_pii_after_brain_finalize() -> None:
-    identity, recorder = _runtime()
+    identity, recorder = build_runtime()
     client = FakeArtifactClient()
     buffer = ModelIOProjectionBuffer()
     observer = BrainProtectedModelIOObserver(
@@ -183,14 +183,14 @@ async def test_redacted_external_projection_removes_pii_after_brain_finalize() -
         ),
         projection_buffer=buffer,
     )
-    attempt = _attempt()
+    attempt = build_attempt()
 
     await observer.on_started(
         attempt,
         ModelRequest(parts=[TextPart(text="email me at person@example.com")]),
     )
     await observer.on_succeeded(
-        _record(attempt),
+        build_record(attempt),
         ModelResponse(
             text="call +1 202 555 0147 from 192.168.1.10 or card 4111 1111 1111 1111",
             raw_provider=ProviderInfo(
@@ -224,7 +224,7 @@ async def test_redacted_external_projection_removes_pii_after_brain_finalize() -
 
 @pytest.mark.asyncio
 async def test_external_projection_over_profile_budget_is_omitted() -> None:
-    identity, recorder = _runtime()
+    identity, recorder = build_runtime()
     buffer = ModelIOProjectionBuffer()
     observer = BrainProtectedModelIOObserver(
         identity=identity,
@@ -238,11 +238,11 @@ async def test_external_projection_over_profile_budget_is_omitted() -> None:
         ),
         projection_buffer=buffer,
     )
-    attempt = _attempt()
+    attempt = build_attempt()
 
     await observer.on_started(attempt, ModelRequest(parts=[TextPart(text="hello")]))
     await observer.on_succeeded(
-        _record(attempt),
+        build_record(attempt),
         ModelResponse(
             text="world",
             raw_provider=ProviderInfo(
@@ -270,7 +270,7 @@ async def test_external_projection_over_profile_budget_is_omitted() -> None:
 async def test_required_secret_rejection_fails_before_client_and_closes_attempt(
     secret_text: str,
 ) -> None:
-    identity, recorder = _runtime()
+    identity, recorder = build_runtime()
     client = FakeArtifactClient()
     observer = BrainProtectedModelIOObserver(
         identity=identity,
@@ -282,7 +282,7 @@ async def test_required_secret_rejection_fails_before_client_and_closes_attempt(
             available=True,
         ),
     )
-    attempt = _attempt()
+    attempt = build_attempt()
 
     with pytest.raises(SecurityError, match="secret-like"):
         await observer.on_started(
