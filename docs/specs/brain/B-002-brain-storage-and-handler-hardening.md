@@ -29,7 +29,11 @@ owners:
 - tests/integration_inproc/brain/test_brain_handler_access.py
 - services/brain/src/contextunity/brain/storage/postgres/store/synapses.py
 - services/brain/src/contextunity/brain/storage/postgres/store/embedding_jobs_lease.py
+- services/brain/src/contextunity/brain/storage/postgres/store/embedding_jobs.py
+- services/brain/src/contextunity/brain/storage/sqlite/embedding_jobs.py
 - services/brain/tests/test_synapse_integrity.py
+- services/brain/tests/_factories/
+- services/brain/tests/
 - services/brain/src/contextunity/brain/storage/postgres/store/search.py
 - services/brain/tests/test_storage_search_parity.py
 - services/brain/src/contextunity/brain/
@@ -132,13 +136,16 @@ scope:
   - services/brain/src/contextunity/brain/storage/postgres/store/synapses.py
   - services/brain/src/contextunity/brain/storage/sqlite/synapses.py
   - services/brain/src/contextunity/brain/storage/postgres/store/embedding_jobs_lease.py
+  - services/brain/src/contextunity/brain/storage/postgres/store/embedding_jobs.py
+  - services/brain/src/contextunity/brain/storage/sqlite/embedding_jobs.py
+  - services/brain/src/contextunity/brain/storage/embedding_jobs.py
   - services/brain/tests/test_synapse_integrity.py
 status: planned
 invariants:
   - "INV-BRAIN-LEARNING-INTEGRITY"
 acceptance_criteria:
   - "B7 (handlers/synapses.py:87-135): GIVEN a Q update carrying a caller baseline or an unknown review_id WHEN applied THEN the update derives from the stored baseline, the ledger entry is append-only outside mutable metadata, and an unknown review_id is rejected."
-  - "B12 (RecordSynapse writes blackboard before validation; embedding jobs without an attempt cap; pending-limit race): GIVEN an invalid RecordSynapse WHEN handled THEN no blackboard row is written; GIVEN a permanently failing embedding job WHEN leased repeatedly THEN it stops at the attempt cap; GIVEN concurrent enqueues at the pending limit WHEN raced THEN the limit holds."
+  - "B12 (AUD-002 U2-028, U2-046 — RecordSynapse writes blackboard before validation; embedding jobs without an attempt cap; pending-limit race and duplicate idempotency_key conflict in both Postgres and SQLite): GIVEN an invalid RecordSynapse WHEN handled THEN no blackboard row is written; GIVEN concurrent enqueues at the pending limit or identical idempotency_key WHEN raced across connections THEN the limit holds and duplicate replay returns the winner with accepted=False instead of a unique constraint error."
   - "B3 (embedding_jobs_lease.py:205-223): GIVEN a source-managed cell whose embedding fails WHEN recorded THEN the job is marked failed with the real reason, not content_superseded, and is not retried forever."
 ```
 
@@ -177,6 +184,7 @@ contract_revision: 1
 depends_on:
   - brain-handler-authorization-closure
   - sqlite-runtime-and-search-parity
+  - brain-analytics-privacy-pool-and-pagination-parity
 tags: [default]
 scope:
   - services/brain/src/contextunity/brain/
@@ -187,6 +195,56 @@ invariants:
   - "INV-BRAIN-HANDLER-ACCESS-CHECKS"
 acceptance_criteria:
   - "B15 (MatchDuckDBPayload + brain.proto MatchDuckDB RPC, admin.py upsert_cell..., decay_synapses stub, duplicated validate_token_for_read/write, duplicate index DDL; brain-service.md lists storage/duckdb_store.py): GIVEN code_map_impact proving zero platform callers WHEN cleanup runs THEN those symbols, the RPC, and the duplicate DDL are removed, one token validator remains, and brain-service.md lists only live modules."
+```
+
+### task: brain-analytics-privacy-pool-and-pagination-parity
+
+```yaml
+task_ref: brain-analytics-privacy-pool-and-pagination-parity
+target: "Fix Brain AdminGetCells private cell preview leak (AUD-002 active U2-011), guard PostgresStoreBase._get_pool() with an asyncio.Lock and close the owned Postgres pool on serve() teardown/schema failure (AUD-002 active U2-051), and address the Brain side of cross-package analytics/storage defects: canonical cost_micros and security_flags.codes with UTC hour buckets and bounded SQLite queries (U2-068, U2-074, U2-093), and UUID::text PK index bypasses and id DESC pagination tie-breakers (U2-072, U2-078)"
+contract_revision: 1
+max_net_loc: 420
+depends_on:
+  - sqlite-runtime-and-search-parity
+tags: [default]
+scope:
+  - services/brain/src/contextunity/brain/service/handlers/admin.py
+  - services/brain/src/contextunity/brain/service/server.py
+  - services/brain/src/contextunity/brain/service/brain_service.py
+  - services/brain/src/contextunity/brain/service/composition.py
+  - services/brain/src/contextunity/brain/storage/postgres/store/admin.py
+  - services/brain/src/contextunity/brain/storage/postgres/store/base.py
+  - services/brain/src/contextunity/brain/storage/sqlite/admin_analytics_ops.py
+  - services/brain/src/contextunity/brain/storage/sqlite/admin_trace_ops.py
+  - services/brain/src/contextunity/brain/storage/sqlite/admin_memory_ops.py
+  - services/brain/tests/test_admin_analytics_parity.py
+status: planned
+invariants:
+  - "INV-BRAIN-HANDLER-ACCESS-CHECKS"
+  - "INV-BRAIN-SQLITE-PARITY"
+acceptance_criteria:
+  - "GIVEN v1 terminal traces with cost_micros and security_flags.codes, visibility='private' BrainCells, tied created_at pages, concurrent _get_pool() calls, and serve() shutdown/schema failure WHEN exercised across SQLite and PostgreSQL THEN AdminGetCells redacts/excludes private cells for non-owners, analytics report non-zero cost and security counts with UTC hour parity (0 hits on AUDIT-BRAIN-ANALYTICS-NO-LEGACY-TOTAL-COST, AUDIT-BRAIN-ANALYTICS-NO-LEGACY-SECURITY-EVENTS, AUDIT-BRAIN-SQLITE-HOUR-BUCKET-NO-MINUTES), pagination is deterministic via (created_at DESC, id DESC), PostgresStoreBase._get_pool() serializes lazy pool creation under an asyncio.Lock, and serve() always closes its owned storage pool on shutdown or startup schema failure (U2-051)."
+```
+
+### task: brain-unit-factories-and-matrices
+
+```yaml
+task_ref: brain-unit-factories-and-matrices
+target: "Extract repeated Brain storage/handler fakes and payload builders into typed services/brain/tests/_factories/ and consolidate redundant unit suites onto @pytest.mark.parametrize matrices (folded P-307 Brain slice)"
+contract_revision: 1
+max_net_loc: 300
+depends_on:
+  - brain-analytics-privacy-pool-and-pagination-parity
+  - brain-dead-code-and-duplicate-cleanup
+tags: [default]
+scope:
+  - services/brain/tests/_factories/
+  - services/brain/tests/
+status: planned
+invariants:
+  - "INV-BRAIN-SQLITE-PARITY"
+acceptance_criteria:
+  - "GIVEN repeated Brain storage/handler fakes across >=2 unit modules WHEN consolidated into typed _factories/ helpers (zero Any/cast) and @pytest.mark.parametrize matrices THEN all Brain lightweight pytest suites pass with zero lost edge cases."
 ```
 
 Removing `MatchDuckDB` from `brain.proto` breaks the Commerce extension client

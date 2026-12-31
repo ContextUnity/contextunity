@@ -55,4 +55,4 @@ In-process suites under `tests/integration_inproc/` enter through `RouterHarness
 
 - Extensions share the published bundle, trace, and project-auth setup helpers of the core platform. The published helper interface becomes a compatibility surface released in lockstep.
 - Static cross-layer test imports, literal raw gRPC calls in service and package suites, and production imports of `*.testing` fail closed under `acdd lint --categories arch,docs --severity error`.
-- `P-307` consolidates unit duplication.
+- Unit-test factory and matrix consolidation is distributed directly into the owning domain specs (`R-103`, `R-104`, `B-002`, `P-311`) rather than scheduled as a standalone cross-cutting test milestone.

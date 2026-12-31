@@ -11,6 +11,8 @@ release: '0.6'
 depends_on:
 - P-003
 - P-102
+- P-309
+- R-103
 guidance:
   hitl: pro
 owners:

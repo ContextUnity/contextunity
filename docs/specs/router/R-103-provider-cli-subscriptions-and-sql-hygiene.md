@@ -20,8 +20,11 @@ owners:
   - services/router/src/contextunity/router/modules/models/budget.py
   - services/router/src/contextunity/router/core/config/models.py
   - services/router/src/contextunity/router/cortex/compiler/platform_tools/helpers/sql.py
+  - services/router/src/contextunity/router/cortex/compiler/platform_tools/sql_visualizer.py
   - services/router/tests/models/
+  - services/router/tests/unit/_factories/
   - services/router/tests/unit/models/test_budget.py
+  - services/router/tests/unit/models/test_retry_executor.py
   - services/router/tests/unit/cortex/test_sql_validation.py
 invariants:
   - "INV-OPERATOR-LOCAL-ONLY: CLI subscription adapters (claude, codex, gemini) execute strictly in operator-local single-user loopback mode and fail closed in shared server, multi-tenant, or scheduled Worker deployments."
@@ -31,7 +34,8 @@ invariants:
 acceptance_criteria:
   - "AC-1: GIVEN the 1,573-LOC invocation_gateway.py monolith WHEN transport dispatch is extracted along cohesive domain seams THEN invocation_gateway.py drops below 900 prod LOC with zero accounting or stream regression across services/router/tests/models/."
   - "AC-2: GIVEN local developer mode with C0 router.yml models.cli_subscriptions.enabled=true (default false) WHEN ModelRegistry resolves a supported provider model THEN the CLI adapter streams normalized ModelStreamEvent items with billing_mode='subscription', cost_micros=None, and fails over to API candidates on ModelQuotaExhaustedError; GIVEN shared server, multi-tenant, or scheduled Worker deployment mode THEN resolution fails closed without spawning subprocesses."
-  - "AC-3: GIVEN an LLM-generated SQL string containing mutating DDL/DML keywords or exceeding the configured query length cap WHEN validate_sql_syntax runs THEN validation rejects it while valid SELECT/WITH CTE analytical queries pass."
+  - "AC-3: GIVEN an LLM-generated SQL string containing mutating DDL/DML keywords or exceeding the configured query length cap WHEN validate_sql_syntax runs THEN validation rejects it while valid SELECT/WITH CTE analytical queries pass, and sql_visualizer bounds rows before serialization with explicit truncation metadata instead of slicing serialized JSON (AUD-002 U2-097; 0 hits on ARCH-JSON-NO-SERIALIZED-SLICE in sql_visualizer.py)."
+  - "AC-4: GIVEN repeated Router model/budget/retry fakes and scenarios in services/router/tests/unit/models/ (test_budget.py, test_retry_executor.py) WHEN consolidated onto typed services/router/tests/unit/_factories/ and @pytest.mark.parametrize matrices THEN all model unit suites pass with zero lost edge cases (folded from retired P-307)."
 required_skills:
   - acdd
   - contract-planning
@@ -126,17 +130,40 @@ subtasks:
 
 ```yaml
 task_ref: sql-readonly-defense-hardening
-target: "Harden validate_sql_syntax with case-insensitive word-boundary DDL/DML keyword blocklist and configurable query length cap"
+target: "Harden validate_sql_syntax with case-insensitive word-boundary DDL/DML keyword blocklist and configurable query length cap, and replace serialized JSON slicing in sql_visualizer.py with structured pre-serialization bounding (AUD-002 U2-097)"
 contract_revision: 1
-max_net_loc: 180
+max_net_loc: 220
 depends_on: []
 tags: [default]
 scope:
   - services/router/src/contextunity/router/cortex/compiler/platform_tools/helpers/sql.py
+  - services/router/src/contextunity/router/cortex/compiler/platform_tools/sql_visualizer.py
   - services/router/tests/unit/cortex/test_sql_validation.py
 status: planned
 invariants:
   - "INV-SQL-READONLY-DEFENSE"
 acceptance_criteria:
   - "GIVEN an LLM-generated SQL string containing DDL/DML keywords (DROP, TRUNCATE, ALTER, INSERT, UPDATE, DELETE, CREATE, GRANT, REVOKE) or exceeding the configured length cap WHEN validate_sql_syntax runs THEN validation rejects it while valid SELECT/WITH CTE analytical queries pass."
+  - "GIVEN large SQL result sets in sql_visualizer.py WHEN formatted THEN rows are bounded before JSON serialization with explicit truncated metadata and 0 hits on ARCH-JSON-NO-SERIALIZED-SLICE."
+```
+
+### task: router-models-unit-factories-and-matrices
+
+```yaml
+task_ref: router-models-unit-factories-and-matrices
+target: "Extract shared typed Router model fakes/builders into services/router/tests/unit/_factories/ and consolidate test_budget.py (1,323 LOC) and test_retry_executor.py (859 LOC) onto @pytest.mark.parametrize matrices (folded P-307 Router models slice)"
+contract_revision: 1
+max_net_loc: 320
+depends_on:
+  - provider-cli-subscription-adapters
+tags: [default]
+scope:
+  - services/router/tests/unit/_factories/
+  - services/router/tests/unit/models/test_budget.py
+  - services/router/tests/unit/models/test_retry_executor.py
+status: planned
+invariants:
+  - "INV-STREAM-NORMALIZATION"
+acceptance_criteria:
+  - "GIVEN repeated fakes and scenarios in test_budget.py and test_retry_executor.py WHEN consolidated onto typed _factories/ helpers (>= 2 callers, zero Any/cast) and @pytest.mark.parametrize matrices THEN all model unit tests pass with zero lost edge cases and zero syntax.weakened_assertion regressions."
 ```

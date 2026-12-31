@@ -343,8 +343,8 @@ category: typing
 severity: low
 status: active
 discovered_at: "2026-12-29"
-owner_spec: P-309
-owner_task: cli-and-django-parity-fixes
+owner_spec: P-310
+owner_task: django-mcp-auth-and-jsonrpc-hardening
 affected_paths:
   - packages/django/README.md
   - packages/django/tests/test_tools_mcp_server.py

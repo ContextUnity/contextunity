@@ -32,9 +32,13 @@ owners:
   - packages/cli/src/contextunity/cli/commands/agent.py
   - tests/integration_inproc/test_tenant_agent_memory_commands.py
   - tests/integration_inproc/test_agent_run_admission_commands.py
-  - packages/django/README.md
-  - packages/django/tests/test_tools_mcp_server.py
   - services/router/tests/unit/cortex/test_brain_read_control_plane.py
+  - services/router/tests/unit/cortex/test_node_executors_agent.py
+  - services/router/tests/unit/tools/test_sql.py
+  - services/shield/tests/firewall/test_shield.py
+  - services/shield/tests/firewall/test_firewall_evasion.py
+  - packages/core/tests/sdk/test_sync_bridge.py
+  - docs/architecture/testing-standards.md
   - tests/integration_inproc/router_shield_client_grpc_support.py
   - tests/integration_inproc/test_braincell_canonical_surface_inproc.py
   - services/router/tests/unit/cortex/test_prompt_source.py
@@ -63,9 +67,9 @@ invariants:
   - "INV-INFRA-AUTHENTICATED-STORES: Temporal, Redis, and PostgreSQL deployment roles enforce authenticated TLS using CA-signed per-host client and store server certificates with sslmode=verify-full for PostgreSQL."
 acceptance_criteria:
   - "AC-1 (DEF-016, DEF-018): GIVEN a manifest with prompt_ref and prompt_variants_ref WHEN register_and_start runs on the packaged example with Shield enabled and disabled THEN validation succeeds without extra-field errors, all prompts and variants copy to Shield and are stripped from the Router bundle when Shield is enabled, and built contextunity-core wheels contain contextunity/core/py.typed."
-  - "AC-2 (DEF-011, DEF-017): GIVEN a compiled Router graph with runtime_evidence_v1 enabled and disabled WHEN StreamAgent executes THEN each node transitions once without INVALID_ARGUMENT; GIVEN an unauthenticated ToolExecutorStream call on an interceptor-less server THEN no tracked stream leaks into drain_all."
-  - "AC-3 (DEF-009, DEF-010, DEF-019): GIVEN Brain disabled WHEN contextunity memory synapses record|query run THEN exit code 1 and config remedy render cleanly (un-xfailing P-306 rows); agent run refusal names --token-file; packages/django/README.md documents unauthenticated GET /health accurately and test_tools_mcp_server.py has zero type: ignore suppressions."
-  - "AC-4 (DEF-012..DEF-015): GIVEN local test gate, in-proc suites, and live Router tests WHEN executed under load or with guards mutated THEN wall-clock flakes are replaced by structural bounds, all 4 security tests fail when their guard is removed, local Router lane runs the 11 in-proc Router cases, test_gate_live.py passes Compose env to ps/port, live tests clean up Redis db 15 keys, and RouterHarness/conftest clears graph_registry and _brain_clients."
+  - "AC-2 (DEF-011, DEF-017, AUD-002 U2-059): GIVEN a compiled Router graph with runtime_evidence_v1 enabled and disabled WHEN StreamAgent executes THEN each node transitions once without INVALID_ARGUMENT; GIVEN an unauthenticated ToolExecutorStream call or a post-auth reader AbortError (e.g. duplicate executor_ready) THEN unconditional cleanup unregisters the executor and untracks the stream with zero leaks into drain_all."
+  - "AC-3 (DEF-009, DEF-010): GIVEN Brain disabled WHEN contextunity memory synapses record|query run THEN exit code 1 and config remedy render cleanly (un-xfailing P-306 rows); agent run refusal names --token-file."
+  - "AC-4 (DEF-012..DEF-015, AUD-002 U2-062): GIVEN local test gate, in-proc suites, and live Router tests WHEN executed under load or with guards mutated THEN all wall-clock upper-bound flakes are replaced by structural bounds (0 hits on ARCH-TEST-NO-WALL-CLOCK-UPPER-BOUND), all 4 security tests fail when their guard is removed, local Router lane runs the 11 in-proc Router cases, test_gate_live.py passes Compose env to ps/port, live tests clean up Redis db 15 keys, RouterHarness/conftest clears graph_registry and _brain_clients, and docs/architecture/testing-standards.md aligns with TESTS.md."
   - "AC-5 (DEF-007, DEF-008): GIVEN infrastructure/scripts/generate-certs.sh, inventory postgres_dsn, and Ansible roles (temporal, postgres, redis, cu_service) WHEN certificates are generated and deployment templates rendered THEN per-host client certs, Redis SAN cert, and PostgreSQL CA cert are issued, inventory postgres_dsn enforces sslmode=verify-full, Temporal runs temporal-server with frontend mTLS/auth rather than start-dev, and worker.yml.j2 sets temporal_tls_enabled and CA/client cert paths."
 required_skills:
   - acdd
@@ -78,14 +82,14 @@ required_skills:
 
 ## Outcome and Purpose
 
-Close all 13 open workspace findings in [AUD-001](../audit/AUD-001-platform-deferred-defects.md)
-(`DEF-007` through `DEF-019`) in one dependency-free `0.6` slice with strictly
-disjoint task scopes so Wave 0 specs (`P-001`, `R-103`, `P-309`) run in parallel
-without file collisions. (`DEF-006` belongs to external consumer repositories.)
+Close 12 open workspace findings in [AUD-001](../audit/AUD-001-platform-deferred-defects.md)
+(`DEF-007` through `DEF-018`) in one dependency-free `0.6` slice with strictly
+disjoint task scopes so Wave 0 specs (`P-001`, `R-103`, `P-309`, `P-310`, `F-003`) run in parallel
+without file collisions. (`DEF-006` belongs to external consumer repositories; `DEF-019` lives in `P-310` alongside Django MCP hardening.)
 
 ## Quantified Baseline and Target
 
-- Open workspace findings in `AUD-001` (`DEF-007..DEF-019`): **`13` active -> `0` active** (flipped to `completed` at `handoff`).
+- Open workspace findings in `AUD-001` (`DEF-007..DEF-018`): **`12` active -> `0` active** (flipped to `completed` at `handoff`).
 - `contextunity-core` wheel `py.typed` marker (`DEF-018`): **`0` -> `1` (`contextunity/core/py.typed`)**, verified in `test_core_testing_distribution_contract.py`.
 - `StreamAgent` compiled-graph in-process tests with `runtime_evidence_v1` on/off (`DEF-017`): **`0` -> `>= 2` passing cases**.
 - Strict `xfail` rows in `test_default_off_brain_feature_exits_with_config_remedy` (`DEF-009`): **`2` xfails -> `0` xfails**.
@@ -141,7 +145,7 @@ follow-up once `py.typed` ships.
 
 ```yaml
 task_ref: router-stream-auth-and-evidence-replay
-target: "Check auth before track_stream in ToolExecutorStream (DEF-011) and deduplicate end/error events in StreamAgent tracer replay under runtime_evidence_v1 (DEF-017)"
+target: "Check auth before track_stream in ToolExecutorStream (DEF-011), guarantee unconditional unregister/untrack on post-auth reader AbortError (AUD-002 U2-059), and deduplicate end/error events in StreamAgent tracer replay under runtime_evidence_v1 (DEF-017)"
 contract_revision: 1
 max_net_loc: 280
 depends_on: []
@@ -157,6 +161,7 @@ invariants:
   - "INV-STREAM-LIFECYCLE-IDEMPOTENT"
 acceptance_criteria:
   - "GIVEN an unauthenticated ToolExecutorStream call reaching the handler without RouterPermissionInterceptor WHEN it aborts THEN no entry remains in the process-wide stream manager and the per-test manager workaround in test_router_stream_executors_inproc.py is removed."
+  - "GIVEN an authenticated, registered ToolExecutorStream where the reader aborts (e.g. duplicate executor_ready raising grpc.aio.AbortError) WHEN the stream exits THEN unconditional cleanup unregisters the executor and untracks the stream so no disconnected executor remains registered (AUD-002 U2-059)."
   - "GIVEN a compiled Router graph executed via StreamAgent with runtime_evidence_v1 enabled and disabled WHEN streamed in-process THEN each node start/end/error transitions once and StreamAgent completes cleanly without INVALID_ARGUMENT."
 ```
 
@@ -168,9 +173,9 @@ has zero overlap.
 
 ```yaml
 task_ref: cli-and-django-parity-fixes
-target: "Register memory synapses with FeatureGateGroup (DEF-009), fix agent run --token-file refusal text (DEF-010), and close P-308 Django README/test-typing tails (DEF-019)"
+target: "Register memory synapses with FeatureGateGroup (DEF-009) and fix agent run --token-file refusal text (DEF-010)"
 contract_revision: 1
-max_net_loc: 180
+max_net_loc: 150
 depends_on: []
 tags: [default]
 scope:
@@ -179,30 +184,33 @@ scope:
   - packages/cli/src/contextunity/cli/commands/agent.py
   - tests/integration_inproc/test_tenant_agent_memory_commands.py
   - tests/integration_inproc/test_agent_run_admission_commands.py
-  - packages/django/README.md
-  - packages/django/tests/test_tools_mcp_server.py
 status: planned
 invariants:
   - "INV-CLI-FEATURE-GATE-PARITY"
 acceptance_criteria:
   - "GIVEN Brain disabled WHEN contextunity memory synapses record and query execute THEN FeatureGateGroup exits with code 1 and names the enabling config key, with both P-306 strict xfail marks removed."
   - "GIVEN an operator platform-bound refusal in agent run WHEN rendered THEN both the refusal message and _local_execution_client docstring name --token-file and test_agent_run_admission_commands.py asserts it."
-  - "GIVEN packages/django/README.md and test_tools_mcp_server.py WHEN reviewed and linted THEN GET /health is documented as unauthenticated while POST <mount_path> enforces auth, and auth_verifier is explicitly typed with zero type: ignore suppressions."
 ```
 
-Close `DEF-009`, `DEF-010`, and `DEF-019`.
+Close `DEF-009` and `DEF-010`. (`DEF-019` moved to `P-310` so Django MCP tests and README evolve atomically with `P-310`'s auth hardening.)
 
 ### task: test-hygiene-security-coverage-and-gate-lanes
 
 ```yaml
 task_ref: test-hygiene-security-coverage-and-gate-lanes
-target: "Eliminate wall-clock test flakes (DEF-012), harden 4 mutation-surviving security tests (DEF-013), fix test_gate lanes/Postgres env/Redis live cleanup (DEF-014), and clear leaked Router process state in in-proc teardown (DEF-015)"
+target: "Eliminate all wall-clock test flakes (DEF-012, AUD-002 U2-062), harden 4 mutation-surviving security tests (DEF-013), fix test_gate lanes/Postgres env/Redis live cleanup (DEF-014), clear leaked Router process state in in-proc teardown (DEF-015), and reconcile docs/architecture/testing-standards.md"
 contract_revision: 1
-max_net_loc: 380
+max_net_loc: 420
 depends_on: []
 tags: [default]
 scope:
   - services/router/tests/unit/cortex/test_brain_read_control_plane.py
+  - services/router/tests/unit/cortex/test_node_executors_agent.py
+  - services/router/tests/unit/tools/test_sql.py
+  - services/shield/tests/firewall/test_shield.py
+  - services/shield/tests/firewall/test_firewall_evasion.py
+  - packages/core/tests/sdk/test_sync_bridge.py
+  - docs/architecture/testing-standards.md
   - tests/integration_inproc/router_shield_client_grpc_support.py
   - tests/integration_inproc/test_braincell_canonical_surface_inproc.py
   - services/router/tests/unit/cortex/test_prompt_source.py

@@ -10,6 +10,7 @@ services:
 release: '0.6'
 depends_on:
 - P-001
+- P-310
 guidance:
   hitl: pro
 owners:
@@ -65,6 +66,7 @@ target: "Bound verifier-key and session-token caches with TTL and negative cachi
 contract_revision: 1
 depends_on:
   - P-001:shield-uuid-session-authority
+  - P-310:django-asgi-wsgi-lifespan-and-bounded-reads
 tags: [default]
 scope:
   - packages/core/src/contextunity/core/security/backend_resolver.py

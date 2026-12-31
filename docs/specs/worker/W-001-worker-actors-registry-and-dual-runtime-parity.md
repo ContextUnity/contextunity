@@ -20,8 +20,14 @@ owners:
 - services/worker/src/contextunity/worker/config.py
 - services/worker/src/contextunity/worker/core/registry.py
 - services/worker/src/contextunity/worker/workflow_rpcs.py
+- services/worker/src/contextunity/worker/local.py
+- services/worker/src/contextunity/worker/service.py
+- services/worker/src/contextunity/worker/trace_artifact_archive.py
+- services/worker/src/contextunity/worker/server.py
+- services/worker/src/contextunity/worker/core/worker.py
 - services/worker/src/contextunity/worker/jobs/synapse_aging.py
 - services/worker/tests/test_durable_run_record.py
+- services/worker/tests/test_server_lifecycle.py
 - services/worker/tests/test_worker_registry.py
 - services/worker/tests/test_synapse_aging_job.py
 - services/worker/tests/test_huey_schedules.py
@@ -61,14 +67,21 @@ tags: [default]
 scope:
   - packages/core/src/contextunity/core/sdk/worker_records.py
   - services/worker/src/contextunity/worker/engines/
+  - services/worker/src/contextunity/worker/local.py
+  - services/worker/src/contextunity/worker/service.py
+  - services/worker/src/contextunity/worker/trace_artifact_archive.py
+  - services/worker/src/contextunity/worker/server.py
+  - services/worker/src/contextunity/worker/core/worker.py
   - services/worker/src/contextunity/worker/workflow_rpcs.py
   - services/worker/tests/test_durable_run_record.py
+  - services/worker/tests/test_server_lifecycle.py
 status: planned
 invariants:
   - "INV-WORKER-DURABLE-RUN-RECORD"
 acceptance_criteria:
   - "GIVEN a workflow executed on PATH L (HueyEngine) WHEN the Worker process restarts and GetTaskStatus is queried or execution resumes THEN durable WorkflowRunRecord returns the true terminal or active status with optimistic CAS transition safety, sets resumed_from_interruption=true and increments recovery_count with recovery_reason per ADR-0008, and never falls back to 'unknown' or presents recovery as uninterrupted execution."
-  - "W4 (huey_engine.py is not Huey: inline execution, non-idempotent, dead get_huey; local/prod parity gap): GIVEN PATH L WHEN a workflow is started twice with one idempotency key THEN it runs once through a real queued executor with durable state, and get_huey is removed or used."
+  - "W4 + AUD-002 U2-054 (huey_engine.py is not Huey: inline execution, non-idempotent, dead get_huey; local/prod parity gap): GIVEN PATH L WHEN a workflow is started twice with one idempotency key THEN it runs once through a real queued executor with durable state, and get_huey is removed or used."
+  - "AUD-002 U2-042, U2-045, and Worker side of cross-package U2-012: GIVEN Worker S3 archive key construction, Temporal client initialization under cancellation, or a single Temporal queue poller raising/exiting WHEN exercised THEN path traversal and insecure rediss fallback fail closed, cancelled Temporal init releases its lock cleanly, and sibling pollers are cancelled and awaited before run_workers returns."
 subtasks:
   - subtask_ref: workflow-run-record-store
     title: "Add typed CAS-versioned WorkflowRunRecord schema (including ADR-0008 resumed_from_interruption/recovery_count/recovery_reason) and durable SQLite/PostgreSQL status store for PATH L"

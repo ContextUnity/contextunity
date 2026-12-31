@@ -9,6 +9,7 @@ services:
 release: '0.6'
 depends_on:
 - P-001
+- P-309
 guidance:
   hitl: pro
 owners:
@@ -70,7 +71,8 @@ Authority: [shield service](../../architecture/shield-service.md),
 task_ref: scan-input-bounds-and-severity-policy
 target: "Cap scan input size, move regex scanning off the event loop with linear-time patterns, and block by configured severity threshold"
 contract_revision: 1
-depends_on: []
+depends_on:
+  - P-309:test-hygiene-security-coverage-and-gate-lanes
 tags: [default]
 scope:
   - services/shield/src/contextunity/shield/firewall/
@@ -80,6 +82,7 @@ invariants:
   - "INV-SHIELD-SCAN-BOUNDED"
 acceptance_criteria:
   - "S4 (Scan: no input size cap, quadratic regexes on the event loop, any flag even MEDIUM blocks): GIVEN an input over the size cap WHEN scanned THEN it is rejected with INVALID_ARGUMENT; GIVEN an adversarial input for the previous quadratic patterns WHEN scanned THEN scan time stays linear and other requests keep being served; GIVEN a MEDIUM finding under a HIGH threshold WHEN evaluated THEN the request passes with the finding reported."
+  - "AUD-002 U2-101 (firewall/pii.py fail-open and raw yaml.safe_load): GIVEN malformed PII YAML, regex compilation failure, or missing Presidio dependency WHEN PIIValidator loads or scans THEN it fails closed via contextunity.core.parsing.yaml_load with 0 hits on AUDIT-PARSING-YAML-SAFE-LOAD-SINGLE-OWNER."
 ```
 
 ### task: pki-bootstrap-and-policy-sync-hardening
@@ -109,12 +112,13 @@ acceptance_criteria:
 
 ```yaml
 task_ref: secret-store-atomicity-and-admin-input
-target: "Make SQLite secret put and rotate atomic, enforce minimum strength for HMAC resets, and read admin tokens and secrets from files or stdin"
+target: "Make SQLite secret put and rotate atomic, offload sync SQLite secret operations off the Shield event loop (AUD-002 U2-040), remove secret value previews from Shield handler logs (Shield side of cross-package U2-001), enforce minimum strength for HMAC resets, and read admin tokens and secrets from files or stdin"
 contract_revision: 1
 depends_on: []
 tags: [default]
 scope:
   - services/shield/src/contextunity/shield/secrets/sqlite_store.py
+  - services/shield/src/contextunity/shield/service/handlers/secrets.py
   - services/shield/src/contextunity/shield/cli.py
   - services/shield/src/contextunity/shield/admin.py
   - services/shield/tests/test_secrets_sqlite.py
@@ -123,7 +127,8 @@ status: planned
 invariants:
   - "INV-SHIELD-STORE-ATOMIC"
 acceptance_criteria:
-  - "S7 (secrets/sqlite_store.py put/rotate not atomic): GIVEN a failure between the write and the version bump WHEN put or rotate runs THEN the store holds either the old or the new version, never a partial one."
+  - "S7 + AUD-002 U2-040 (secrets/sqlite_store.py put/rotate not atomic and sync sqlite3 inside async def): GIVEN a failure between the write and version invalidation or a concurrent writer holding SQLite lock WHEN put or rotate runs THEN the store commits atomically on a worker thread with 0 hits on AUDIT-SHIELD-NO-SYNC-SQLITE-IN-ASYNC."
+  - "AUD-002 U2-001 (handlers/secrets.py logs safe_log_value(value)): GIVEN put_secret WHEN invoked THEN only path, tenant, and value length are logged with 0 hits on ARCH-SHIELD-NO-SECRET-VALUE-IN-LOG."
   - "S8 (reset_hmac accepts a 1-character secret; admin tokens on argv): GIVEN reset_hmac with a secret below the minimum length or entropy WHEN invoked THEN it is rejected; admin commands take tokens and secrets from a file or stdin only."
 ```
 
@@ -157,6 +162,7 @@ task_ref: rpc-error-status-and-dead-module-removal
 target: "Return gRPC status codes instead of in-band error payloads, delete Shield modules with no request-path caller, remove inert config fields, fix the GetStats version, and correct the stale shield.proto Encrypt/Decrypt comment"
 contract_revision: 1
 depends_on:
+  - scan-input-bounds-and-severity-policy
   - pki-bootstrap-and-policy-sync-hardening
   - master-key-purpose-separation
 tags: [default]

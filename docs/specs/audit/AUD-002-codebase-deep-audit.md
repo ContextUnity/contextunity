@@ -189,8 +189,10 @@ lint_guard:
 finding_id: U2-006
 category: security
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: P-310
+owner_task: django-mcp-auth-and-jsonrpc-hardening
 affected_paths:
   - packages/django/src/contextunity/django/tools/mcp_server.py
   - packages/django/src/contextunity/django/tools/auth.py
@@ -213,8 +215,10 @@ lint_guard:
 finding_id: U2-007
 category: security
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: P-310
+owner_task: django-mcp-auth-and-jsonrpc-hardening
 affected_paths:
   - packages/django/src/contextunity/django/tools/auth.py
   - packages/django/src/contextunity/django/management/commands/cu_tools.py
@@ -241,8 +245,10 @@ lint_guard:
 finding_id: U2-008
 category: security
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: F-003
+owner_task: forge-http-auth-revocation-and-sri
 affected_paths:
   - services/forge/src/contextunity/forge/auth/middleware.py
   - services/forge/src/contextunity/forge/auth/operator_bearer.py
@@ -297,8 +303,10 @@ lint_guard:
 finding_id: U2-010
 category: security
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: R-104
+owner_task: router-outbound-ssrf-fault-spool-and-async-hardening
 affected_paths:
   - services/router/src/contextunity/router/service/interceptors.py
   - services/router/src/contextunity/router/service/mixins/fault_spool.py
@@ -324,8 +332,10 @@ lint_guard:
 finding_id: U2-011
 category: security
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: B-002
+owner_task: brain-analytics-privacy-pool-and-pagination-parity
 affected_paths:
   - services/brain/src/contextunity/brain/storage/postgres/store/admin.py
   - services/brain/src/contextunity/brain/storage/sqlite/admin_memory_ops.py
@@ -411,8 +421,10 @@ lint_guard:
 finding_id: U2-014
 category: security
 severity: medium
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: F-003
+owner_task: forge-http-auth-revocation-and-sri
 affected_paths:
   - services/forge/src/contextunity/forge/dashboard/templates/base.html
   - services/forge/src/contextunity/forge/dashboard/templates/dashboard/grid_templates/agent_hierarchy_body.html
@@ -806,6 +818,7 @@ category: concurrency
 severity: high
 status: active
 discovered_at: "2026-12-31"
+owner_task: synapse-blackboard-and-embedding-integrity
 owner_spec: B-002
 affected_paths:
   - services/brain/src/contextunity/brain/service/handlers/embedding.py
@@ -834,11 +847,12 @@ lint_guard:
 finding_id: U2-029
 category: reliability
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: P-311
+owner_task: core-grpc-drain-bulkhead-and-health-probes
 affected_paths:
   - packages/core/src/contextunity/core/grpc_utils.py
-  - services/brain/src/contextunity/brain/service/server.py
 locations:
   - packages/core/src/contextunity/core/grpc_utils.py:531
   - packages/core/src/contextunity/core/grpc_utils.py:538
@@ -860,8 +874,10 @@ lint_guard:
 finding_id: U2-030
 category: concurrency
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: P-310
+owner_task: django-async-dispatcher-and-outcome-contract
 affected_paths:
   - packages/django/src/contextunity/django/tools/dispatcher.py
   - packages/django/src/contextunity/django/tools/mcp_server.py
@@ -887,6 +903,7 @@ category: concurrency
 severity: high
 status: active
 discovered_at: "2026-12-31"
+owner_task: runtime-resource-bounds
 owner_spec: R-104
 affected_paths:
   - services/router/src/contextunity/router/service/stream_executors.py
@@ -915,6 +932,7 @@ category: reliability
 severity: high
 status: active
 discovered_at: "2026-12-31"
+owner_task: registration-lifecycle-integrity
 owner_spec: R-104
 affected_paths:
   - services/router/src/contextunity/router/service/mixins/persistence.py
@@ -945,6 +963,7 @@ category: concurrency
 severity: high
 status: active
 discovered_at: "2026-12-31"
+owner_task: registration-lifecycle-integrity
 owner_spec: R-104
 affected_paths:
   - services/router/src/contextunity/router/service/server.py
@@ -969,8 +988,10 @@ lint_guard:
 finding_id: U2-034
 category: reliability
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: P-311
+owner_task: core-sdk-election-failover-and-bootstrap-isolation
 affected_paths:
   - packages/core/src/contextunity/core/sdk/bootstrap/api.py
   - packages/core/src/contextunity/core/sdk/bootstrap/election.py
@@ -1003,8 +1024,10 @@ lint_guard:
 finding_id: U2-035
 category: concurrency
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: R-104
+owner_task: router-outbound-ssrf-fault-spool-and-async-hardening
 affected_paths:
   - services/router/src/contextunity/router/cortex/compiler/platform_tools/ingest.py
 locations:
@@ -1034,8 +1057,10 @@ lint_guard:
 finding_id: U2-036
 category: concurrency
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: R-104
+owner_task: router-outbound-ssrf-fault-spool-and-async-hardening
 affected_paths:
   - services/router/src/contextunity/router/modules/tools/security_tools.py
   - services/router/src/contextunity/router/service/shield_client.py
@@ -1237,8 +1262,10 @@ lint_guard:
 finding_id: U2-041
 category: concurrency
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: R-104
+owner_task: router-outbound-ssrf-fault-spool-and-async-hardening
 affected_paths:
   - services/router/src/contextunity/router/cortex/shadower/masking/store.py
 locations:
@@ -1261,8 +1288,10 @@ lint_guard:
 finding_id: U2-042
 category: concurrency
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: W-001
+owner_task: durable-workflow-run-record-and-huey-parity
 affected_paths:
   - services/worker/src/contextunity/worker/engines/temporal_engine.py
 locations:
@@ -1286,8 +1315,10 @@ lint_guard:
 finding_id: U2-043
 category: reliability
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: P-310
+owner_task: django-asgi-wsgi-lifespan-and-bounded-reads
 affected_paths:
   - packages/django/src/contextunity/django/asgi.py
   - packages/django/src/contextunity/django/client.py
@@ -1319,8 +1350,10 @@ lint_guard:
 finding_id: U2-044
 category: reliability
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: P-311
+owner_task: core-discovery-scan-and-heartbeat-reclaim
 affected_paths:
   - packages/core/src/contextunity/core/discovery/services.py
 locations:
@@ -1343,8 +1376,10 @@ lint_guard:
 finding_id: U2-045
 category: reliability
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: W-001
+owner_task: durable-workflow-run-record-and-huey-parity
 affected_paths:
   - services/worker/src/contextunity/worker/server.py
   - services/worker/src/contextunity/worker/core/worker.py
@@ -1372,13 +1407,13 @@ lint_guard:
 finding_id: U2-046
 category: correctness
 severity: medium
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: B-002
+owner_task: synapse-blackboard-and-embedding-integrity
 affected_paths:
   - services/brain/src/contextunity/brain/storage/embedding_jobs.py
-  - services/brain/src/contextunity/brain/storage/postgres/_schema_cells_catalog.py
   - services/brain/src/contextunity/brain/storage/postgres/store/embedding_jobs.py
-  - services/brain/src/contextunity/brain/storage/sqlite/_schema_core_catalog.py
   - services/brain/src/contextunity/brain/storage/sqlite/embedding_jobs.py
 locations:
   - services/brain/src/contextunity/brain/storage/postgres/store/embedding_jobs.py:94
@@ -1403,12 +1438,12 @@ lint_guard:
 finding_id: U2-047
 category: concurrency
 severity: medium
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: P-311
+owner_task: core-grpc-drain-bulkhead-and-health-probes
 affected_paths:
   - packages/core/src/contextunity/core/concurrency.py
-  - services/brain/src/contextunity/brain/service/read_bulkhead.py
-  - services/router/src/contextunity/router/cortex/brain_reads/bulkhead.py
 locations:
   - packages/core/src/contextunity/core/concurrency.py:187
   - packages/core/src/contextunity/core/concurrency.py:196
@@ -1429,12 +1464,12 @@ lint_guard:
 finding_id: U2-048
 category: concurrency
 severity: medium
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: P-311
+owner_task: core-grpc-drain-bulkhead-and-health-probes
 affected_paths:
   - packages/core/src/contextunity/core/service_health/reader.py
-  - packages/cli/src/contextunity/cli/tui/app.py
-  - packages/cli/src/contextunity/cli/service_health.py
 locations:
   - packages/core/src/contextunity/core/service_health/reader.py:223
   - packages/core/src/contextunity/core/service_health/reader.py:226
@@ -1457,11 +1492,12 @@ lint_guard:
 finding_id: U2-049
 category: correctness
 severity: medium
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: P-310
+owner_task: django-asgi-wsgi-lifespan-and-bounded-reads
 affected_paths:
   - packages/django/src/contextunity/django/asgi.py
-  - packages/core/src/contextunity/core/sdk/client.py
   - packages/django/src/contextunity/django/wsgi.py
 locations:
   - packages/django/src/contextunity/django/asgi.py:49
@@ -1487,8 +1523,10 @@ lint_guard:
 finding_id: U2-050
 category: correctness
 severity: medium
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: F-003
+owner_task: forge-prefs-rollback-and-honest-charts
 affected_paths:
   - services/forge/src/contextunity/forge/dashboard/host.py
   - services/forge/src/contextunity/forge/dashboard/render.py
@@ -1514,8 +1552,10 @@ lint_guard:
 finding_id: U2-051
 category: reliability
 severity: medium
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: B-002
+owner_task: brain-analytics-privacy-pool-and-pagination-parity
 affected_paths:
   - services/brain/src/contextunity/brain/service/server.py
   - services/brain/src/contextunity/brain/storage/postgres/store/base.py
@@ -1608,8 +1648,10 @@ lint_guard:
 finding_id: U2-054
 category: concurrency
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: W-001
+owner_task: durable-workflow-run-record-and-huey-parity
 affected_paths:
   - services/worker/src/contextunity/worker/engines/huey_engine.py
   - services/worker/src/contextunity/worker/local.py
@@ -1769,12 +1811,13 @@ lint_guard:
 finding_id: U2-059
 category: correctness
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: P-309
+owner_task: router-stream-auth-and-evidence-replay
 affected_paths:
   - services/router/src/contextunity/router/service/mixins/stream.py
   - tests/integration_inproc/test_router_stream_executors_inproc.py
-  - services/router/src/contextunity/router/service/stream_executors.py
 locations:
   - services/router/src/contextunity/router/service/mixins/stream.py:90
   - services/router/src/contextunity/router/service/mixins/stream.py:92
@@ -1849,8 +1892,10 @@ lint_guard:
 finding_id: U2-062
 category: reliability
 severity: medium
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: P-309
+owner_task: test-hygiene-security-coverage-and-gate-lanes
 affected_paths:
   - services/shield/tests/firewall/test_shield.py
   - services/shield/tests/firewall/test_firewall_evasion.py
@@ -1990,15 +2035,12 @@ lint_guard:
 finding_id: U2-067
 category: platform
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: P-311
+owner_task: core-packaging-floors-httpx-and-unit-matrices
 affected_paths:
   - packages/core/pyproject.toml
-  - packages/core/src/contextunity/core/__init__.py
-  - packages/core/src/contextunity/core/brain_pb2.py
-  - packages/core/src/contextunity/core/brain_pb2_grpc.py
-  - packages/core/src/contextunity/core/contextunit_pb2.py
-  - packages/core/src/contextunity/core/router_pb2_grpc.py
 locations:
   - packages/core/pyproject.toml:19
   - packages/core/src/contextunity/core/__init__.py:16
@@ -2404,8 +2446,10 @@ lint_guard:
 finding_id: U2-075
 category: contracts
 severity: medium
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: P-310
+owner_task: django-async-dispatcher-and-outcome-contract
 affected_paths:
   - packages/django/src/contextunity/django/management/commands/cu_tools.py
   - packages/django/src/contextunity/django/tools/dispatcher.py
@@ -2472,8 +2516,10 @@ lint_guard:
 finding_id: U2-077
 category: ux_parity
 severity: medium
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: F-003
+owner_task: forge-cli-raw-json-output
 affected_paths:
   - services/forge/src/contextunity/forge/cli/conversations.py
   - services/forge/src/contextunity/forge/cli/debug_case.py
@@ -2981,8 +3027,10 @@ lint_guard:
 finding_id: U2-092
 category: contracts
 severity: low
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: P-310
+owner_task: django-mcp-auth-and-jsonrpc-hardening
 affected_paths:
   - packages/django/src/contextunity/django/tools/mcp_server.py
 locations:
@@ -3115,8 +3163,10 @@ lint_guard:
 finding_id: U2-097
 category: correctness
 severity: low
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: R-103
+owner_task: sql-readonly-defense-hardening
 affected_paths:
   - services/router/src/contextunity/router/cortex/compiler/platform_tools/sql_visualizer.py
   - services/router/src/contextunity/router/cortex/compiler/platform_tools/helpers/sql.py
@@ -3215,8 +3265,8 @@ locations:
   - services/forge/src/contextunity/forge/cli/status.py:17
   - services/forge/pyproject.toml:17
   - services/forge/pyproject.toml:42
-summary: "contextunity-core imports httpx at top level in service_health/reader.py and inside security/fetch.py while neither packages/core/pyproject.toml nor services/forge/pyproject.toml declares httpx (and forge/pyproject.toml:47 contains typo 'httpx2>=0.1.0'), crashing standalone contextunity-forge status with ModuleNotFoundError. Additional detail (A2-043): packages/core/pyproject.toml declares grpcio, grpcio-health-checking, protobuf, pydantic, cryptography, PyYAML, typer and rich; httpx is in neither the dependencies nor an extra. service_health/reader.py imports httpx at module level and fetch_safe_url imports it with no ImportError handling. With contextunity-core installed alone, or with contextunity-django (core plus Django), importing the reader or calling fetch_safe_url raises ModuleNotFoundError; the workspace hides this because Router and Brain declare httpx. Astra verification (core-health-undeclared-httpx): Overlaps Fable A2-043 and Carbon AUD-002-023. Astra uniquely cites the exact Forge CLI call site (services/forge/src/contextunity/forge/cli/status.py:17) and line 382 of reader.py; Fable and Carbon additionally caught packages/core/src/contextunity/core/security/fetch.py:90 (and Carbon also caught forge/pyproject.toml:47 httpx2 typo, which Fable missed). Note Fable incorrectly assigned owner_spec=P-205 (which is planned and does not own service_health/reader.py or services/forge/); Astra's owner_spec=null is correct."
-remediation: "Replace httpx in Core service_health/reader.py and security/fetch.py with stdlib http.client/urllib.request (or declare httpx in packages/core/pyproject.toml) and fix the httpx2 typo in services/forge/pyproject.toml. Declare httpx in contextunity-core (dependency or a documented extra) and prove it in the isolated wheel install test. (Candidate owner spec(s) P-205 do not cover all affected_paths; keep planned until scope is aligned or split.)"
+summary: "contextunity-core imports httpx at top level in service_health/reader.py and inside security/fetch.py while neither packages/core/pyproject.toml nor services/forge/pyproject.toml declares httpx as a runtime dependency (forge/pyproject.toml:47 only declares the separate dev package 'httpx2>=0.1.0' used by test_forge_auth_login.py:15), crashing standalone contextunity-forge status with ModuleNotFoundError. Additional detail (A2-043): packages/core/pyproject.toml declares grpcio, grpcio-health-checking, protobuf, pydantic, cryptography, PyYAML, typer and rich; httpx is in neither the dependencies nor an extra. service_health/reader.py imports httpx at module level and fetch_safe_url imports it with no ImportError handling. With contextunity-core installed alone, or with contextunity-django (core plus Django), importing the reader or calling fetch_safe_url raises ModuleNotFoundError; the workspace hides this because Router and Brain declare httpx. Astra verification (core-health-undeclared-httpx): Overlaps Fable A2-043 and Carbon AUD-002-023. Astra uniquely cites the exact Forge CLI call site (services/forge/src/contextunity/forge/cli/status.py:17) and line 382 of reader.py; Fable and Carbon additionally caught packages/core/src/contextunity/core/security/fetch.py:90."
+remediation: "Replace httpx in Core service_health/reader.py and security/fetch.py with stdlib transport (removing undeclared httpx imports from contextunity-core) and verify isolated standalone wheel import for both contextunity-core and contextunity-forge status. Keep httpx2 in Forge's dev group since test_forge_auth_login.py imports it. (Candidate owner spec(s) P-205 do not cover all affected_paths; keep planned until cross-package Forge verification closes alongside P-311.)"
 lint_guard:
   kind: rule
   rules:
@@ -3232,8 +3282,10 @@ lint_guard:
 finding_id: U2-101
 category: domain_honesty
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: S-003
+owner_task: scan-input-bounds-and-severity-policy
 affected_paths:
   - services/shield/src/contextunity/shield/firewall/pii.py
 locations:
@@ -3260,8 +3312,10 @@ lint_guard:
 finding_id: U2-102
 category: platform
 severity: high
-status: planned
+status: active
 discovered_at: "2026-12-31"
+owner_spec: R-104
+owner_task: router-outbound-ssrf-fault-spool-and-async-hardening
 affected_paths:
   - services/router/src/contextunity/router/modules/observability/otlp_profile.py
   - services/router/src/contextunity/router/modules/observability/external_telemetry_runtime.py
