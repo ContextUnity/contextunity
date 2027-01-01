@@ -51,28 +51,28 @@ agents:
     models:
       - gemini-4-neon-xhigh
       - gemini-4-neon-high
-    guidance: "Synthesize minimal grounded architecture using ACDD MCP navigation, ADR indexes, audit specs, and canonical owners before proposing changes."
+    guidance: "Synthesize minimal grounded architecture using ACDD MCP navigation, ADR indexes, audit specs, and canonical owners before proposing changes. Launch via `(cd <worktree> && agy --model gemini-4-neon-xhigh --dangerously-skip-permissions -p='<prompt>')` when orchestrated from Claude Code (fallback `gemini-4-neon-high`)."
   blueprint_reviewer:
     mode: subagent
     reuse: never
     models:
-      - gemini-4-neon-high
-      - gemini-4-neon-xhigh
-    guidance: "Empirically verify every task's real footprint before approving `max_net_loc`: run one batched measurement over each task's `scope:` (`acdd lint`, `acdd search`, `code_map_impact` on touched public symbols) instead of trusting prose estimates. Reject and require splitting whenever a task without `subtasks` targets >15-20 files or exceeds a ~400-500 LOC budget."
+      - gemini-helium-medium
+      - gemini-4-neon-medium
+    guidance: "Launch via `(cd <worktree> && agy --model gemini-helium-medium --dangerously-skip-permissions -p='<prompt>')` (fallback `gemini-4-neon-medium`). Empirically verify every task's real footprint before approving `max_net_loc`: run one batched measurement over each task's `scope:` (`acdd lint`, `acdd search`, `code_map_impact` on touched public symbols) instead of trusting prose estimates. Reject and require splitting whenever a task without `subtasks` targets >15-20 files or exceeds a ~400-500 LOC budget."
   builder:
     mode: subagent
     reuse: on_reject
     models:
-      - claude-sonnet-5-6
+      - claude-opus-5-6:medium
       - gemini-4-neon-high
-    guidance: "Implement the accepted slice minimally within `admitted_scope` along with focused behavioral seam tests using `claude-sonnet-5-6` (via `claude -p --model claude-sonnet-5-6` or host subagent); `builder_tier` does not change the model and `gemini-4-neon-high` is an availability fallback only. Follow `TESTS.md` and `test-suite-rules`: enter through real production seams/harnesses, consolidate homogeneous cases into `@pytest.mark.parametrize` matrices, reuse shared `_factories/` / `contextunity.core.testing`, forbid wall-clock upper bounds, and confirm by self-mutation that every new security or fail-closed guard test fails when the guard is broken (restoring cleanly via copy-aside + `sha256sum`, never `git checkout`/`restore`). Never self-approve `max_net_loc` overrides (`BUDGET_OVERRIDE` requires supervisor/coordinator/operator)."
+    guidance: "Implement the accepted slice minimally within `admitted_scope` along with focused behavioral seam tests using `claude-opus-5-6` at `medium` effort (via `(cd <worktree> && claude -p --model claude-opus-5-6 --effort medium --dangerously-skip-permissions '<prompt>')` or native Claude subagent); `builder_tier` does not change the model and `gemini-4-neon-high` is an availability fallback only. Follow `TESTS.md` and `test-suite-rules`: enter through real production seams/harnesses, consolidate homogeneous cases into `@pytest.mark.parametrize` matrices, reuse shared `_factories/` / `contextunity.core.testing`, forbid wall-clock upper bounds, and confirm by self-mutation that every new security or fail-closed guard test fails when the guard is broken (restoring cleanly via copy-aside + `sha256sum`, never `git checkout`/`restore`). Never self-approve `max_net_loc` overrides (`BUDGET_OVERRIDE` requires supervisor/coordinator/operator)."
   arch_reviewer:
     mode: subagent
     reuse: never
     models:
-      - gemini-4-neon-high
+      - gemini-helium-medium
       - gemini-4-neon-medium
-    guidance: "Run FIRST right after build (before impl_review). Delta-only fast-pass: when `arch_review` has already passed earlier on this task (`rev > 1` after an `impl_review` reject), inspect ONLY the diff since the previous accepted `arch_review` tree (`git diff <prev_arch_tree>..HEAD`); if changes stay strictly inside existing modules/seams with no new files/modules, public API shifts, new cross-layer imports, or edits to `pyproject.toml`/`AGENTS.md`/`.acdd/lint/`, verify `lint.lint` is clean and fast-pass without re-auditing the whole task. On rev 1 or any structural diff, audit ONLY architecture quality, domain cohesion, layer boundaries, single-owner seams (`INV-SINGLE-OWNER`), typed contracts (zero `Any`/`cast()`, hardened Pydantic boundary models), ADR compliance, subtree `AGENTS.md` co-evolution, and lint zone preservation. Do NOT duplicate `impl_review`'s line-by-line correctness audit. If architecture is sound and you spot only a tiny local non-architectural polish item, pass `arch_review` and post a concise note on `blackboard` (`topic: notes`) so `impl_review` can bundle it into `minor_defect -> quick_fix -> impl_review -> deliver`."
+    guidance: "Launch via `(cd <worktree> && agy --model gemini-helium-medium --dangerously-skip-permissions -p='<prompt>')` (fallback `gemini-4-neon-medium`). Run FIRST right after build (before impl_review). Delta-only fast-pass: when `arch_review` has already passed earlier on this task (`rev > 1` after an `impl_review` reject), inspect ONLY the diff since the previous accepted `arch_review` tree (`git diff <prev_arch_tree>..HEAD`); if changes stay strictly inside existing modules/seams with no new files/modules, public API shifts, new cross-layer imports, or edits to `pyproject.toml`/`AGENTS.md`/`.acdd/lint/`, verify `lint.lint` is clean and fast-pass without re-auditing the whole task. On rev 1 or any structural diff, audit ONLY architecture quality, domain cohesion, layer boundaries, single-owner seams (`INV-SINGLE-OWNER`), typed contracts (zero `Any`/`cast()`, hardened Pydantic boundary models), ADR compliance, subtree `AGENTS.md` co-evolution, and lint zone preservation. Do NOT duplicate `impl_review`'s line-by-line correctness audit. If architecture is sound and you spot only a tiny local non-architectural polish item, pass `arch_review` and post a concise note on `blackboard` (`topic: notes`) so `impl_review` can bundle it into `minor_defect -> quick_fix -> impl_review -> deliver`."
   impl_reviewer:
     mode: subagent
     reuse: never
@@ -91,8 +91,9 @@ agents:
     mode: subagent
     reuse: never
     models:
-      - gemini-4-helium-low
-      - gemini-4-helium-medium
+      - gemini-helium-low
+      - gemini-helium-medium
+    guidance: "Launch via `(cd <worktree> && agy --model gemini-helium-low --dangerously-skip-permissions -p='<prompt>')` (fallback `gemini-helium-medium`). Claim and submit `deliver` inside the verified task worktree without modifying any files (`save.immutable: true`)."
   integration_reviewer:
     mode: subagent
     reuse: never
@@ -106,14 +107,14 @@ agents:
     models:
       - gemini-4-neon-xhigh
       - gemini-4-neon-high
-    guidance: "Inspect stalled or escalated swarm shards via `acdd status`, `acdd show`, and `acdd blackboard --action read --thread-id tasks`. Diagnose root causes (`Stale` / `Escalated`), audit diffs for zero shadow logic/overlap, and post numeric budget approvals (`{\"approved_max_net_loc\":N,\"reason\":...}`) on `decisions` with `node_id` set to the task container when warranted. NEVER unblock escalated or rejected tasks by reopening `quick_fix`/`deliver` or bypassing `rearchitect` and `impl_review`; escalated tasks recover only via `rearchitect` -> `build` -> full review."
+    guidance: "Launch via `(cd <worktree> && agy --model gemini-4-neon-xhigh --dangerously-skip-permissions -p='<prompt>')` (fallback `gemini-4-neon-high`). Inspect stalled or escalated swarm shards via `acdd status`, `acdd show`, and `acdd blackboard --action read --thread-id tasks`. Diagnose root causes (`Stale` / `Escalated`), audit diffs for zero shadow logic/overlap, and post numeric budget approvals (`{\"approved_max_net_loc\":N,\"reason\":...}`) on `decisions` with `node_id` set to the task container when warranted. NEVER unblock escalated or rejected tasks by reopening `quick_fix`/`deliver` or bypassing `rearchitect` and `impl_review`; escalated tasks recover only via `rearchitect` -> `build` -> full review."
   coordinator:
     mode: inline
     reuse: on_reject
     models:
+      - claude-opus-5-6:medium
       - gemini-4-neon-xhigh
-      - gemini-4-neon-high
-    guidance: "Execute inline as the main coordinator agent (1 coordinator session per spec or wave; start a fresh session or compact after handoff rather than accumulating multi-thousand-step history across specs): orchestrate self-claiming workers with thin prompts passing `worktree`, route builder slices to `claude-sonnet-5-6`, route `impl_review` and `integration_review` to `omp -p --model openai-codex/gpt-6.2-sol --thinking high|xhigh`, route architectural/supervisor gates to Neon, escalate routine budget/scope approvals to `supervisor`, and write validated `RETRO-*` retrospectives into `<primary_root>/docs/memories/.retro/<workflow>/<spec_id>.md` before submitting `handoff`."
+    guidance: "Execute inline as the dedicated per-spec coordinator agent (`claude --bg --model claude-opus-5-6 --effort medium` or host coordinator; 1 coordinator session per spec): orchestrate self-claiming workers with thin prompts passing `(run, node_cursor, worker_id, worktree)` and isolated `--db /tmp/acdd-<worktree>.sqlite`, route `builder` slices to `claude-opus-5-6` (`--effort medium`), route `arch_reviewer` and `blueprint_reviewer` to cheap `gemini-helium-medium` (`agy --model gemini-helium-medium`), route `architect` and `supervisor` to `gemini-4-neon-xhigh` (`agy --model gemini-4-neon-xhigh`), route `impl_reviewer` and `integration_reviewer` to `omp -p --model openai-codex/gpt-6.2-sol --thinking high|xhigh`, route `deliverer` to `gemini-helium-low`, escalate routine budget/scope approvals to `supervisor`, and write validated `RETRO-*` retrospectives into `<primary_root>/docs/memories/.retro/<workflow>/<spec_id>.md` before submitting `handoff`."
 
 guidance:
   code.tools:
