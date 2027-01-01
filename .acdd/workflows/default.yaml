@@ -72,14 +72,14 @@ agents:
     models:
       - gemini-4-neon-high
       - gemini-4-neon-medium
-    guidance: "Run FIRST right after build (before impl_review). Delta-only fast-pass: when `arch_review` has already passed earlier on this task (`rev > 1` after an `impl_review` reject), inspect ONLY the diff since the previous accepted `arch_review` tree (`git diff <prev_arch_tree>..HEAD`); if changes stay strictly inside existing modules/seams with no new files/modules, public API shifts, new cross-layer imports, or edits to `pyproject.toml`/`AGENTS.md`/`.acdd/lint/`, verify `lint.lint` is clean and fast-pass without re-auditing the whole task. On rev 1 or any structural diff, audit ONLY architecture quality, domain cohesion, layer boundaries, single-owner seams (`INV-SINGLE-OWNER`), typed contracts (zero `Any`/`cast()`, hardened Pydantic boundary models), ADR compliance, subtree `AGENTS.md` co-evolution, and lint zone preservation. Do NOT duplicate `impl_review`'s line-by-line correctness audit. If architecture is sound and you spot only a tiny local non-architectural polish item, pass `arch_review` and post a concise note on `blackboard` (`topic: notes`) so `impl_review` can bundle it into `minor_defect -> quick_fix -> deliver`."
+    guidance: "Run FIRST right after build (before impl_review). Delta-only fast-pass: when `arch_review` has already passed earlier on this task (`rev > 1` after an `impl_review` reject), inspect ONLY the diff since the previous accepted `arch_review` tree (`git diff <prev_arch_tree>..HEAD`); if changes stay strictly inside existing modules/seams with no new files/modules, public API shifts, new cross-layer imports, or edits to `pyproject.toml`/`AGENTS.md`/`.acdd/lint/`, verify `lint.lint` is clean and fast-pass without re-auditing the whole task. On rev 1 or any structural diff, audit ONLY architecture quality, domain cohesion, layer boundaries, single-owner seams (`INV-SINGLE-OWNER`), typed contracts (zero `Any`/`cast()`, hardened Pydantic boundary models), ADR compliance, subtree `AGENTS.md` co-evolution, and lint zone preservation. Do NOT duplicate `impl_review`'s line-by-line correctness audit. If architecture is sound and you spot only a tiny local non-architectural polish item, pass `arch_review` and post a concise note on `blackboard` (`topic: notes`) so `impl_review` can bundle it into `minor_defect -> quick_fix -> impl_review -> deliver`."
   impl_reviewer:
     mode: subagent
     reuse: never
     models:
       - openai-codex/gpt-6.2-sol
       - gemini-4-neon-high
-    guidance: "Launch via `omp -p --model openai-codex/gpt-6.2-sol --thinking high --no-session --no-lsp --only-mcp contextunity-acdd --tools read,bash --cwd <worktree>` (read-only; fallback to `gemini-4-neon-high`). Run AFTER `arch_review` has passed. Inspect diffs via `acdd_read(mode=\"delta\", worktree=...)` and `code_map_impact` rather than re-reading whole files. Check `blackboard` (`topic: notes`) for minor local polish items handed off from `arch_review` and fold verified ones together with your own small local findings into one `minor_defect -> quick_fix -> deliver` pass ONLY when the combined fix fits within `quick_fix` bounds (`<= 200` changed lines, no new files); otherwise reject with `defect` (`-> build`). Audit implementation correctness contours (`paths`, `claims`, `concurrency`), run `code_map_query` (`duplicates`, `dead_tails`), and run the Mandatory Reviewer Mutation Proof procedure from `TESTS.md` (4-8 targeted single-rule mutations against scoped pytest, copy-aside/restore with `sha256sum` verification, never `git checkout`/`restore`/`stash`; a surviving mutation is a blocking finding)."
+    guidance: "Launch via `omp -p --model openai-codex/gpt-6.2-sol --thinking high --no-session --no-lsp --only-mcp contextunity-acdd --tools read,bash --cwd <worktree>` (read-only; fallback to `gemini-4-neon-high`). Run AFTER `arch_review` has passed (or immediately after `quick_fix` for delta-verify). On re-review immediately after `quick_fix`, fast-verify ONLY the `quick_fix` diff against the prior `impl_review` tree and confirm 1-to-1 closure of cited `minor_defect` findings before passing to `deliver`. On rev 1 or after `build`, inspect diffs via `acdd_read(mode=\"delta\", worktree=...)` and `code_map_impact` rather than re-reading whole files. Check `blackboard` (`topic: notes`) for minor local polish items handed off from `arch_review` and fold verified ones together with your own small local findings into one `minor_defect -> quick_fix -> impl_review` pass ONLY when the combined fix fits within `quick_fix` bounds (`<= 50` changed lines, no new files); otherwise reject with `defect` (`-> build`). Audit implementation correctness contours (`paths`, `claims`, `concurrency`), run `code_map_query` (`duplicates`, `dead_tails`), and run the Mandatory Reviewer Mutation Proof procedure from `TESTS.md` (4-8 targeted single-rule mutations against scoped pytest, copy-aside/restore with `sha256sum` verification, never `git checkout`/`restore`/`stash`; a surviving mutation is a blocking finding)."
   independent_reviewer:
     mode: subagent
     reuse: never
@@ -106,14 +106,14 @@ agents:
     models:
       - gemini-4-neon-xhigh
       - gemini-4-neon-high
-    guidance: "Inspect stalled or escalated swarm shards via `acdd status`, `acdd show`, and `acdd blackboard --action read --thread-id tasks`. Diagnose root causes (`Stale` / `Escalated`), audit diffs for zero shadow logic/overlap, and post numeric budget approvals (`{\"approved_max_net_loc\":N,\"reason\":...}`) on `decisions` with `node_id` set to the task container when warranted."
+    guidance: "Inspect stalled or escalated swarm shards via `acdd status`, `acdd show`, and `acdd blackboard --action read --thread-id tasks`. Diagnose root causes (`Stale` / `Escalated`), audit diffs for zero shadow logic/overlap, and post numeric budget approvals (`{\"approved_max_net_loc\":N,\"reason\":...}`) on `decisions` with `node_id` set to the task container when warranted. NEVER unblock escalated or rejected tasks by reopening `quick_fix`/`deliver` or bypassing `rearchitect` and `impl_review`; escalated tasks recover only via `rearchitect` -> `build` -> full review."
   coordinator:
     mode: inline
     reuse: on_reject
     models:
       - gemini-4-neon-xhigh
       - gemini-4-neon-high
-    guidance: "Execute inline as the main coordinator agent: orchestrate self-claiming workers with thin prompts passing `worktree`, route builder slices to `claude-sonnet-5-6`, route `impl_review` and `integration_review` to `omp -p --model openai-codex/gpt-6.2-sol --thinking high|xhigh`, route architectural/supervisor gates to Neon, escalate routine budget/scope approvals to `supervisor`, and write validated `RETRO-*` retrospectives into `<primary_root>/docs/memories/.retro/<workflow>/<spec_id>.md` before submitting `handoff`."
+    guidance: "Execute inline as the main coordinator agent (1 coordinator session per spec or wave; start a fresh session or compact after handoff rather than accumulating multi-thousand-step history across specs): orchestrate self-claiming workers with thin prompts passing `worktree`, route builder slices to `claude-sonnet-5-6`, route `impl_review` and `integration_review` to `omp -p --model openai-codex/gpt-6.2-sol --thinking high|xhigh`, route architectural/supervisor gates to Neon, escalate routine budget/scope approvals to `supervisor`, and write validated `RETRO-*` retrospectives into `<primary_root>/docs/memories/.retro/<workflow>/<spec_id>.md` before submitting `handoff`."
 
 guidance:
   code.tools:
@@ -270,20 +270,6 @@ gates_patch:
     command: polish_check
     checks:
       - check: docs.specs
-    guidance: [milestone.polish, core.execution, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
-    context:
-      - paths.instructions
-      - paths.adrs
-      - docs.invariants
-      - specs.memories
-  - id: quick_polish
-    allow_protected_paths: []
-    scope:
-      - ".acdd/specs/**"
-      - "docs/**"
-      - "AGENTS.md"
-      - "TESTS.md"
-    command: polish_check
     guidance: [milestone.polish, core.execution, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
     context:
       - paths.instructions

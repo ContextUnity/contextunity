@@ -8,14 +8,13 @@ gates_patch:
     pass: impl_review
   - id: tasks.impl_review
     need:
-      - build
+      - any_of:
+          - build
+          - quick_fix
     pass: deliver
   - id: tasks.deliver
     need:
-      - build
-      - any_of:
-          - impl_review
-          - quick_fix
+      - impl_review
   - reconcile: null
   - id: run_tests
     pass: handoff
