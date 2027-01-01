@@ -1811,8 +1811,9 @@ lint_guard:
 finding_id: U2-059
 category: correctness
 severity: high
-status: active
+status: completed
 discovered_at: "2026-12-31"
+verified_in: "P-309 (d4114185): ToolExecutorStream unregisters executor before await in finally and stream_reader unregisters on AbortError with queue-identity guard, verified by test_router_stream_executors_inproc.py."
 owner_spec: P-309
 owner_task: router-stream-auth-and-evidence-replay
 affected_paths:
@@ -1892,8 +1893,9 @@ lint_guard:
 finding_id: U2-062
 category: reliability
 severity: medium
-status: active
+status: completed
 discovered_at: "2026-12-31"
+verified_in: "P-309 (cee0efcc): replaced all remaining wall-clock upper-bound assertions across Shield, Router, and Core tests with structural bounds (0 hits on ARCH-TEST-NO-WALL-CLOCK-UPPER-BOUND)."
 owner_spec: P-309
 owner_task: test-hygiene-security-coverage-and-gate-lanes
 affected_paths:
