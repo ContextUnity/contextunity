@@ -15,6 +15,7 @@ from contextunity.core.permissions import Permissions
 from contextunity.core.security import (
     ServicePermissionInterceptor,
 )
+from contextunity.shield.key_derivation import KeyPurpose
 
 if TYPE_CHECKING:
     from contextunity.shield.config import ShieldConfig
@@ -105,7 +106,12 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
             config = self._shield_config
             db_path = getattr(config, "shield_db_path", "") or "data/shield.db"
             master_key = getattr(config, "shield_master_key", "")
-            self._db = ShieldDB(db_path, master_key=master_key, dev_mode=config.dev_mode)
+            self._db = ShieldDB(
+                db_path,
+                master_key=master_key,
+                dev_mode=config.dev_mode,
+                key_version=config.key_version(KeyPurpose.SESSION_MATERIAL),
+            )
         return self._db
 
     @override

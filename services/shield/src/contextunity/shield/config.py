@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from contextunity.core.config import (
     ServiceConfig,
@@ -11,6 +11,7 @@ from contextunity.core.config import (
     load_service_config,
 )
 from contextunity.shield.exceptions import ShieldValidationError
+from contextunity.shield.firewall.shield import DEFAULT_MAX_INPUT_CHARS
 from contextunity.shield.key_derivation import KeyPurpose, validate_canonical_master_key
 from pydantic import ConfigDict, Field, ValidationInfo, field_validator
 
@@ -22,16 +23,6 @@ class SecretBackendType(StrEnum):
     SQLITE = "sqlite"
     POSTGRES = "postgres"
     VAULT = "vault"
-
-
-class EncryptionBackendType(StrEnum):
-    """Configured encryption backend selectors."""
-
-    FERNET = "fernet"
-    AES256 = "aes256"
-    AGE = "age"
-    KMS_TRANSIT = "kms_transit"
-    PLAINTEXT = "plaintext"
 
 
 class ShieldConfig(ServiceConfig):
@@ -50,22 +41,6 @@ class ShieldConfig(ServiceConfig):
     shield_secret_dsn: str = Field(
         default="",
         description="PostgreSQL DSN for 'postgres' secret backend",
-    )
-
-    # Master Encryption Configuration
-    shield_encryption_backend: EncryptionBackendType = Field(
-        default=EncryptionBackendType.FERNET,
-        description="Backend for encrypting secrets at rest",
-    )
-    shield_encryption_key: str = Field(
-        default="",
-        description="Master encryption key (Fernet URL-safe base64 or other format)",
-    )
-
-    # ACL
-    shield_secret_acl_path: str = Field(
-        default="",
-        description="Path to YAML file with ACL rules",
     )
 
     # PKI Database
@@ -92,24 +67,17 @@ class ShieldConfig(ServiceConfig):
         ge=1,
         description="Key version of trace artifacts; artifacts of another version are unreadable",
     )
-    shield_audit_log_path: str = Field(
-        default="",
-        description="Path to compliance audit log files",
+
+    # Scan limits
+    shield_scan_max_chars: int = Field(
+        default=DEFAULT_MAX_INPUT_CHARS,
+        ge=1,
+        description="Largest accepted combined length of scanned text and context",
     )
-
-    @field_validator("shield_encryption_key")
-    @classmethod
-    def validate_master_key(cls, v: str, _info: ValidationInfo) -> str:
-        """Return the configured secret-store encryption key unchanged.
-
-        Args:
-            v: Configured encryption key value.
-            _info: Pydantic validation context.
-
-        Returns:
-            The input value.
-        """
-        return v
+    shield_scan_block_severity: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = Field(
+        default="HIGH",
+        description="Lowest finding severity that blocks a scanned request",
+    )
 
     @field_validator("shield_master_key")
     @classmethod
@@ -145,15 +113,13 @@ def load_config(config_path: str | None = None) -> ShieldConfig:
     env_mappings = {
         "SHIELD_SECRET_BACKEND": "shield_secret_backend",
         "SHIELD_SECRET_DSN": "shield_secret_dsn",
-        "SHIELD_ENCRYPTION_BACKEND": "shield_encryption_backend",
-        "SHIELD_ENCRYPTION_KEY": "shield_encryption_key",
-        "SHIELD_SECRET_ACL_PATH": "shield_secret_acl_path",
         "SHIELD_DB_PATH": "shield_db_path",
         "SHIELD_MASTER_KEY": "shield_master_key",
         "SHIELD_SECRET_STORE_KEY_VERSION": "shield_secret_store_key_version",
         "SHIELD_SESSION_MATERIAL_KEY_VERSION": "shield_session_material_key_version",
         "SHIELD_TRACE_ARTIFACT_KEY_VERSION": "shield_trace_artifact_key_version",
-        "SHIELD_AUDIT_LOG_PATH": "shield_audit_log_path",
+        "SHIELD_SCAN_MAX_CHARS": "shield_scan_max_chars",
+        "SHIELD_SCAN_BLOCK_SEVERITY": "shield_scan_block_severity",
     }
 
     return load_service_config(
@@ -179,5 +145,4 @@ __all__ = [
     "load_shield_config",
     "reset_config",
     "SecretBackendType",
-    "EncryptionBackendType",
 ]

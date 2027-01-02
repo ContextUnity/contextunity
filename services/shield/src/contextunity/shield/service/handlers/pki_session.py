@@ -10,24 +10,24 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from contextunity.core import contextunit_pb2, get_contextunit_logger
-from contextunity.core.engram_service_binding import is_finite_timestamp
-from contextunity.core.exceptions import ContextUnityError
+from contextunity.core import contextunit_pb2
 from contextunity.core.permissions import Permissions, expand_permissions, service_session_permissions
 from contextunity.core.token_utils.identity import TokenKind, is_session_token, new_token_id
 from contextunity.core.token_utils.serialization import token_to_payload_dict
 from contextunity.core.tokens import ContextToken, ProjectBound
 from contextunity.core.types import ContextUnitPayload, is_json_dict, is_object_list
 from contextunity.shield.db.sqlite_access import run_blocking
+from contextunity.shield.exceptions import ShieldNotFoundError, ShieldUnauthenticatedError, ShieldValidationError
 from contextunity.shield.helpers import ShieldResponseFactory, request_payload
 from contextunity.shield.service.handlers.pki_bootstrap import (
     ShieldServicerContext,
+    denial,
     project_id_from_payload,
+    require_live_session,
     verify_project_bootstrap_token,
 )
 
 ContextUnit = contextunit_pb2.ContextUnit
-logger = get_contextunit_logger(__name__)
 
 if TYPE_CHECKING:
     from contextunity.shield.db import ShieldDB
@@ -49,33 +49,6 @@ def _is_project_scoped_runtime_permission(permission: str, project_id: str) -> b
         f"stream:executor:{project_id}",
         "stream:executor",
     }
-
-
-class _IssuanceDenied(ContextUnityError):
-    """An issuance rule rejected the request; carries the public error reply."""
-
-    def __init__(self, error: str, message: str) -> None:
-        super().__init__(message, code=error)
-
-
-async def _require_live_parent(
-    get_revocation_store: Callable[[], RevocationStore], parent: ContextToken, project_id: str
-) -> None:
-    """Reject renewal from a malformed, revoked or pre-epoch parent session."""
-    if parent.iat is not None and not is_finite_timestamp(parent.iat):
-        raise _IssuanceDenied("unauthenticated", "Parent session token has a malformed issue time")
-    try:
-        revocations = get_revocation_store()
-        if parent.revocation_id and await revocations.get_reason(parent.revocation_id):
-            raise _IssuanceDenied("unauthenticated", "Parent session token is revoked")
-        epoch = await revocations.get_project_epoch(project_id)
-        if epoch is not None and (not is_finite_timestamp(parent.iat) or parent.iat < epoch):
-            raise _IssuanceDenied("unauthenticated", "Parent session token predates project epoch")
-    except _IssuanceDenied:
-        raise
-    except Exception:
-        logger.exception("Session renewal revocation check failed for project %s", project_id)
-        raise _IssuanceDenied("unavailable", "Session revocation state is unavailable") from None
 
 
 def _required_service_permissions(payload: ContextUnitPayload) -> set[str]:
@@ -112,12 +85,12 @@ def _grant_permissions(
         if permission not in policy_permissions and not _is_project_scoped_runtime_permission(permission, project_id)
     ]
     if denied:
-        raise _IssuanceDenied("permission_denied", f"Requested permissions exceed project policy: {sorted(denied)}")
+        raise denial(project_id, f"Requested permissions exceed project policy: {sorted(denied)}")
     if parent:
         parent_permissions = set(expand_permissions(parent.permissions))
         denied = [permission for permission in wanted if permission not in parent_permissions]
         if denied:
-            raise _IssuanceDenied("permission_denied", f"Requested permissions exceed parent session: {sorted(denied)}")
+            raise denial(project_id, f"Requested permissions exceed parent session: {sorted(denied)}")
     return wanted
 
 
@@ -126,19 +99,20 @@ def _expiry(requested: ContextUnitPayload, now: float, max_ttl: int, parent: Con
     parent_expiry: float | None = None
     if parent:
         parent_expiry = parent.exp_unix
-        if parent_expiry is None or not math.isfinite(parent_expiry) or parent_expiry <= now:
-            raise _IssuanceDenied("unauthenticated", "Parent session token has no valid future expiry")
+        # The parent was live at ingress; it can expire during the revocation and key reads.
+        if parent_expiry is None or parent_expiry <= now:
+            raise ShieldUnauthenticatedError("Parent session token has no valid future expiry")
 
+    expires_at = now + max_ttl
     requested_exp_raw = requested.get("exp_unix")
-    requested_exp: float | None = None
-    if requested_exp_raw:
+    if requested_exp_raw is not None:
         try:
             requested_exp = float(str(requested_exp_raw))
-        except (TypeError, ValueError):
-            raise _IssuanceDenied("invalid_argument", "exp_unix must be a numeric Unix timestamp") from None
-        if requested_exp <= now:
-            raise _IssuanceDenied("invalid_argument", "exp_unix must be in the future")
-    expires_at = min(now + max_ttl, requested_exp) if requested_exp else now + max_ttl
+        except ValueError:
+            raise ShieldValidationError("exp_unix must be a numeric Unix timestamp") from None
+        if not now < requested_exp < math.inf:
+            raise ShieldValidationError("exp_unix must be a finite time in the future")
+        expires_at = min(expires_at, requested_exp)
     return expires_at if parent_expiry is None else min(expires_at, parent_expiry)
 
 
@@ -155,8 +129,8 @@ def _grant_tenants(
     grantable = set(policy.allowed_tenants) | {project_id} if policy else {project_id}
     denied = [tenant for tenant in wanted if tenant not in grantable]
     if denied:
-        raise _IssuanceDenied(
-            "permission_denied",
+        raise denial(
+            project_id,
             f"Requested token tenant scope exceeds project policy: {sorted(denied)}. "
             "A platform operator must widen the project tenant ceiling "
             "(local `contextshield project-policy --tenants`) before issuing a session token.",
@@ -164,9 +138,7 @@ def _grant_tenants(
     if parent:
         denied = [tenant for tenant in wanted if not parent.can_access_tenant(tenant)]
         if denied:
-            raise _IssuanceDenied(
-                "permission_denied", f"Requested tenant scope exceeds parent session: {sorted(denied)}"
-            )
+            raise denial(project_id, f"Requested tenant scope exceeds parent session: {sorted(denied)}")
     return wanted
 
 
@@ -205,28 +177,40 @@ def _session_claims(
 def _issuance_material(db: ShieldDB, project_id: str) -> tuple[ProjectSigningKey, ProjectPolicy | None]:
     signing_key = db.get_signing_key(project_id)
     if signing_key is None:
-        raise _IssuanceDenied("not_found", f"Project '{project_id}' not found")
+        raise ShieldNotFoundError(f"Project '{project_id}' not found")
     return signing_key, db.get_policy(project_id)
 
 
-async def _issue_for_project(
+async def issue_session_token(
     db: ShieldDB,
     respond: ShieldResponseFactory,
     get_revocation_store: Callable[[], RevocationStore],
-    payload: ContextUnitPayload,
-    verified_token: ContextToken,
-    project_id: str,
+    request: ContextUnit,
+    context: ShieldServicerContext,
 ) -> ContextUnit:
+    """Authenticate a project and issue an attenuated Ed25519 session token.
+
+    The token carries a fresh UUIDv4 ``token_id``, the signed ``session`` kind,
+    ``ProjectBound``, ``iat`` and a distinct ``revocation_id``.
+    """
+    payload = request_payload(request)
+    project_id = project_id_from_payload(payload)
+    if not project_id:
+        raise ShieldValidationError("Missing 'project_id'")
+
+    verified_token = await verify_project_bootstrap_token(
+        db, context, project_id, Permissions.SHIELD_SESSION_TOKEN_ISSUE
+    )
     parent = verified_token if is_session_token(verified_token.token_id, verified_token.token_kind) else None
     if parent:
-        await _require_live_parent(get_revocation_store, parent, project_id)
+        await require_live_session(get_revocation_store, parent, project_id)
 
     signing_key, policy = await run_blocking(_issuance_material, db, project_id)
     policy_permissions: set[str] = set(policy.allowed_permissions) if policy else set()
     missing_required = _required_service_permissions(payload) - policy_permissions
     if missing_required:
-        raise _IssuanceDenied(
-            "permission_denied",
+        raise denial(
+            project_id,
             f"Required service permissions exceed project policy: {sorted(missing_required)}. "
             "Sync project policy explicitly before issuing a session token.",
         )
@@ -249,32 +233,3 @@ async def _issue_for_project(
             "revocation_id": token.revocation_id,
         }
     )
-
-
-async def issue_session_token(
-    db: ShieldDB,
-    respond: ShieldResponseFactory,
-    get_revocation_store: Callable[[], RevocationStore],
-    request: ContextUnit,
-    context: ShieldServicerContext,
-) -> ContextUnit:
-    """Authenticate a project and issue an attenuated Ed25519 session token.
-
-    The token carries a fresh UUIDv4 ``token_id``, the signed ``session`` kind,
-    ``ProjectBound``, ``iat`` and a distinct ``revocation_id``.
-    """
-    payload = request_payload(request)
-    project_id = project_id_from_payload(payload)
-    if not project_id:
-        return respond({"error": "validation", "message": "Missing 'project_id'"})
-
-    verified_token, error_response = await verify_project_bootstrap_token(
-        db, respond, context, project_id, Permissions.SHIELD_SESSION_TOKEN_ISSUE
-    )
-    if error_response is not None:
-        return error_response
-    assert verified_token is not None
-    try:
-        return await _issue_for_project(db, respond, get_revocation_store, payload, verified_token, project_id)
-    except _IssuanceDenied as denied:
-        return respond({"error": denied.code, "message": denied.message})

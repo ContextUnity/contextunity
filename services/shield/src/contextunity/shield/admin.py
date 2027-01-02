@@ -243,7 +243,7 @@ class AdminClient:
 
         Raises:
             ContextUnityError: If the RPC fails or Shield returns an invalid
-                or error response payload.
+                response payload.
         """
         import grpc
         from contextunity.core import contextunit_pb2, shield_pb2_grpc
@@ -294,12 +294,6 @@ class AdminClient:
                     message="Invalid response payload from Shield",
                     code="SHIELD_ADMIN_SYNC_FAILED",
                 )
-            resp_dict: dict[str, object] = dict(resp_raw)
-            if "error" in resp_dict:
-                raise ContextUnityError(
-                    message=f"{resp_dict.get('error')}: {resp_dict.get('message', '')}",
-                    code="SHIELD_ADMIN_SYNC_FAILED",
-                )
-            return resp_dict
+            return dict(resp_raw)
         finally:
             channel.close()

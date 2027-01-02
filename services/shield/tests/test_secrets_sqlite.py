@@ -16,6 +16,7 @@ from contextunity.shield.exceptions import ShieldNotFoundError, ShieldValidation
 from contextunity.shield.secrets.models import SecretValue
 from contextunity.shield.secrets.sqlite_store import SqliteSecretStore
 from cryptography.fernet import Fernet
+from sqlite_lock_probe import probe_write_lock
 
 
 @pytest.fixture
@@ -217,15 +218,37 @@ async def test_rotate_rolls_back_new_version_when_invalidation_fails(store: Sqli
 
 
 @pytest.mark.asyncio
-async def test_concurrent_writers_get_distinct_monotonic_versions(db_path: str, master_key: str) -> None:
-    stores = [SqliteSecretStore(db_path, master_key=master_key) for _ in range(2)]
-    puts = [stores[i % 2].put("prod/key", f"put-{i}", tenant_id="t1") for i in range(12)]
-    rotations = [stores[i % 2].rotate("prod/key", f"rotate-{i}", tenant_id="t1") for i in range(12)]
-    metas, pairs = await asyncio.gather(asyncio.gather(*puts), asyncio.gather(*rotations))
+@pytest.mark.parametrize("operation", ["put", "rotate"])
+async def test_version_write_holds_the_write_lock_from_its_first_read(
+    store: SqliteSecretStore, db_path: str, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    """No other writer can take the version a put or rotation has read as the latest."""
+    await store.put("prod/key", "first", tenant_id="t1")
+    locked: list[bool] = []
 
-    assert sorted([meta.version for meta in metas] + [new for _, new in pairs]) == list(range(1, 25))
-    # The version a rotation reports as replaced is read under the same lock as its insert.
-    assert all(old == new - 1 for old, new in pairs)
+    def _connect() -> sqlite3.Connection:
+        connection = sqlite3.connect(db_path)
+        connection.row_factory = sqlite3.Row
+        return probe_write_lock(connection, db_path, locked)
+
+    monkeypatch.setattr(store, "_connect", _connect)
+    _ = await _OPERATIONS[operation](store)
+    monkeypatch.undo()
+
+    assert len(locked) == 3 and all(locked)
+    assert (await _loaded(store, "prod/key", tenant_id="t1")).version == 2
+
+
+@pytest.mark.asyncio
+async def test_concurrent_writers_get_distinct_monotonic_versions(db_path: str, master_key: str) -> None:
+    """Two writers only: SQLite serves lock waiters unfairly, so a longer queue could outlast the busy timeout."""
+    stores = [SqliteSecretStore(db_path, master_key=master_key) for _ in range(2)]
+    meta, (old, new) = await asyncio.gather(
+        stores[0].put("prod/key", "put", tenant_id="t1"), stores[1].rotate("prod/key", "rotate", tenant_id="t1")
+    )
+
+    assert {meta.version, new} == {1, 2}
+    assert old == new - 1
 
 
 _OPERATIONS: dict[str, Callable[[SqliteSecretStore], Awaitable[object]]] = {

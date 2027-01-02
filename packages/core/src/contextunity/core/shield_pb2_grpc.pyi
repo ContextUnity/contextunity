@@ -31,9 +31,14 @@ class ShieldServiceStub:
     """=====================================================
     ContextShield Service - AI Firewall & Security Authority
     =====================================================
-    Security scanning, policy evaluation, compliance,
-    audit, delegation chain management, and SECRET MANAGEMENT.
+    Firewall scans, secret management, trace-artifact
+    protection, and per-project PKI.
     All endpoints use ContextUnit as the transport envelope.
+    A failed call returns a gRPC status code, never an OK response
+    with an error payload. A typed error that a Shield handler raises
+    also sets the "error-code" trailing metadata. A call that is
+    rejected before the handler, or for a malformed artifact request,
+    can carry the status code only.
     =====================================================
     """
 
@@ -42,14 +47,15 @@ class ShieldServiceStub:
     @_typing.overload
     def __new__(cls, channel: _aio.Channel) -> ShieldServiceAsyncStub: ...
     Scan: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
-    """Scan text for prompt injection, jailbreak, PII leaks
-    Request payload: {text, context?, validators?: ["pii","rag_context"]}
-    Response payload: {allowed, blocked, threats: [...], risk_score, severity, latency_ms}
+    """Scan text for prompt injection and jailbreak attempts
+    Request payload: {text, context?, tenant_id?}
+    Response payload: {allowed, blocked, reason, severity, latency_ms,
+                       threats: [{validator, reason, severity}]}
     """
     GetStats: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """Get service health and statistics
     Request payload: {}
-    Response payload: {active_tokens, policies_loaded, audit_events_total, ...}
+    Response payload: {status, version, service, projects}
     """
     GetSecret: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """=====================================================
@@ -58,11 +64,12 @@ class ShieldServiceStub:
     All operations require ContextToken with appropriate
     "secrets:read" or "secrets:write" permission.
     Secret values are encrypted at rest and NEVER logged.
+    version and ttl_seconds, when present, are positive integers.
     =====================================================
 
     GetSecret — Read a secret value by path
     Request payload: { path: string, version?: int, tenant_id?: string }
-    Response payload: { path, value, version, created_at, expires_at, tags, encryption_backend }
+    Response payload: { path, value, version, created_at, expires_at?, tenant_id, tags }
     """
     PutSecret: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """PutSecret — Store or update a secret
@@ -72,30 +79,35 @@ class ShieldServiceStub:
     ListSecrets: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """ListSecrets — List secret paths and metadata (NO values)
     Request payload: { prefix?: string, tenant_id?: string }
-    Response payload: { secrets: [{ path, version, created_at, expires_at, tags }] }
+    Response payload: { secrets: [{ path, version, created_at, tenant_id, tags }] }
     """
     RotateSecret: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """RotateSecret — Create new version, optionally invalidate old
     Request payload: { path: string, new_value: string, invalidate_previous?: bool, tenant_id?: string }
-    Response payload: { path, old_version, new_version, created_at }
+    Response payload: { path, old_version, new_version, status }
     """
     Encrypt: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """=====================================================
-    General-Purpose Encryption RPCs
+    Trace Artifact Protection RPCs
     =====================================================
-    Allows any service to encrypt/decrypt arbitrary data
-    using Shield's encryption backends WITHOUT accessing
-    secret store.
+    Protect Execution Trace artifacts with Shield's
+    trace-artifact purpose key. The caller's token must be
+    bound to the artifact's tenant_id and project_id.
+    purpose: "execution_trace_artifact/model_io"
+    identity: { tenant_id, project_id, user_id, trace_id, graph_run_id,
+                invocation_id, provider_attempt_id, artifact_kind }
     =====================================================
 
-    Encrypt — Encrypt arbitrary data
-    Request payload: { plaintext: string, backend?: "fernet"|"aes256"|"age"|"kms_transit" }
-    Response payload: { ciphertext_b64: string, encryption_kid: string, algorithm: string }
+    Encrypt — Protect one artifact and bind it to its identity
+    Request payload: { purpose, identity, artifact_id, plaintext_b64 }
+    Response payload (envelope): { purpose, identity, artifact_id, ciphertext_b64,
+                                   content_digest, algorithm, key_epoch }
     """
     Decrypt: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
-    """Decrypt — Decrypt data encrypted by Shield
-    Request payload: { ciphertext_b64: string }
-    Response payload: { plaintext: string }
+    """Decrypt — Recover one artifact from the envelope that Encrypt returned
+    Rejects an envelope whose identity, digest, or key_epoch does not match.
+    Request payload: { envelope }
+    Response payload: { purpose, identity, artifact_id, plaintext_b64, content_digest }
     """
     SyncProjectPolicy: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """=====================================================
@@ -106,14 +118,16 @@ class ShieldServiceStub:
     and receive Shield-signed session tokens.
     =====================================================
 
-    Sync project policy given a manifest
-    Request payload: { project_id, manifest_yaml }
-    Response payload: { updated: true, allowed_permissions: [...] }
+    SyncProjectPolicy — Narrow policy, revoke sessions, or reset the HMAC secret
+    as the project admin (bearer: shield-admin:{project_id}:{secret})
+    Request payload: { project_id, action, ...action fields }; actions: view_policy,
+      set_permissions, set_tenants, reset_hmac, revoke_token, revoke_all
+    Response payload: { status, ...action result }; view_policy returns the policy
     """
     IssueSessionToken: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """IssueSessionToken — Project authenticates and gets a session token
-    Request payload: { project_id: string, hmac_proof: string }
-    Response payload: { session_token: string, kid: string, expires_at: float, permissions: [...] }
+    Request payload: { project_id: string, requested_token?: {}, required_services?: {} }
+    Response payload: { session_token: string, kid: string, expires_at: float, permissions: [...], revocation_id: string }
     """
     GetProjectPublicKey: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """GetProjectPublicKey — Router fetches a project's Ed25519 public key
@@ -131,22 +145,28 @@ class ShieldServiceAsyncStub(ShieldServiceStub):
     """=====================================================
     ContextShield Service - AI Firewall & Security Authority
     =====================================================
-    Security scanning, policy evaluation, compliance,
-    audit, delegation chain management, and SECRET MANAGEMENT.
+    Firewall scans, secret management, trace-artifact
+    protection, and per-project PKI.
     All endpoints use ContextUnit as the transport envelope.
+    A failed call returns a gRPC status code, never an OK response
+    with an error payload. A typed error that a Shield handler raises
+    also sets the "error-code" trailing metadata. A call that is
+    rejected before the handler, or for a malformed artifact request,
+    can carry the status code only.
     =====================================================
     """
 
     def __init__(self, channel: _aio.Channel) -> None: ...
     Scan: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
-    """Scan text for prompt injection, jailbreak, PII leaks
-    Request payload: {text, context?, validators?: ["pii","rag_context"]}
-    Response payload: {allowed, blocked, threats: [...], risk_score, severity, latency_ms}
+    """Scan text for prompt injection and jailbreak attempts
+    Request payload: {text, context?, tenant_id?}
+    Response payload: {allowed, blocked, reason, severity, latency_ms,
+                       threats: [{validator, reason, severity}]}
     """
     GetStats: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """Get service health and statistics
     Request payload: {}
-    Response payload: {active_tokens, policies_loaded, audit_events_total, ...}
+    Response payload: {status, version, service, projects}
     """
     GetSecret: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """=====================================================
@@ -155,11 +175,12 @@ class ShieldServiceAsyncStub(ShieldServiceStub):
     All operations require ContextToken with appropriate
     "secrets:read" or "secrets:write" permission.
     Secret values are encrypted at rest and NEVER logged.
+    version and ttl_seconds, when present, are positive integers.
     =====================================================
 
     GetSecret — Read a secret value by path
     Request payload: { path: string, version?: int, tenant_id?: string }
-    Response payload: { path, value, version, created_at, expires_at, tags, encryption_backend }
+    Response payload: { path, value, version, created_at, expires_at?, tenant_id, tags }
     """
     PutSecret: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """PutSecret — Store or update a secret
@@ -169,30 +190,35 @@ class ShieldServiceAsyncStub(ShieldServiceStub):
     ListSecrets: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """ListSecrets — List secret paths and metadata (NO values)
     Request payload: { prefix?: string, tenant_id?: string }
-    Response payload: { secrets: [{ path, version, created_at, expires_at, tags }] }
+    Response payload: { secrets: [{ path, version, created_at, tenant_id, tags }] }
     """
     RotateSecret: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """RotateSecret — Create new version, optionally invalidate old
     Request payload: { path: string, new_value: string, invalidate_previous?: bool, tenant_id?: string }
-    Response payload: { path, old_version, new_version, created_at }
+    Response payload: { path, old_version, new_version, status }
     """
     Encrypt: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """=====================================================
-    General-Purpose Encryption RPCs
+    Trace Artifact Protection RPCs
     =====================================================
-    Allows any service to encrypt/decrypt arbitrary data
-    using Shield's encryption backends WITHOUT accessing
-    secret store.
+    Protect Execution Trace artifacts with Shield's
+    trace-artifact purpose key. The caller's token must be
+    bound to the artifact's tenant_id and project_id.
+    purpose: "execution_trace_artifact/model_io"
+    identity: { tenant_id, project_id, user_id, trace_id, graph_run_id,
+                invocation_id, provider_attempt_id, artifact_kind }
     =====================================================
 
-    Encrypt — Encrypt arbitrary data
-    Request payload: { plaintext: string, backend?: "fernet"|"aes256"|"age"|"kms_transit" }
-    Response payload: { ciphertext_b64: string, encryption_kid: string, algorithm: string }
+    Encrypt — Protect one artifact and bind it to its identity
+    Request payload: { purpose, identity, artifact_id, plaintext_b64 }
+    Response payload (envelope): { purpose, identity, artifact_id, ciphertext_b64,
+                                   content_digest, algorithm, key_epoch }
     """
     Decrypt: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
-    """Decrypt — Decrypt data encrypted by Shield
-    Request payload: { ciphertext_b64: string }
-    Response payload: { plaintext: string }
+    """Decrypt — Recover one artifact from the envelope that Encrypt returned
+    Rejects an envelope whose identity, digest, or key_epoch does not match.
+    Request payload: { envelope }
+    Response payload: { purpose, identity, artifact_id, plaintext_b64, content_digest }
     """
     SyncProjectPolicy: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """=====================================================
@@ -203,14 +229,16 @@ class ShieldServiceAsyncStub(ShieldServiceStub):
     and receive Shield-signed session tokens.
     =====================================================
 
-    Sync project policy given a manifest
-    Request payload: { project_id, manifest_yaml }
-    Response payload: { updated: true, allowed_permissions: [...] }
+    SyncProjectPolicy — Narrow policy, revoke sessions, or reset the HMAC secret
+    as the project admin (bearer: shield-admin:{project_id}:{secret})
+    Request payload: { project_id, action, ...action fields }; actions: view_policy,
+      set_permissions, set_tenants, reset_hmac, revoke_token, revoke_all
+    Response payload: { status, ...action result }; view_policy returns the policy
     """
     IssueSessionToken: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """IssueSessionToken — Project authenticates and gets a session token
-    Request payload: { project_id: string, hmac_proof: string }
-    Response payload: { session_token: string, kid: string, expires_at: float, permissions: [...] }
+    Request payload: { project_id: string, requested_token?: {}, required_services?: {} }
+    Response payload: { session_token: string, kid: string, expires_at: float, permissions: [...], revocation_id: string }
     """
     GetProjectPublicKey: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """GetProjectPublicKey — Router fetches a project's Ed25519 public key
@@ -227,9 +255,14 @@ class ShieldServiceServicer(metaclass=_abc_1.ABCMeta):
     """=====================================================
     ContextShield Service - AI Firewall & Security Authority
     =====================================================
-    Security scanning, policy evaluation, compliance,
-    audit, delegation chain management, and SECRET MANAGEMENT.
+    Firewall scans, secret management, trace-artifact
+    protection, and per-project PKI.
     All endpoints use ContextUnit as the transport envelope.
+    A failed call returns a gRPC status code, never an OK response
+    with an error payload. A typed error that a Shield handler raises
+    also sets the "error-code" trailing metadata. A call that is
+    rejected before the handler, or for a malformed artifact request,
+    can carry the status code only.
     =====================================================
     """
 
@@ -239,9 +272,10 @@ class ShieldServiceServicer(metaclass=_abc_1.ABCMeta):
         request: _contextunit_pb2.ContextUnit,
         context: _ServicerContext,
     ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
-        """Scan text for prompt injection, jailbreak, PII leaks
-        Request payload: {text, context?, validators?: ["pii","rag_context"]}
-        Response payload: {allowed, blocked, threats: [...], risk_score, severity, latency_ms}
+        """Scan text for prompt injection and jailbreak attempts
+        Request payload: {text, context?, tenant_id?}
+        Response payload: {allowed, blocked, reason, severity, latency_ms,
+                           threats: [{validator, reason, severity}]}
         """
 
     @_abc_1.abstractmethod
@@ -252,7 +286,7 @@ class ShieldServiceServicer(metaclass=_abc_1.ABCMeta):
     ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
         """Get service health and statistics
         Request payload: {}
-        Response payload: {active_tokens, policies_loaded, audit_events_total, ...}
+        Response payload: {status, version, service, projects}
         """
 
     @_abc_1.abstractmethod
@@ -267,11 +301,12 @@ class ShieldServiceServicer(metaclass=_abc_1.ABCMeta):
         All operations require ContextToken with appropriate
         "secrets:read" or "secrets:write" permission.
         Secret values are encrypted at rest and NEVER logged.
+        version and ttl_seconds, when present, are positive integers.
         =====================================================
 
         GetSecret — Read a secret value by path
         Request payload: { path: string, version?: int, tenant_id?: string }
-        Response payload: { path, value, version, created_at, expires_at, tags, encryption_backend }
+        Response payload: { path, value, version, created_at, expires_at?, tenant_id, tags }
         """
 
     @_abc_1.abstractmethod
@@ -293,7 +328,7 @@ class ShieldServiceServicer(metaclass=_abc_1.ABCMeta):
     ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
         """ListSecrets — List secret paths and metadata (NO values)
         Request payload: { prefix?: string, tenant_id?: string }
-        Response payload: { secrets: [{ path, version, created_at, expires_at, tags }] }
+        Response payload: { secrets: [{ path, version, created_at, tenant_id, tags }] }
         """
 
     @_abc_1.abstractmethod
@@ -304,7 +339,7 @@ class ShieldServiceServicer(metaclass=_abc_1.ABCMeta):
     ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
         """RotateSecret — Create new version, optionally invalidate old
         Request payload: { path: string, new_value: string, invalidate_previous?: bool, tenant_id?: string }
-        Response payload: { path, old_version, new_version, created_at }
+        Response payload: { path, old_version, new_version, status }
         """
 
     @_abc_1.abstractmethod
@@ -314,16 +349,20 @@ class ShieldServiceServicer(metaclass=_abc_1.ABCMeta):
         context: _ServicerContext,
     ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
         """=====================================================
-        General-Purpose Encryption RPCs
+        Trace Artifact Protection RPCs
         =====================================================
-        Allows any service to encrypt/decrypt arbitrary data
-        using Shield's encryption backends WITHOUT accessing
-        secret store.
+        Protect Execution Trace artifacts with Shield's
+        trace-artifact purpose key. The caller's token must be
+        bound to the artifact's tenant_id and project_id.
+        purpose: "execution_trace_artifact/model_io"
+        identity: { tenant_id, project_id, user_id, trace_id, graph_run_id,
+                    invocation_id, provider_attempt_id, artifact_kind }
         =====================================================
 
-        Encrypt — Encrypt arbitrary data
-        Request payload: { plaintext: string, backend?: "fernet"|"aes256"|"age"|"kms_transit" }
-        Response payload: { ciphertext_b64: string, encryption_kid: string, algorithm: string }
+        Encrypt — Protect one artifact and bind it to its identity
+        Request payload: { purpose, identity, artifact_id, plaintext_b64 }
+        Response payload (envelope): { purpose, identity, artifact_id, ciphertext_b64,
+                                       content_digest, algorithm, key_epoch }
         """
 
     @_abc_1.abstractmethod
@@ -332,9 +371,10 @@ class ShieldServiceServicer(metaclass=_abc_1.ABCMeta):
         request: _contextunit_pb2.ContextUnit,
         context: _ServicerContext,
     ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
-        """Decrypt — Decrypt data encrypted by Shield
-        Request payload: { ciphertext_b64: string }
-        Response payload: { plaintext: string }
+        """Decrypt — Recover one artifact from the envelope that Encrypt returned
+        Rejects an envelope whose identity, digest, or key_epoch does not match.
+        Request payload: { envelope }
+        Response payload: { purpose, identity, artifact_id, plaintext_b64, content_digest }
         """
 
     @_abc_1.abstractmethod
@@ -351,9 +391,11 @@ class ShieldServiceServicer(metaclass=_abc_1.ABCMeta):
         and receive Shield-signed session tokens.
         =====================================================
 
-        Sync project policy given a manifest
-        Request payload: { project_id, manifest_yaml }
-        Response payload: { updated: true, allowed_permissions: [...] }
+        SyncProjectPolicy — Narrow policy, revoke sessions, or reset the HMAC secret
+        as the project admin (bearer: shield-admin:{project_id}:{secret})
+        Request payload: { project_id, action, ...action fields }; actions: view_policy,
+          set_permissions, set_tenants, reset_hmac, revoke_token, revoke_all
+        Response payload: { status, ...action result }; view_policy returns the policy
         """
 
     @_abc_1.abstractmethod
@@ -363,8 +405,8 @@ class ShieldServiceServicer(metaclass=_abc_1.ABCMeta):
         context: _ServicerContext,
     ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
         """IssueSessionToken — Project authenticates and gets a session token
-        Request payload: { project_id: string, hmac_proof: string }
-        Response payload: { session_token: string, kid: string, expires_at: float, permissions: [...] }
+        Request payload: { project_id: string, requested_token?: {}, required_services?: {} }
+        Response payload: { session_token: string, kid: string, expires_at: float, permissions: [...], revocation_id: string }
         """
 
     @_abc_1.abstractmethod

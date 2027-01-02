@@ -121,7 +121,7 @@ async def test_public_get_secret_rejects_invalid_paths_through_facade(service: S
     with pytest.raises(grpc.RpcError):
         await service.GetSecret(_request({"path": path, "tenant_id": _TENANT_ID}), context)
 
-    assert context.code() == grpc.StatusCode.INTERNAL
+    assert context.code() == grpc.StatusCode.INVALID_ARGUMENT
 
 
 @pytest.mark.asyncio
@@ -142,7 +142,7 @@ async def test_public_secret_list_requires_read_permission_before_metadata(servi
     invalid_prefix_context = AbortContext()
     with pytest.raises(grpc.RpcError):
         await service.ListSecrets(_request({"prefix": "../untrusted", "tenant_id": _TENANT_ID}), invalid_prefix_context)
-    assert invalid_prefix_context.code() == grpc.StatusCode.INTERNAL
+    assert invalid_prefix_context.code() == grpc.StatusCode.INVALID_ARGUMENT
 
     response = await service.ListSecrets(_request({"prefix": "service", "tenant_id": _TENANT_ID}), AbortContext())
     secrets = get_dict_list(request_payload(response), "secrets")
@@ -161,7 +161,7 @@ async def test_public_secret_writes_reject_traversal_before_backend_effect(servi
             _request({"path": traversal_path, "value": "untrusted", "tenant_id": _TENANT_ID}),
             put_context,
         )
-    assert put_context.code() == grpc.StatusCode.INTERNAL
+    assert put_context.code() == grpc.StatusCode.INVALID_ARGUMENT
 
     rotate_context = AbortContext()
     with pytest.raises(grpc.RpcError):
@@ -169,7 +169,7 @@ async def test_public_secret_writes_reject_traversal_before_backend_effect(servi
             _request({"path": traversal_path, "new_value": "rotated", "tenant_id": _TENANT_ID}),
             rotate_context,
         )
-    assert rotate_context.code() == grpc.StatusCode.INTERNAL
+    assert rotate_context.code() == grpc.StatusCode.INVALID_ARGUMENT
 
     _set_verified_secret_token(("shield:secrets:read",))
     response = await service.ListSecrets(_request({"prefix": "", "tenant_id": _TENANT_ID}), AbortContext())
@@ -203,11 +203,11 @@ async def test_public_get_secret_never_serves_shield_process_environment(
     )
     env_service = ShieldService(config)
     _set_verified_secret_token(("shield:secrets:read",))
+    context = AbortContext()
     try:
-        response = await env_service.GetSecret(
-            _request({"path": "shield/master/key", "tenant_id": _TENANT_ID}), AbortContext()
-        )
+        with pytest.raises(grpc.RpcError):
+            await env_service.GetSecret(_request({"path": "shield/master/key", "tenant_id": _TENANT_ID}), context)
     finally:
         reset_auth_context()
 
-    assert request_payload(response)["error"] == "not_found"
+    assert context.code() is grpc.StatusCode.NOT_FOUND

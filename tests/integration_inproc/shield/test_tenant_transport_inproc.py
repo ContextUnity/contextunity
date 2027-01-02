@@ -7,9 +7,9 @@ from collections.abc import Sequence
 import grpc
 import pytest
 from contextunity.core.permissions import Permissions
-from contextunity.core.sdk.payload import get_bool, get_str
+from contextunity.core.sdk.payload import get_bool
 
-from tests.integration_inproc.shield.tenant_transport_context import ShieldTransport, issue_bearer
+from tests.integration_inproc.shield.tenant_transport_context import ShieldTransport, failure_status, issue_bearer
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 
@@ -56,7 +56,7 @@ async def _metadata(
     (
         ("no_auth", (), (), {}, grpc.StatusCode.UNAUTHENTICATED),
         ("payload_cannot_replace_auth", (), (), {"tenant_id": _TENANT_A}, grpc.StatusCode.UNAUTHENTICATED),
-        ("omitted_single", (Permissions.SHIELD_SECRETS_READ,), (_TENANT_A,), {}, None),
+        ("omitted_single", (Permissions.SHIELD_SECRETS_READ,), (_TENANT_A,), {}, grpc.StatusCode.INVALID_ARGUMENT),
         (
             "omitted_multi",
             (Permissions.SHIELD_SECRETS_READ,),
@@ -69,7 +69,7 @@ async def _metadata(
             (Permissions.SHIELD_SECRETS_READ,),
             (_TENANT_A,),
             {"tenant_id": _TENANT_A},
-            None,
+            grpc.StatusCode.INVALID_ARGUMENT,
         ),
         (
             "foreign_tenant",
@@ -83,7 +83,7 @@ async def _metadata(
             ("admin:all", Permissions.SHIELD_SECRETS_READ),
             (_TENANT_A,),
             {"tenant_id": _TENANT_B},
-            None,
+            grpc.StatusCode.INVALID_ARGUMENT,
         ),
         (
             "empty_scope",
@@ -100,20 +100,14 @@ async def test_generated_get_secret_resolves_tenant_fail_closed(
     permissions: tuple[str, ...],
     tenants: tuple[str, ...],
     payload: dict[str, str],
-    expected_status: grpc.StatusCode | None,
+    expected_status: grpc.StatusCode,
 ) -> None:
-    """GetSecret derives tenant identity from verified generated-client metadata."""
+    """GetSecret resolves the tenant first, then rejects the payload without a path."""
     metadata: Sequence[tuple[str, str]] = ()
     if case != "no_auth" and case != "payload_cannot_replace_auth":
         metadata = await _metadata(tenant_shield, permissions, tenants)
 
-    if expected_status is None:
-        response = await tenant_shield.get_secret_raw(payload, metadata)
-        assert get_str(response, "error") == "validation"
-    else:
-        with pytest.raises(grpc.aio.AioRpcError) as error:
-            await tenant_shield.get_secret_raw(payload, metadata)
-        assert error.value.code() == expected_status
+    assert await failure_status(tenant_shield.get_secret_raw(payload, metadata)) is expected_status
 
 
 @pytest.mark.asyncio

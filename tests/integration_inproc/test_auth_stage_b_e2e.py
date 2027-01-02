@@ -51,7 +51,6 @@ def shield_grpc_addr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterato
     from contextunity.shield.service.shield_service import ShieldService
 
     monkeypatch.setenv("SHIELD_DB_PATH", str(tmp_path / "shield-auth-e2e.db"))
-    monkeypatch.setenv("SHIELD_ENCRYPTION_BACKEND", "plaintext")
     monkeypatch.setenv("SHIELD_MASTER_KEY", Fernet.generate_key().decode("ascii"))
     try:
         reset_config()

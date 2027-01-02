@@ -2,28 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 
-import grpc
-from contextunity.core import contextunit_pb2
 from contextunity.core.authz.context import get_auth_context
+from contextunity.core.exceptions import SecurityError
 from contextunity.core.tokens import ProjectBound
-from grpc.aio import ServicerContext
-
-ContextUnit = contextunit_pb2.ContextUnit
-ShieldServicerContext = ServicerContext[ContextUnit, ContextUnit]
-TenantResolver = Callable[[ShieldServicerContext, str], Awaitable[str]]
 
 
-async def authorize_trace_artifact_binding(
+def authorize_trace_artifact_binding(
     *,
     tenant_id: str,
     project_id: str,
-    context: ShieldServicerContext,
-    resolve_tenant_id: TenantResolver,
+    resolve_tenant_id: Callable[[str], str],
 ) -> None:
-    """Bind artifact cryptography to the verified tenant and project token."""
-    resolved_tenant = await resolve_tenant_id(context, tenant_id)
+    """Bind artifact cryptography to the verified tenant and project token.
+
+    Raises:
+        SecurityError: If the token is not bound to the artifact's tenant and project.
+    """
+    resolved_tenant = resolve_tenant_id(tenant_id)
     auth_ctx = get_auth_context()
     token = auth_ctx.token if auth_ctx else None
     if (
@@ -32,7 +29,4 @@ async def authorize_trace_artifact_binding(
         or not isinstance(token.project_binding, ProjectBound)
         or token.project_binding.project_id != project_id
     ):
-        await context.abort(
-            grpc.StatusCode.PERMISSION_DENIED,
-            "Trace artifact protection binding denied.",
-        )
+        raise SecurityError("Trace artifact protection binding denied.")

@@ -174,6 +174,19 @@ def test_shield_validation_error_is_invalid_argument() -> None:
     assert get_grpc_status_code(error) is grpc.StatusCode.INVALID_ARGUMENT
 
 
+@pytest.mark.parametrize(
+    ("code", "status"),
+    [
+        ("SHIELD_NOT_FOUND", grpc.StatusCode.NOT_FOUND),
+        ("SHIELD_UNAUTHENTICATED", grpc.StatusCode.UNAUTHENTICATED),
+        ("SHIELD_UNAVAILABLE", grpc.StatusCode.UNAVAILABLE),
+        ("SHIELD_POLICY_ERROR", grpc.StatusCode.FAILED_PRECONDITION),
+    ],
+)
+def test_shield_error_codes_map_to_grpc_status(code: str, status: grpc.StatusCode) -> None:
+    assert get_grpc_status_code(ContextUnityError(code=code)) is status
+
+
 _ENVELOPE_KEYS = {
     "event_type",
     "fault_class",

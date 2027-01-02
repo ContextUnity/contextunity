@@ -58,12 +58,20 @@ class ShieldNotFoundError(ContextshieldError):
     message: str = "Resource not found"
 
 
-@register_error("SHIELD_TLS_ERROR")
-class ShieldTLSError(ContextshieldError):
-    """TLS configuration errors."""
+@register_error("SHIELD_UNAUTHENTICATED")
+class ShieldUnauthenticatedError(ContextshieldError):
+    """Missing, invalid, expired, or revoked caller credentials."""
 
-    code: str = "SHIELD_TLS_ERROR"
-    message: str = "TLS configuration error"
+    code: str = "SHIELD_UNAUTHENTICATED"
+    message: str = "Missing or invalid credentials"
+
+
+@register_error("SHIELD_UNAVAILABLE")
+class ShieldUnavailableError(ContextshieldError):
+    """A store that an authorization decision depends on cannot be used."""
+
+    code: str = "SHIELD_UNAVAILABLE"
+    message: str = "Shield dependency is unavailable"
 
 
 __all__ = [
@@ -73,5 +81,6 @@ __all__ = [
     "ShieldSecretBackendError",
     "ShieldValidationError",
     "ShieldNotFoundError",
-    "ShieldTLSError",
+    "ShieldUnauthenticatedError",
+    "ShieldUnavailableError",
 ]

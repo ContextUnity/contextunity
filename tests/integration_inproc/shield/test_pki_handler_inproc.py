@@ -7,9 +7,12 @@ import base64
 import json
 import time
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Literal
 
+import grpc
 import pytest
 from contextunity.core.ed25519 import Ed25519Backend
 from contextunity.core.permissions import Permissions
@@ -17,12 +20,13 @@ from contextunity.core.sdk.payload import get_str
 from contextunity.core.signing import HmacBackend
 from contextunity.core.token_utils import verify_token_string
 from contextunity.core.token_utils.serialization import token_to_payload_dict
-from contextunity.core.tokens import ContextToken, ProjectBound, TokenKind
+from contextunity.core.tokens import ContextToken, PlatformBound, ProjectBound, TokenKind
 from contextunity.shield.db import ProjectKeyRecord, ShieldDB
+from contextunity.shield.service.handlers import pki_bootstrap
 from fakeredis import FakeAsyncRedis
 from typer.testing import CliRunner
 
-from tests.integration_inproc.shield.tenant_transport_context import ShieldTransport
+from tests.integration_inproc.shield.tenant_transport_context import ShieldTransport, failure_status
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 
@@ -125,13 +129,16 @@ async def test_policy_escalation_blocked(shield: ShieldTransport) -> None:
     record = shield.create_project(
         project, hmac_secret="policy-proj-bootstrap", permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE]
     )
+    widened = _admin(shield, project, _admin_token(record), "set_permissions", permissions=[Permissions.ADMIN_READ])
+    assert await failure_status(widened) is grpc.StatusCode.PERMISSION_DENIED
     assert (
-        await _admin(shield, project, _admin_token(record), "set_permissions", permissions=[Permissions.ADMIN_READ])
-    )["error"] == "forbidden"
-    response = await _admin(
-        shield, project, _admin_token(record), "set_permissions", permissions=[Permissions.SHIELD_POLICY_WRITE]
+        await failure_status(
+            _admin(
+                shield, project, _admin_token(record), "set_permissions", permissions=[Permissions.SHIELD_POLICY_WRITE]
+            )
+        )
+        is grpc.StatusCode.PERMISSION_DENIED
     )
-    assert response["error"] == "forbidden"
 
 
 @pytest.mark.asyncio
@@ -192,11 +199,15 @@ async def test_session_token_cannot_escalate_child_permissions(shield: ShieldTra
         project, hmac_secret=secret, permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.BRAIN_READ]
     )
     parent = await _issue(shield, project, secret, requested={"permissions": [Permissions.SHIELD_SESSION_TOKEN_ISSUE]})
-    response = await shield.issue_session_token(
-        {"project_id": project, "requested_token": {"permissions": [Permissions.BRAIN_READ]}},
-        (("authorization", f"Bearer {get_str(parent, 'session_token')}"),),
+    assert (
+        await failure_status(
+            shield.issue_session_token(
+                {"project_id": project, "requested_token": {"permissions": [Permissions.BRAIN_READ]}},
+                (("authorization", f"Bearer {get_str(parent, 'session_token')}"),),
+            )
+        )
+        is grpc.StatusCode.PERMISSION_DENIED
     )
-    assert get_str(response, "error") == "permission_denied"
 
 
 @pytest.mark.asyncio
@@ -204,8 +215,10 @@ async def test_session_token_rejects_tenant_scope_beyond_policy(shield: ShieldTr
     project = "notenant-proj"
     secret = f"{project}-bootstrap"
     shield.create_project(project, hmac_secret=secret, permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE])
-    response = await _issue(shield, project, secret, requested={"allowed_tenants": [f"{project}-staging"]})
-    assert get_str(response, "error") == "permission_denied"
+    assert (
+        await failure_status(_issue(shield, project, secret, requested={"allowed_tenants": [f"{project}-staging"]}))
+        is grpc.StatusCode.PERMISSION_DENIED
+    )
 
 
 @pytest.mark.asyncio
@@ -216,21 +229,29 @@ async def test_project_admin_set_tenants_narrows_but_cannot_widen(shield: Shield
     staging = f"{project}-staging"
     shield.set_tenant_ceiling(project, [staging])
 
-    widened = await _admin(
-        shield, project, _admin_token(record), "set_tenants", allowed_tenants=[staging, "unrelated-tenant"]
+    assert (
+        await failure_status(
+            _admin(shield, project, _admin_token(record), "set_tenants", allowed_tenants=[staging, "unrelated-tenant"])
+        )
+        is grpc.StatusCode.PERMISSION_DENIED
     )
-    assert widened["error"] == "forbidden"
     policy = shield.project_policy(project)
     assert policy is not None and policy.allowed_tenants == (staging,)
-    rejected = await _issue(shield, project, secret, requested={"allowed_tenants": [project, "unrelated-tenant"]})
-    assert get_str(rejected, "error") == "permission_denied"
+    assert (
+        await failure_status(
+            _issue(shield, project, secret, requested={"allowed_tenants": [project, "unrelated-tenant"]})
+        )
+        is grpc.StatusCode.PERMISSION_DENIED
+    )
 
     narrowed = await _admin(shield, project, _admin_token(record), "set_tenants", allowed_tenants=[project])
     assert narrowed["status"] == "ok"
     policy = shield.project_policy(project)
     assert policy is not None and policy.allowed_tenants == (project,)
-    revoked = await _issue(shield, project, secret, requested={"allowed_tenants": [project, staging]})
-    assert get_str(revoked, "error") == "permission_denied"
+    assert (
+        await failure_status(_issue(shield, project, secret, requested={"allowed_tenants": [project, staging]}))
+        is grpc.StatusCode.PERMISSION_DENIED
+    )
 
 
 @pytest.mark.asyncio
@@ -244,8 +265,12 @@ async def test_platform_tenant_ceiling_bounds_cross_tenant_mint(shield: ShieldTr
         shield, project, await _issue(shield, project, secret, requested={"allowed_tenants": [project, staging]})
     )
     assert set(token.allowed_tenants) == {project, staging}
-    response = await _issue(shield, project, secret, requested={"allowed_tenants": [project, "unrelated-tenant"]})
-    assert get_str(response, "error") == "permission_denied"
+    assert (
+        await failure_status(
+            _issue(shield, project, secret, requested={"allowed_tenants": [project, "unrelated-tenant"]})
+        )
+        is grpc.StatusCode.PERMISSION_DENIED
+    )
 
 
 @pytest.mark.asyncio
@@ -253,8 +278,10 @@ async def test_required_services_do_not_mutate_project_policy(shield: ShieldTran
     project = "service-proj"
     secret = f"{project}-bootstrap"
     shield.create_project(project, hmac_secret=secret, permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE])
-    response = await _issue(shield, project, secret, required_services={"brain": True})
-    assert get_str(response, "error") == "permission_denied"
+    assert (
+        await failure_status(_issue(shield, project, secret, required_services={"brain": True}))
+        is grpc.StatusCode.PERMISSION_DENIED
+    )
     policy = shield.project_policy(project)
     assert policy is not None
     assert policy.allowed_permissions == (Permissions.SHIELD_SESSION_TOKEN_ISSUE,)
@@ -265,40 +292,80 @@ async def test_session_token_rejects_past_exp_unix(shield: ShieldTransport) -> N
     project = "exp-proj"
     secret = f"{project}-bootstrap"
     shield.create_project(project, hmac_secret=secret, permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE])
-    response = await _issue(shield, project, secret, requested={"exp_unix": 1.0})
-    assert get_str(response, "error") == "invalid_argument"
+    assert (
+        await failure_status(_issue(shield, project, secret, requested={"exp_unix": 1.0}))
+        is grpc.StatusCode.INVALID_ARGUMENT
+    )
+
+
+def _bootstrap_backend(shield: ShieldTransport, project: str) -> HmacBackend:
+    """Create a project that may issue sessions and rotate its key, and return its bootstrap signer."""
+    secret = f"{project}-bootstrap"
+    permissions = [Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.SHIELD_PROJECT_KEY_ROTATE]
+    shield.create_project(project, hmac_secret=secret, permissions=permissions)
+    return HmacBackend(project, secret)
+
+
+async def _present_bearer(
+    shield: ShieldTransport, project: str, metadata: Sequence[tuple[str, str | bytes]]
+) -> tuple[tuple[grpc.StatusCode, grpc.StatusCode], tuple[str, str]]:
+    """Present a bad bearer to issuance and rotation; return their statuses and the key id before and after."""
+    payload = {"project_id": project}
+    before = await shield.public_key(project)
+    statuses = (
+        await failure_status(shield.issue_session_token(payload, metadata)),
+        await failure_status(shield.rotate_project_key_raw(payload, metadata)),
+    )
+    after = await shield.public_key(project)
+    return statuses, (get_str(before, "kid"), get_str(after, "kid"))
 
 
 @pytest.mark.asyncio
-async def test_expired_bootstrap_bearer_cannot_issue_session_or_rotate_project_key(shield: ShieldTransport) -> None:
-    """An expired signed bootstrap bearer cannot mint a session or rotate a key."""
+@pytest.mark.parametrize(("lifetime", "elapsed"), [(-1, 0), (600, 600)], ids=["at-ingress", "during-verification"])
+async def test_expired_bootstrap_bearer_cannot_issue_session_or_rotate_project_key(
+    shield: ShieldTransport, monkeypatch: pytest.MonkeyPatch, lifetime: int, elapsed: int
+) -> None:
+    """A signed bootstrap bearer that expires before or right after verification cannot mint a session or rotate a key."""
     project = "expired-bootstrap-proj"
-    secret = f"{project}-bootstrap"
-    shield.create_project(
-        project,
-        hmac_secret=secret,
-        permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.SHIELD_PROJECT_KEY_ROTATE],
-    )
-    backend = HmacBackend(project, secret)
+    backend = _bootstrap_backend(shield, project)
+    start = time.time()
+    monkeypatch.setattr(pki_bootstrap, "time", SimpleNamespace(time=lambda: start + elapsed))
     expired_bearer = backend.create_grpc_metadata(
         ContextToken(
             token_id="expired-bootstrap",
             project_binding=ProjectBound(project),
             permissions=(Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.SHIELD_PROJECT_KEY_ROTATE),
             allowed_tenants=(project,),
-            exp_unix=time.time() - 1,
+            exp_unix=start + lifetime,
         )
     )
-    before = await shield.public_key(project)
 
-    issued = await shield.issue_session_token({"project_id": project}, expired_bearer)
-    rotated = await shield.rotate_project_key_raw({"project_id": project}, expired_bearer)
-    after = await shield.public_key(project)
+    (issuance, rotation), (kid_before, kid_after) = await _present_bearer(shield, project, expired_bearer)
 
-    assert get_str(issued, "error") == "unauthenticated"
-    assert not get_str(issued, "session_token")
-    assert get_str(rotated, "error") == "unauthenticated"
-    assert get_str(after, "kid") == get_str(before, "kid")
+    assert issuance is grpc.StatusCode.UNAUTHENTICATED
+    assert rotation is grpc.StatusCode.UNAUTHENTICATED
+    assert kid_before == f"{project}:session-v1"
+    assert kid_after == kid_before
+
+
+@pytest.mark.asyncio
+async def test_platform_bound_bearer_has_no_authority_over_a_project_named_platform(shield: ShieldTransport) -> None:
+    """The reserved key-owner name does not turn platform authority into project authority."""
+    project = "platform"
+    bearer = _bootstrap_backend(shield, project).create_grpc_metadata(
+        ContextToken(
+            token_id="platform-bootstrap",
+            project_binding=PlatformBound(),
+            permissions=(Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.SHIELD_PROJECT_KEY_ROTATE),
+            allowed_tenants=(project,),
+            exp_unix=time.time() + 600,
+        )
+    )
+
+    statuses, (kid_before, kid_after) = await _present_bearer(shield, project, bearer)
+
+    assert statuses == (grpc.StatusCode.PERMISSION_DENIED, grpc.StatusCode.PERMISSION_DENIED)
+    assert kid_after == kid_before
 
 
 @pytest.mark.asyncio
@@ -333,13 +400,7 @@ async def test_malformed_bootstrap_expiry_cannot_issue_session_or_rotate_project
 ) -> None:
     """A signed bearer with a malformed expiry follows the typed authentication denial path."""
     project = "malformed-bootstrap-expiry-proj"
-    secret = f"{project}-bootstrap"
-    shield.create_project(
-        project,
-        hmac_secret=secret,
-        permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.SHIELD_PROJECT_KEY_ROTATE],
-    )
-    backend = HmacBackend(project, secret)
+    backend = _bootstrap_backend(shield, project)
     raw_token = backend.sign(
         json.dumps(
             {
@@ -352,28 +413,32 @@ async def test_malformed_bootstrap_expiry_cannot_issue_session_or_rotate_project
         ).encode()
     ).serialize()
     malformed_bearer = (("authorization", f"Bearer {raw_token}"),)
-    before = await shield.public_key(project)
 
-    issued = await shield.issue_session_token({"project_id": project}, malformed_bearer)
-    rotated = await shield.rotate_project_key_raw({"project_id": project}, malformed_bearer)
-    after = await shield.public_key(project)
+    (issuance, rotation), (kid_before, kid_after) = await _present_bearer(shield, project, malformed_bearer)
 
-    assert get_str(issued, "error") == "unauthenticated"
-    assert not get_str(issued, "session_token")
-    assert get_str(rotated, "error") == "unauthenticated"
-    assert get_str(after, "kid") == get_str(before, "kid")
+    assert issuance is grpc.StatusCode.UNAUTHENTICATED
+    assert rotation is grpc.StatusCode.UNAUTHENTICATED
+    assert kid_before == f"{project}:session-v1"
+    assert kid_after == kid_before
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("revocation", "expected_error"),
-    [("token", "unauthenticated"), ("epoch", "unauthenticated"), ("corrupt_epoch", "unavailable")],
+    ("revocation", "expected_status"),
+    [
+        ("token", grpc.StatusCode.UNAUTHENTICATED),
+        ("token_reason_unavailable", grpc.StatusCode.UNAUTHENTICATED),
+        ("epoch", grpc.StatusCode.UNAUTHENTICATED),
+        ("corrupt_epoch", grpc.StatusCode.UNAVAILABLE),
+    ],
 )
 async def test_revoked_session_cannot_rotate_project_key(
     shield: ShieldTransport,
     fake_redis: FakeAsyncRedis,
     revocation: str,
-    expected_error: str,
+    expected_status: grpc.StatusCode,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Key rotation checks Shield session revocation before changing the key."""
     project = f"rotate-revoked-{revocation}"
@@ -389,7 +454,7 @@ async def test_revoked_session_cannot_rotate_project_key(
     assert bearer and revocation_id
     before = await shield.public_key(project)
 
-    if revocation == "token":
+    if revocation.startswith("token"):
         assert (
             get_str(
                 await _admin(shield, project, _admin_token(record), "revoke_token", revocation_id=revocation_id),
@@ -402,10 +467,28 @@ async def test_revoked_session_cannot_rotate_project_key(
     else:
         await fake_redis.set(f"contextunity:epoch:{project}", "invalid")
 
-    rotated = await shield.rotate_project_key_raw({"project_id": project}, (("authorization", f"Bearer {bearer}"),))
+    if revocation == "token_reason_unavailable":
+        read = fake_redis.get
+
+        async def fail_reason_read(key: str) -> object:
+            if key.startswith("contextunity:revoked:"):
+                raise ConnectionError("reason read failed")
+            return await read(key)
+
+        monkeypatch.setattr(fake_redis, "get", fail_reason_read)
+
+    rotation = shield.rotate_project_key_raw({"project_id": project}, (("authorization", f"Bearer {bearer}"),))
+    for refused in (rotation, _renew(shield, project, bearer)):
+        with pytest.raises(grpc.aio.AioRpcError) as failure:
+            _ = await refused
+        assert failure.value.code() is expected_status
+        assert f"[SHIELD_{expected_status.name}]" in str(failure.value.details())
+    refusals = [message for message in caplog.messages if f"admin revoke ({project})" in message]
+    assert len(refusals) == (2 if revocation == "token" else 0)
+    without_reason = [message for message in caplog.messages if "revocation reason unavailable" in message]
+    assert len(without_reason) == (2 if revocation == "token_reason_unavailable" else 0)
     after = await shield.public_key(project)
 
-    assert get_str(rotated, "error") == expected_error
     assert get_str(after, "kid") == get_str(before, "kid")
 
 
@@ -414,8 +497,10 @@ async def test_session_token_rejects_garbage_exp_unix(shield: ShieldTransport) -
     project = "garbage-exp-proj"
     secret = f"{project}-bootstrap"
     shield.create_project(project, hmac_secret=secret, permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE])
-    response = await _issue(shield, project, secret, requested={"exp_unix": "garbage"})
-    assert get_str(response, "error") == "invalid_argument"
+    assert (
+        await failure_status(_issue(shield, project, secret, requested={"exp_unix": "garbage"}))
+        is grpc.StatusCode.INVALID_ARGUMENT
+    )
 
 
 @pytest.mark.asyncio
@@ -464,17 +549,22 @@ async def test_revoke_token_action_denylists_the_token(shield: ShieldTransport, 
 async def test_revoke_token_rejects_missing_revocation_id(shield: ShieldTransport) -> None:
     project = "revoke-inc2b-proj"
     record = shield.create_project(project, hmac_secret=f"{project}-bootstrap")
-    assert (await _admin(shield, project, _admin_token(record), "revoke_token"))["error"] == "validation"
+    missing = _admin(shield, project, _admin_token(record), "revoke_token")
+    assert await failure_status(missing) is grpc.StatusCode.INVALID_ARGUMENT
 
 
 @pytest.mark.asyncio
 async def test_revoke_token_rejects_cross_project_revocation_id(shield: ShieldTransport) -> None:
     project = "revoke-inc2c-proj"
     record = shield.create_project(project, hmac_secret=f"{project}-bootstrap")
-    response = await _admin(
-        shield, project, _admin_token(record), "revoke_token", revocation_id="session:someone-elses-project:xyz"
+    assert (
+        await failure_status(
+            _admin(
+                shield, project, _admin_token(record), "revoke_token", revocation_id="session:someone-elses-project:xyz"
+            )
+        )
+        is grpc.StatusCode.PERMISSION_DENIED
     )
-    assert response["error"] == "forbidden"
 
 
 @pytest.mark.asyncio
@@ -485,10 +575,14 @@ async def test_revoke_token_rejects_non_positive_ttl(
     project = "revoke-inc2d-proj"
     record = shield.create_project(project, hmac_secret=f"{project}-bootstrap")
     revocation_id = f"session:{project}:abc123"
-    response = await _admin(
-        shield, project, _admin_token(record), "revoke_token", revocation_id=revocation_id, ttl_seconds=bad_ttl
+    assert (
+        await failure_status(
+            _admin(
+                shield, project, _admin_token(record), "revoke_token", revocation_id=revocation_id, ttl_seconds=bad_ttl
+            )
+        )
+        is grpc.StatusCode.INVALID_ARGUMENT
     )
-    assert response["error"] == "validation"
     assert not await fake_redis.exists(f"contextunity:revoked:{revocation_id}")
 
 
@@ -528,8 +622,8 @@ async def test_old_bootstrap_hmac_cannot_mint_after_remote_reset(shield: ShieldT
     )
     assert get_str(await _issue(shield, project, old_secret), "session_token")
     reset = await _admin(shield, project, _admin_token(record), "reset_hmac")
-    rejected = await _issue(shield, project, old_secret)
-    assert reset["status"] == "ok" and rejected["error"] == "unauthenticated"
+    assert reset["status"] == "ok"
+    assert await failure_status(_issue(shield, project, old_secret)) is grpc.StatusCode.UNAUTHENTICATED
     new_secret = get_str(reset, "new_hmac_secret")
     assert get_str(await _issue(shield, project, new_secret), "session_token")
 
@@ -559,7 +653,7 @@ async def test_cli_reset_hmac_rejects_old_bootstrap_and_accepts_new(shield: Shie
         stdin=_admin_token(record),
     )
     assert exit_code == 0
-    assert get_str(await _issue(shield, project, old_secret), "error") == "unauthenticated"
+    assert await failure_status(_issue(shield, project, old_secret)) is grpc.StatusCode.UNAUTHENTICATED
     assert get_str(await _issue(shield, project, new_secret), "session_token")
 
 
@@ -586,8 +680,10 @@ async def test_local_cli_tenant_ceiling_bounds_session_grants_and_remote_widenin
     assert policy is not None and policy.allowed_tenants == (staging,)
     granted = await _issue(shield, project, secret, requested={"allowed_tenants": [project, staging]})
     assert get_str(granted, "session_token")
-    rejected = await _issue(shield, project, secret, requested={"allowed_tenants": [project, "foreign"]})
-    assert get_str(rejected, "error") == "permission_denied"
+    assert (
+        await failure_status(_issue(shield, project, secret, requested={"allowed_tenants": [project, "foreign"]}))
+        is grpc.StatusCode.PERMISSION_DENIED
+    )
 
 
 @pytest.mark.asyncio
@@ -614,7 +710,7 @@ async def test_cli_revoke_token_is_rejected_by_session_consumer(
     )
     assert exit_code == 0
     assert await fake_redis.exists(f"contextunity:revoked:{revocation_id}")
-    assert get_str(await _renew(shield, project, bearer), "error") == "unauthenticated"
+    assert await failure_status(_renew(shield, project, bearer)) is grpc.StatusCode.UNAUTHENTICATED
 
 
 @pytest.mark.asyncio
@@ -632,7 +728,7 @@ async def test_cli_revoke_all_rejects_pre_epoch_session_and_accepts_post_epoch_s
     )
     assert exit_code == 0
     assert await fake_redis.get(f"contextunity:epoch:{project}") is not None
-    assert get_str(await _renew(shield, project, pre_epoch_bearer), "error") == "unauthenticated"
+    assert await failure_status(_renew(shield, project, pre_epoch_bearer)) is grpc.StatusCode.UNAUTHENTICATED
     post_epoch_bearer = get_str(await _issue(shield, project, secret), "session_token")
     assert get_str(await _renew(shield, project, post_epoch_bearer), "session_token")
 
@@ -684,7 +780,7 @@ async def test_same_second_sessions_are_distinct_and_independently_revocable(
         assert get_str(await _renew(shield, project, bearer), "session_token")
 
     await _admin(shield, project, _admin_token(record), "revoke_token", revocation_id=claims[0].revocation_id)
-    assert get_str(await _renew(shield, project, bearers[0]), "error") == "unauthenticated"
+    assert await failure_status(_renew(shield, project, bearers[0])) is grpc.StatusCode.UNAUTHENTICATED
     assert get_str(await _renew(shield, project, bearers[1]), "session_token")
     rotated = await shield.rotate_project_key_raw({"project_id": project}, (("authorization", f"Bearer {bearers[1]}"),))
     assert get_str(rotated, "kid")
@@ -697,22 +793,23 @@ _NULL_IAT: Literal["null"] = "null"
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("kind", "legacy_id", "iat_offset", "stored_epoch", "error"),
+    ("kind", "legacy_id", "iat_offset", "stored_epoch", "accepted"),
     [
-        (TokenKind.SESSION, False, 60.0, True, None),
-        (None, True, 60.0, True, None),
-        (None, True, None, False, None),
-        (TokenKind.SESSION, False, -60.0, True, "unauthenticated"),
-        (TokenKind.SESSION, False, None, True, "unauthenticated"),
-        (None, True, _OVERSIZED_IAT, True, "unauthenticated"),
-        (None, True, _OVERSIZED_IAT, False, "unauthenticated"),
-        (None, True, _NULL_IAT, False, "unauthenticated"),
-        (TokenKind.SESSION, False, None, False, "unauthenticated"),
-        (TokenKind.SESSION, False, _NULL_IAT, False, "unauthenticated"),
-        (TokenKind.SESSION, False, _OVERSIZED_IAT, False, "unauthenticated"),
-        (TokenKind.ROOT, False, 60.0, True, "unauthenticated"),
-        (TokenKind.SERVICE, False, 60.0, True, "unauthenticated"),
-        (None, False, 60.0, True, "unauthenticated"),
+        (TokenKind.SESSION, False, 60.0, True, True),
+        (None, True, 60.0, True, True),
+        (None, True, None, False, True),
+        (TokenKind.SESSION, False, -60.0, True, False),
+        (TokenKind.SESSION, False, None, True, False),
+        (None, True, None, True, False),
+        (None, True, _OVERSIZED_IAT, True, False),
+        (None, True, _OVERSIZED_IAT, False, False),
+        (None, True, _NULL_IAT, False, False),
+        (TokenKind.SESSION, False, None, False, False),
+        (TokenKind.SESSION, False, _NULL_IAT, False, False),
+        (TokenKind.SESSION, False, _OVERSIZED_IAT, False, False),
+        (TokenKind.ROOT, False, 60.0, True, False),
+        (TokenKind.SERVICE, False, 60.0, True, False),
+        (None, False, 60.0, True, False),
     ],
     ids=[
         "session",
@@ -720,6 +817,7 @@ _NULL_IAT: Literal["null"] = "null"
         "clean-store-legacy-omitted-iat",
         "pre-epoch",
         "no-iat",
+        "legacy-omitted-iat",
         "legacy-non-finite-iat",
         "clean-store-legacy-non-finite-iat",
         "clean-store-legacy-null-iat",
@@ -738,7 +836,7 @@ async def test_parent_session_authority_comes_from_signed_claims(
     legacy_id: bool,
     iat_offset: float | Literal["null"] | None,
     stored_epoch: bool,
-    error: str | None,
+    accepted: bool,
 ) -> None:
     project = "signed-parent-proj"
     record = shield.create_project(project, hmac_secret=f"{project}-bootstrap")
@@ -764,32 +862,36 @@ async def test_parent_session_authority_comes_from_signed_claims(
     bearer = _project_signed(shield, record, parent, raw_overrides=raw_overrides)
     metadata = (("authorization", f"Bearer {bearer}"),)
 
-    renewed = await _renew(shield, project, bearer)
-    rotated = await shield.rotate_project_key_raw({"project_id": project}, metadata)
+    renewal = _renew(shield, project, bearer)
+    rotation = shield.rotate_project_key_raw({"project_id": project}, metadata)
 
-    if error is None:
-        assert get_str(renewed, "session_token")
-        assert get_str(rotated, "kid")
+    if accepted:
+        assert get_str(await renewal, "session_token")
+        assert get_str(await rotation, "kid")
     else:
-        assert get_str(renewed, "error") == error
-        assert get_str(rotated, "error") == error
+        assert await failure_status(renewal) is grpc.StatusCode.UNAUTHENTICATED
+        assert await failure_status(rotation) is grpc.StatusCode.UNAUTHENTICATED
         assert get_str(await shield.public_key(project), "kid") == record.kid
 
 
 @pytest.mark.asyncio
-async def test_parent_session_without_expiry_cannot_renew(shield: ShieldTransport) -> None:
+@pytest.mark.parametrize("legacy", [False, True], ids=["session", "legacy"])
+async def test_parent_session_without_expiry_cannot_renew(shield: ShieldTransport, legacy: bool) -> None:
     project = "no-expiry-parent-proj"
     record = shield.create_project(project, hmac_secret=f"{project}-bootstrap")
     parent = ContextToken(
-        token_id=str(uuid.uuid4()),
-        token_kind=TokenKind.SESSION,
+        token_id=f"session:{project}:1" if legacy else str(uuid.uuid4()),
+        token_kind=None if legacy else TokenKind.SESSION,
         project_binding=ProjectBound(project),
         permissions=(Permissions.SHIELD_SESSION_TOKEN_ISSUE,),
         allowed_tenants=(project,),
         iat=time.time(),
+        revocation_id=f"session:{project}:parent",
     )
-    response = await _renew(shield, project, _project_signed(shield, record, parent))
-    assert get_str(response, "error") == "unauthenticated"
+    assert (
+        await failure_status(_renew(shield, project, _project_signed(shield, record, parent)))
+        is grpc.StatusCode.UNAUTHENTICATED
+    )
 
 
 @pytest.mark.asyncio
@@ -828,9 +930,25 @@ async def test_session_parent_without_expiry_or_revocation_identity_is_denied(
     )
     bearer = _project_signed(shield, record, parent, raw_overrides=raw_overrides)
 
-    renewed = await _renew(shield, project, bearer)
-    rotated = await shield.rotate_project_key_raw({"project_id": project}, (("authorization", f"Bearer {bearer}"),))
+    rotation = shield.rotate_project_key_raw({"project_id": project}, (("authorization", f"Bearer {bearer}"),))
+    assert await failure_status(_renew(shield, project, bearer)) is grpc.StatusCode.UNAUTHENTICATED
+    assert await failure_status(rotation) is grpc.StatusCode.UNAUTHENTICATED
+    assert get_str(await shield.public_key(project), "kid") == record.kid
 
-    assert get_str(renewed, "error") == "unauthenticated"
-    assert get_str(rotated, "error") == "unauthenticated"
+
+@pytest.mark.asyncio
+async def test_legacy_session_without_revocation_identity_cannot_rotate_project_key(shield: ShieldTransport) -> None:
+    project = "legacy-no-rid-proj"
+    record = shield.create_project(project, hmac_secret=f"{project}-bootstrap")
+    session = ContextToken(
+        token_id=f"session:{project}:1",
+        project_binding=ProjectBound(project),
+        permissions=(Permissions.SHIELD_PROJECT_KEY_ROTATE,),
+        allowed_tenants=(project,),
+        exp_unix=time.time() + 600,
+        iat=time.time(),
+    )
+    bearer = _project_signed(shield, record, session)
+    rotation = shield.rotate_project_key_raw({"project_id": project}, (("authorization", f"Bearer {bearer}"),))
+    assert await failure_status(rotation) is grpc.StatusCode.UNAUTHENTICATED
     assert get_str(await shield.public_key(project), "kid") == record.kid

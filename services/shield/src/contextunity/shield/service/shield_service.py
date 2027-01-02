@@ -1,30 +1,36 @@
-"""gRPC service implementation for ContextShield policy engine."""
+"""gRPC service implementation for ContextShield."""
 
 from __future__ import annotations
 
 import asyncio
 import time
 from collections.abc import Mapping
+from importlib.metadata import version as distribution_version
 
-import grpc
 from contextunity.core import contextunit_pb2, get_contextunit_logger, shield_pb2_grpc
+from contextunity.core.authz import resolve_token_tenant
 from contextunity.core.authz.context import get_auth_context
+from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.grpc_errors import grpc_error_handler
 from contextunity.core.sdk.execution_trace_artifacts import (
     ProtectExecutionTraceArtifactRequest,
     UnprotectExecutionTraceArtifactRequest,
 )
+from contextunity.core.tokens import ContextToken
 from contextunity.core.types import ContextUnitPayload
 from contextunity.shield.config import ShieldConfig
 from contextunity.shield.db import ShieldDB
-from contextunity.shield.firewall import Shield
+from contextunity.shield.db.sqlite_access import run_blocking
+from contextunity.shield.exceptions import ShieldNotFoundError, ShieldUnauthenticatedError, ShieldValidationError
+from contextunity.shield.firewall import Severity, Shield
 from contextunity.shield.helpers import (
     get_bool,
-    get_int,
+    get_positive_int,
     get_str,
     request_payload,
     struct_to_payload,
 )
+from contextunity.shield.key_derivation import KeyPurpose
 from contextunity.shield.secrets.factory import create_secret_backend
 from contextunity.shield.service.handlers.pki import PKIHandler
 from contextunity.shield.service.handlers.secrets import (
@@ -42,35 +48,34 @@ ContextUnit = contextunit_pb2.ContextUnit
 ShieldServicerContext = ServicerContext[ContextUnit, ContextUnit]
 
 
-async def _resolve_tenant_id(context: ShieldServicerContext, payload_tenant_id: str | None = None) -> str:
-    """Derive canonical tenant from the verified token (SPOT)."""
+def _verified_token() -> ContextToken:
+    """Return the caller's verified token.
+
+    Raises:
+        ShieldUnauthenticatedError: If the request carries no verified token.
+    """
     auth_ctx = get_auth_context()
-    token = auth_ctx.token if auth_ctx else None
-
-    if not token:
+    if auth_ctx is None:
         logger.warning("Shield: request rejected — no verified auth token in context")
-        await context.abort(
-            grpc.StatusCode.UNAUTHENTICATED,
-            "Missing or invalid ContextToken.",
-        )
+        raise ShieldUnauthenticatedError("Missing or invalid ContextToken.")
+    return auth_ctx.token
 
-    from contextunity.core.authz import resolve_token_tenant
-    from contextunity.core.exceptions import ConfigurationError, SecurityError
 
+def _resolve_tenant_id(requested_tenant_id: str) -> str:
+    """Derive canonical tenant from the verified token (SPOT).
+
+    Raises:
+        ShieldUnauthenticatedError: If the request carries no verified token.
+        SecurityError: If the tenant is malformed, ambiguous, or outside the token scope.
+    """
     try:
         return resolve_token_tenant(
-            token,
-            requested_tenant_id=payload_tenant_id,
+            _verified_token(),
+            requested_tenant_id=requested_tenant_id or None,
             boundary="Shield RPC",
         )
-    except (ConfigurationError, SecurityError) as exc:
-        await context.abort(
-            grpc.StatusCode.PERMISSION_DENIED,
-            str(exc),
-        )
-
-
-_validate_tenant_access = _resolve_tenant_id
+    except ConfigurationError as exc:
+        raise SecurityError(exc.message) from exc
 
 
 def make_response(payload: Mapping[str, object]) -> ContextUnit:
@@ -101,13 +106,13 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
             injection_enabled=True,
             jailbreak_enabled=True,
             fail_closed=True,
+            max_input_chars=config.shield_scan_max_chars,
+            block_threshold=Severity[config.shield_scan_block_severity],
         )
 
         db_path = config.shield_db_path or "/opt/contextunity.shield/data/shield.db"
         master_key = config.shield_master_key
         if not master_key and not config.dev_mode:
-            from contextunity.core.exceptions import ConfigurationError
-
             raise ConfigurationError(
                 "SHIELD_MASTER_KEY is required outside dev mode: project private keys "
                 "must be encrypted at rest. Set SHIELD_MASTER_KEY (Fernet key) or "
@@ -120,12 +125,20 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
             db_path=db_path,
             master_key=master_key,
             dev_mode=config.dev_mode,
+            secret_store_key_version=config.key_version(KeyPurpose.SECRET_STORE),
         )
         self.secrets = SecretsHandler(backend=secret_backend)
 
-        self._shield_db = ShieldDB(db_path, master_key=master_key, dev_mode=config.dev_mode)
+        self._shield_db = ShieldDB(
+            db_path,
+            master_key=master_key,
+            dev_mode=config.dev_mode,
+            key_version=config.key_version(KeyPurpose.SESSION_MATERIAL),
+        )
         self._pki = PKIHandler(self._shield_db, make_response, redis_url=config.redis.url)
-        self._trace_artifact_protector = TraceArtifactProtector(master_key) if master_key else None
+        self._trace_artifact_protector = (
+            TraceArtifactProtector(master_key, config.key_version(KeyPurpose.TRACE_ARTIFACT)) if master_key else None
+        )
 
         logger.info(
             "Shield Service initialized (secret_backend=%s, db=%s)",
@@ -148,17 +161,10 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         # Scan with no tenant claim. Only enforce membership when the caller
         # actually asserts a tenant_id; a bare token check still applies so
         # this handler fails closed if invoked without any verified token.
-        auth_ctx = get_auth_context()
-        token = auth_ctx.token if auth_ctx else None
-        if not token:
-            await context.abort(grpc.StatusCode.UNAUTHENTICATED, "Missing or invalid ContextToken.")
-
-        payload_tenant = get_str(payload, "tenant_id") or None
+        token = _verified_token()
+        payload_tenant = get_str(payload, "tenant_id")
         if payload_tenant and not token.can_access_tenant(payload_tenant):
-            await context.abort(
-                grpc.StatusCode.PERMISSION_DENIED,
-                f"Tenant access denied: {payload_tenant}",
-            )
+            raise SecurityError(f"Tenant access denied: {payload_tenant}")
 
         result = await asyncio.to_thread(self.firewall.check, user_input=text, context=rag_context)
 
@@ -185,18 +191,17 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         """GetSecret RPC."""
         payload = request_payload(request)
         path = get_str(payload, "path")
-        version = get_int(payload, "version", 0)
-        payload_tenant = get_str(payload, "tenant_id") or None
-        tenant_id = await _resolve_tenant_id(context, payload_tenant)
+        tenant_id = _resolve_tenant_id(get_str(payload, "tenant_id"))
         if not path:
-            return make_response({"error": "validation", "message": "Missing 'path'"})
+            raise ShieldValidationError("Missing 'path'")
+        version = get_positive_int(payload, "version") or 0
 
         validate_secret_path(path)
         require_secret_access(path, tenant_id, operation="read")
 
         secret = await self.secrets.backend.get(path, version=version, tenant_id=tenant_id)
         if secret is None:
-            return make_response({"error": "not_found", "message": f"Secret '{path}' not found"})
+            raise ShieldNotFoundError(f"Secret '{path}' not found")
 
         resp: ContextUnitPayload = {
             "path": secret.path,
@@ -213,8 +218,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
     @grpc_error_handler
     async def PutSecret(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
         """PutSecret RPC."""
-        payload_tenant = get_str(request_payload(request), "tenant_id") or None
-        tenant_id = await _resolve_tenant_id(context, payload_tenant)
+        tenant_id = _resolve_tenant_id(get_str(request_payload(request), "tenant_id"))
         return await self.secrets.put_secret(request, tenant_id=tenant_id)
 
     @grpc_error_handler
@@ -222,8 +226,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         """ListSecrets RPC."""
         payload = request_payload(request)
         prefix = get_str(payload, "prefix")
-        payload_tenant = get_str(payload, "tenant_id") or None
-        tenant_id = await _resolve_tenant_id(context, payload_tenant)
+        tenant_id = _resolve_tenant_id(get_str(payload, "tenant_id"))
 
         if prefix:
             validate_secret_path(prefix)
@@ -251,16 +254,12 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         payload = request_payload(request)
         path = get_str(payload, "path")
         new_value = get_str(payload, "new_value")
-        payload_tenant = get_str(payload, "tenant_id") or None
         created_by = get_str(payload, "created_by")
         invalidate_previous = get_bool(payload, "invalidate_previous", False)
 
-        tenant_id = await _resolve_tenant_id(context, payload_tenant)
-
-        tenant_id = await _resolve_tenant_id(context, payload_tenant)
-
+        tenant_id = _resolve_tenant_id(get_str(payload, "tenant_id"))
         if not path or not new_value:
-            return make_response({"error": "validation", "message": "Missing 'path' or 'new_value'"})
+            raise ShieldValidationError("Missing 'path' or 'new_value'")
 
         validate_secret_path(path)
         require_secret_access(path, tenant_id, operation="write")
@@ -281,20 +280,19 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
             }
         )
 
+    def _require_trace_artifact_protector(self) -> TraceArtifactProtector:
+        if self._trace_artifact_protector is None:
+            raise ConfigurationError("Trace artifact protector is unavailable.")
+        return self._trace_artifact_protector
+
     @grpc_error_handler
     async def Encrypt(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
         """Protect one closed identity-bound Execution Trace artifact payload."""
-        protector = self._trace_artifact_protector
-        if protector is None:
-            await context.abort(
-                grpc.StatusCode.FAILED_PRECONDITION,
-                "Trace artifact protector is unavailable.",
-            )
+        protector = self._require_trace_artifact_protector()
         params = ProtectExecutionTraceArtifactRequest.model_validate(request_payload(request))
-        await authorize_trace_artifact_binding(
+        authorize_trace_artifact_binding(
             tenant_id=params.identity.tenant_id,
             project_id=params.identity.project_id,
-            context=context,
             resolve_tenant_id=_resolve_tenant_id,
         )
         envelope = protector.protect(params)
@@ -303,17 +301,11 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
     @grpc_error_handler
     async def Decrypt(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
         """Unprotect one artifact only after exact identity authorization."""
-        protector = self._trace_artifact_protector
-        if protector is None:
-            await context.abort(
-                grpc.StatusCode.FAILED_PRECONDITION,
-                "Trace artifact protector is unavailable.",
-            )
+        protector = self._require_trace_artifact_protector()
         params = UnprotectExecutionTraceArtifactRequest.model_validate(request_payload(request))
-        await authorize_trace_artifact_binding(
+        authorize_trace_artifact_binding(
             tenant_id=params.envelope.identity.tenant_id,
             project_id=params.envelope.identity.project_id,
-            context=context,
             resolve_tenant_id=_resolve_tenant_id,
         )
         plaintext = protector.unprotect(params)
@@ -324,13 +316,13 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         """GetStats RPC."""
         _ = request
         _ = context
-        project_count = len(self._shield_db.list_projects())
+        projects = await run_blocking(self._shield_db.list_projects)
         return make_response(
             {
                 "status": "ok",
-                "version": "0.4.0",
+                "version": distribution_version("contextunity-shield"),
                 "service": "contextunity.shield",
-                "projects": project_count,
+                "projects": len(projects),
             }
         )
 

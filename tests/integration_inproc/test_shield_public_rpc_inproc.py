@@ -6,6 +6,7 @@ import sqlite3
 from pathlib import Path
 from uuid import uuid4
 
+import grpc
 import pytest
 from contextunity.core import ShieldClient, contextunit_pb2, shield_pb2_grpc
 from contextunity.core.exceptions import PlatformServiceError
@@ -157,6 +158,7 @@ async def test_secret_get_without_read_permission_discloses_no_plaintext(
 @pytest.mark.asyncio
 async def test_secret_put_without_write_permission_does_not_disclose_or_persist(
     shield_grpc_addr: str,
+    tmp_path: Path,
 ) -> None:
     """Removing write scope aborts public PutSecret without exposing or storing its value."""
     path = "inproc/forbidden-secret"
@@ -166,13 +168,16 @@ async def test_secret_put_without_write_permission_does_not_disclose_or_persist(
     async with ShieldClient(host=shield_grpc_addr, token=BearerToken(bearer)) as client:
         with pytest.raises(PlatformServiceError) as exc:
             await client.put_secret(path=path, value=value)
-        missing = await client.get_secret(path=path)
+        with pytest.raises(PlatformServiceError) as missing:
+            await client.get_secret(path=path)
 
     assert "PERMISSION_DENIED" in str(exc.value)
     assert value not in str(exc.value)
     assert value not in str(exc.value.details)
-    assert get_str(missing, "error") == "not_found"
-    assert value not in str(missing)
+    assert "(NOT_FOUND)" in str(missing.value)
+    assert value not in str(missing.value)
+    assert value not in str(missing.value.details)
+    assert _persisted_secret(tmp_path / "shield-inproc.db", path, "test-project")[0] == []
 
 
 @pytest.mark.asyncio
@@ -234,8 +239,8 @@ async def test_issue_session_token_fails_closed_for_invalid_bootstrap_proof(
     )
     async with open_channel(shield_grpc_addr) as channel:
         stub = shield_pb2_grpc.ShieldServiceStub(channel)
-        response = await stub.IssueSessionToken(request, metadata=metadata)
+        with pytest.raises(grpc.aio.AioRpcError) as rejected:
+            await stub.IssueSessionToken(request, metadata=metadata)
 
-    payload = SdkContextUnit.from_protobuf(response).payload
-    assert get_str(payload, "error") == "unauthenticated"
-    assert not get_str(payload, "session_token")
+    assert rejected.value.code() is grpc.StatusCode.UNAUTHENTICATED
+    assert "session_token" not in str(rejected.value)

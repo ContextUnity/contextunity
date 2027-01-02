@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 
+import grpc
 import pytest
 from contextunity.core.ed25519 import Ed25519Backend
 from contextunity.core.permissions import Permissions
-from contextunity.core.sdk.payload import get_str
+from contextunity.core.sdk.payload import get_float, get_str
 from contextunity.core.signing import HmacBackend
 from contextunity.core.token_utils import verify_token_string
+from contextunity.shield.service.handlers import pki_session
 
-from tests.integration_inproc.shield.tenant_transport_context import ShieldTransport
+from tests.integration_inproc.shield.tenant_transport_context import ShieldTransport, failure_status
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 
@@ -99,7 +102,7 @@ async def test_session_renewal_caps_expiry_and_inherits_identity(
         (("authorization", f"Bearer {record.admin_token}"),),
     )
     assert get_str(revoked, "status") == "ok"
-    rejected = await _issue(
+    rejected = _issue(
         shield,
         {
             "project_id": project_id,
@@ -107,4 +110,43 @@ async def test_session_renewal_caps_expiry_and_inherits_identity(
         },
         (("authorization", f"Bearer {parent_token}"),),
     )
-    assert get_str(rejected, "error") == "unauthenticated"
+    assert await failure_status(rejected) is grpc.StatusCode.UNAUTHENTICATED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("offset", "renews"), [(-10.0, True), (0.0, False), (1.0, False)], ids=["live", "boundary", "expired"]
+)
+async def test_parent_that_expires_after_ingress_cannot_renew(
+    shield: ShieldTransport, monkeypatch: pytest.MonkeyPatch, offset: float, renews: bool
+) -> None:
+    """Issuance checks the parent lifetime again at the time it stamps on the child."""
+    project_id = "renewal-in-flight"
+    hmac_secret = "renewal-in-flight-bootstrap"
+    _ = shield.create_project(project_id, hmac_secret=hmac_secret, permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE])
+    parent = await _issue(
+        shield,
+        {"project_id": project_id, "requested_token": {"exp_unix": time.time() + 120}},
+        tuple(HmacBackend(project_id, hmac_secret).get_auth_metadata()),
+    )
+    parent_expiry = get_float(parent, "expires_at")
+    issued_at = parent_expiry + offset
+    monkeypatch.setattr(pki_session, "time", SimpleNamespace(time=lambda: issued_at))
+
+    renewal = _issue(
+        shield, {"project_id": project_id}, (("authorization", f"Bearer {get_str(parent, 'session_token')}"),)
+    )
+
+    if renews:
+        child = await renewal
+        key = await shield.public_key(project_id)
+        verifier = Ed25519Backend(public_key_b64=get_str(key, "public_key_b64"), kid=get_str(key, "kid"))
+        claims = verify_token_string(get_str(child, "session_token"), verifier)
+        assert claims is not None and claims.exp_unix is not None
+        assert claims.iat == issued_at
+        assert issued_at < claims.exp_unix <= parent_expiry
+    else:
+        with pytest.raises(grpc.aio.AioRpcError) as failure:
+            _ = await renewal
+        assert failure.value.code() is grpc.StatusCode.UNAUTHENTICATED
+        assert "[SHIELD_UNAUTHENTICATED]" in str(failure.value.details())

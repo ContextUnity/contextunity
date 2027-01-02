@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Mapping, Sequence
 from pathlib import Path
 
 import grpc
+import pytest
 from contextunity.core import ContextUnit, contextunit_pb2, shield_pb2_grpc
 from contextunity.core.sdk.payload import copy_wire_payload, get_str
 from contextunity.core.signing import HmacBackend
@@ -223,4 +224,11 @@ async def issue_bearer(
     return bearer
 
 
-__all__ = ["BearerToken", "ShieldTransport", "issue_bearer"]
+async def failure_status(call: Awaitable[object]) -> grpc.StatusCode:
+    """Return the gRPC status of an RPC that must fail."""
+    with pytest.raises(grpc.aio.AioRpcError) as failure:
+        _ = await call
+    return failure.value.code()
+
+
+__all__ = ["BearerToken", "ShieldTransport", "failure_status", "issue_bearer"]

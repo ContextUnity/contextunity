@@ -1,6 +1,6 @@
 # ContextShield — Agent Instructions
 
-Security layer: AI Firewall, Policy Engine, PKI & token signing, compliance auditing, gRPC service, and secret management.
+Security service: AI firewall scans, encrypted secret store, per-project PKI and session tokens, token revocation, and trace-artifact protection over gRPC.
 
 **Types & payloads:** [docs/architecture/type-boundaries.md](../../docs/architecture/type-boundaries.md)
 **Code quality:** [docs/architecture/code-quality.md](../../docs/architecture/code-quality.md)
@@ -18,6 +18,26 @@ Run from monorepo root (`contextunity/`) unless noted.
 | Types (shield scope) | `uv run basedpyright services/shield/src/contextunity/shield --warnings` |
 | Monorepo gate | `uv run basedpyright --project pyrightconfig.json --warnings` |
 | Core guards (interceptors / metadata) | [type-boundaries.md §8.1](../../docs/architecture/type-boundaries.md) |
+
+## Components
+
+Paths are relative to `services/shield/src/contextunity/shield/`.
+
+| Path | Owns |
+|------|------|
+| `service/server.py`, `service/interceptors.py` | Server startup, RPC permission map, and bearer verification |
+| `service/shield_service.py` | RPC entry points, tenant resolution, and wiring from `ShieldConfig` |
+| `service/handlers/secrets.py` | Secret path rules, secret authorization, and `PutSecret` |
+| `service/handlers/pki*.py` | `IssueSessionToken`, `SyncProjectPolicy`, `GetProjectPublicKey`, and `RotateProjectKey` |
+| `service/trace_artifact_authorization.py`, `trace_artifact_protector.py` | Identity-bound `Encrypt` and `Decrypt` of trace artifacts |
+| `firewall/` | Scan size limit, prompt-injection, jailbreak, PII, and RAG validators |
+| `secrets/` | Secret backends: encrypted SQLite, and in-memory storage for `DEV_MODE` |
+| `db/` | Project keys, admin credentials, policy ceilings, and worker-thread SQLite access |
+| `key_derivation.py` | Master-key validation and purpose keys |
+| `token_hash.py` | Admin-token hashing |
+| `revocation.py`, `redis_access.py` | Redis-backed session revocation and project epochs |
+| `config.py`, `exceptions.py` | `ShieldConfig` and the typed error hierarchy |
+| `cli.py`, `admin.py`, `forge_provisioning.py` | `contextshield` commands, key rotation, and the remote admin client |
 
 ## Type hardening & skills
 
@@ -38,14 +58,15 @@ Workflows: [type boundaries](../../docs/architecture/type-boundaries.md), [`TEST
 Follow `packages/core/AGENTS.md` for proto and exception rules. In this service:
 - **Config**: use `SharedSecurityConfig` / Shield config models — no bare `os.getenv()` or `os.environ`.
 - **Exceptions**: inherit `contextunity.core.exceptions.ContextUnityError`.
-- **Crypto/tokens**: use `contextunity.core.token_utils` and Shield KMS backends — no inline HMAC or encryption.
+- **RPC failures**: raise a typed error from `exceptions.py`, or Core `SecurityError` for a denial, and let `grpc_error_handler` set the status. Do not call `context.abort` or return an `error` field in an OK response. Map new error codes in Core `grpc_error_classification.py`.
+- **Crypto/tokens**: use `contextunity.core.token_utils` and `key_derivation.py` — no inline HMAC or encryption.
 
 ## Strict Boundaries & Security Invariants
-1. **Secure by Default**: Default deny, fail-closed. No opt-out. Policy evaluation failures must result in immediate `PERMISSION_DENIED`.
+1. **Secure by Default**: Default deny, fail-closed. No opt-out.
 2. **Token-Centric Execution**: All authorization decisions are derived solely from the signature and fields of `ContextToken`. Payloads must never declare user identity fields.
-3. **KMS Cryptographic Isolation**: Private signing keys MUST be encrypted at rest using a hardware security module (HSM), Cloud KMS, or a local Fernet backend keyed by `SHIELD_MASTER_KEY`.
+3. **Encryption at Rest**: Outside `DEV_MODE`, private signing keys and secrets MUST be encrypted with their purpose key derived from `SHIELD_MASTER_KEY`.
 4. **Secret Management Boundaries**: Shield acts as the vault manager. API keys, DB credentials, and external tokens are stored encrypted and only retrieved by authorized services via token validation.
 5. **Prompt Namespace Contract**: `{project}/prompts/{node}` reads require coarse `shield:secrets:read`, tenant scope, verified `project_id`, and `agent_id=node:{project}:{node}`. Do not require per-prompt read/write scopes.
 6. **Jailbreak and PII Detection**: Shield intercepts prompts to scan for prompt injections, jailbreaks, and PII. Shield detects and flags PII, while Router handles PII masking.
-7. **Sub-millisecond Performance**: All prompt regex filters and signature evaluations MUST complete in under 1ms to prevent blocking the LLM gateway pipeline.
+7. **Event Loop**: Run scans, key derivation, and SQLite work on worker threads. Keep scan patterns linear-time and scan input bounded by `SHIELD_SCAN_MAX_CHARS`.
 8. **Project ID Format**: Project IDs must follow the pattern `[a-z0-9][a-z0-9_-]{0,62}`. Delimiters (like colons) are strictly forbidden to prevent token spoofing.

@@ -18,6 +18,7 @@ from unittest.mock import Mock
 from weakref import ref
 
 import pytest
+from contextunity.core import contextunit_pb2
 from contextunity.core.ed25519 import Ed25519Backend
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.permissions import Permissions
@@ -30,7 +31,12 @@ from contextunity.shield.db.models import ProjectPolicy
 from contextunity.shield.db.pki import ProjectSigningKey
 from contextunity.shield.db.policy import PolicyCeilingField
 from contextunity.shield.db.sqlite_access import run_blocking, run_exclusive
-from contextunity.shield.exceptions import ContextshieldError, ShieldNotFoundError, ShieldPolicyError
+from contextunity.shield.exceptions import (
+    ContextshieldError,
+    ShieldNotFoundError,
+    ShieldPolicyError,
+    ShieldUnauthenticatedError,
+)
 from contextunity.shield.helpers import protobuf_response, request_payload
 from contextunity.shield.service.handlers import pki_policy
 from contextunity.shield.service.handlers.pki import PKIHandler
@@ -38,8 +44,8 @@ from contextunity.shield.service.handlers.pki_bootstrap import verify_project_bo
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from grpc.aio import Metadata
-from tenant_transport_context import AbortContext
+from sqlite_lock_probe import probe_write_lock
+from tenant_transport_context import MetadataContext, bearer_context
 
 TokenSigner = Callable[[Ed25519PrivateKey, str, bytes], str]
 
@@ -60,23 +66,8 @@ _VANISHING_WRITES: dict[str, _DbWrite] = {
 }
 
 
-class _AuthContext(AbortContext):
-    """RPC context that carries the given authorization metadata."""
-
-    def __init__(self, *metadata: tuple[str, str | bytes]) -> None:
-        super().__init__()
-        self._metadata = Metadata(*metadata)
-
-    def invocation_metadata(self) -> Metadata | None:
-        return self._metadata
-
-
-def _bearer(token: str) -> _AuthContext:
-    return _AuthContext(("authorization", f"Bearer {token}"))
-
-
-def _hmac_bootstrap(project_id: str) -> _AuthContext:
-    return _AuthContext(*HmacBackend(project_id, _BOOTSTRAP_SECRET).get_auth_metadata())
+def _hmac_bootstrap(project_id: str) -> MetadataContext:
+    return MetadataContext(*HmacBackend(project_id, _BOOTSTRAP_SECRET).get_auth_metadata())
 
 
 class _WriteGate:
@@ -468,27 +459,13 @@ class TestShieldDB:
         opened: list[sqlite3.Connection] = []
         open_connection = db.open_connection
 
-        with closing(sqlite3.connect(tmp_path / "test_shield.db", timeout=0)) as other:
+        def _open() -> sqlite3.Connection:
+            opened.append(probe_write_lock(open_connection(), tmp_path / "test_shield.db", locked))
+            return opened[-1]
 
-            def _probe(statement: str) -> None:
-                if statement.startswith(("SELECT", "UPDATE")):
-                    try:
-                        _ = other.execute("BEGIN IMMEDIATE")
-                    except sqlite3.OperationalError:
-                        locked.append(True)
-                    else:
-                        locked.append(False)
-                        other.rollback()
-
-            def _open() -> sqlite3.Connection:
-                connection = open_connection()
-                connection.set_trace_callback(_probe)
-                opened.append(connection)
-                return connection
-
-            monkeypatch.setattr(db, "open_connection", _open)
-            result = write(db)
-            monkeypatch.undo()
+        monkeypatch.setattr(db, "open_connection", _open)
+        result = write(db)
+        monkeypatch.undo()
 
         assert len(locked) >= 2 and all(locked)
         for connection in opened:
@@ -657,14 +634,15 @@ async def test_ed25519_bearer_routes_by_key_slot(
     claims = replace(root, token_kind=TokenKind.SESSION)
     bearer = sign_token(private_key, kid, json.dumps(token_to_payload_dict(claims)).encode())
 
-    token, error = await verify_project_bootstrap_token(db, protobuf_response, _bearer(bearer), project_id, _ISSUE)
+    verification = verify_project_bootstrap_token(db, bearer_context(bearer), project_id, _ISSUE)
 
     if denial is None:
-        assert error is None
-        assert token is not None and token.token_id == claims.token_id
+        assert (await verification).token_id == claims.token_id
     else:
-        assert token is None
-        assert request_payload(error) == {"error": "unauthenticated", "message": denial}
+        with pytest.raises(ShieldUnauthenticatedError) as rejected:
+            _ = await verification
+        assert rejected.value.message == denial
+        assert rejected.value.code == "SHIELD_UNAUTHENTICATED"
 
 
 @pytest.mark.asyncio
@@ -684,16 +662,13 @@ async def test_project_deleted_during_a_session_is_denied(
         return get_signing_key(project_id)
 
     monkeypatch.setattr(db, "get_signing_key", _delete_first)
-    during = await handler.issue_session_token(request, _hmac_bootstrap("deleted"))
-    after_hmac = await handler.issue_session_token(request, _hmac_bootstrap("deleted"))
-    session = _bearer(sign_token(private_key, "deleted:session-v1", b"{}"))
-    after_session = await handler.issue_session_token(request, session)
-
-    assert [request_payload(response) for response in (during, after_hmac, after_session)] == [
-        {"error": "not_found", "message": "Project 'deleted' not found"},
-        {"error": "unauthenticated", "message": "Project has no HMAC secret registered"},
-        {"error": "unauthenticated", "message": "Project has no public key registered"},
-    ]
+    with pytest.raises(ShieldNotFoundError, match="Project 'deleted' not found"):
+        _ = await handler.issue_session_token(request, _hmac_bootstrap("deleted"))
+    with pytest.raises(ShieldUnauthenticatedError, match="Project has no HMAC secret registered"):
+        _ = await handler.issue_session_token(request, _hmac_bootstrap("deleted"))
+    session = bearer_context(sign_token(private_key, "deleted:session-v1", b"{}"))
+    with pytest.raises(ShieldUnauthenticatedError, match="Project has no public key registered"):
+        _ = await handler.issue_session_token(request, session)
 
 
 @pytest.mark.asyncio
@@ -726,11 +701,12 @@ async def test_sync_policy_rejects_credentials_with_one_reply(
     monkeypatch.setattr(db, "open_connection", opened)
     monkeypatch.setattr(pki_policy, "verify_admin_token_hash", derived)
 
-    response = await PKIHandler(db, protobuf_response).sync_project_policy(
-        protobuf_response({"project_id": "known", "action": "view_policy"}), _bearer(bearer)
-    )
+    with pytest.raises(ShieldUnauthenticatedError) as rejected:
+        _ = await PKIHandler(db, protobuf_response).sync_project_policy(
+            protobuf_response({"project_id": "known", "action": "view_policy"}), bearer_context(bearer)
+        )
 
-    assert request_payload(response) == {"error": "unauthenticated", "message": "Invalid project admin credentials"}
+    assert rejected.value.message == "Invalid project admin credentials"
     assert (opened.called, derived.called) == (opens_database, derives_key)
 
 
@@ -751,16 +727,14 @@ async def test_pki_rpcs_keep_sqlite_off_the_event_loop(db: ShieldDB, monkeypatch
 
     monkeypatch.setattr(db, "open_connection", _open)
     request = protobuf_response({"project_id": "offload"})
-    responses = [
-        await handler.issue_session_token(request, bootstrap),
-        await handler.get_project_public_key(request, bootstrap),
-        await handler.rotate_project_key(request, bootstrap),
-    ]
+    issued = await handler.issue_session_token(request, bootstrap)
+    public = await handler.get_project_public_key(request, bootstrap)
+    rotated = await handler.rotate_project_key(request, bootstrap)
+    assert request_payload(issued)["kid"] == request_payload(public)["kid"] != request_payload(rotated)["kid"]
     for action in ("view_policy", "set_permissions", "set_tenants", "reset_hmac"):
         sync_request = protobuf_response({"project_id": "offload", "action": action})
-        responses.append(await handler.sync_project_policy(sync_request, _bearer(admin_token)))
+        _ = await handler.sync_project_policy(sync_request, bearer_context(admin_token))
 
-    assert all("error" not in request_payload(response) for response in responses)
     assert opened_on and threading.current_thread() not in opened_on
 
 
@@ -780,10 +754,10 @@ async def test_slow_key_derivation_does_not_stall_other_rpcs(db: ShieldDB, monke
 
     monkeypatch.setattr(pki_policy, "verify_admin_token_hash", _gated)
     sync_request = protobuf_response({"project_id": "slow", "action": "view_policy"})
-    slow = asyncio.create_task(handler.sync_project_policy(sync_request, _bearer(admin_token)))
+    slow = asyncio.create_task(handler.sync_project_policy(sync_request, bearer_context(admin_token)))
     async with asyncio.timeout(30):
         _ = await derivation_started.wait()
-        fast = await handler.get_project_public_key(protobuf_response({"project_id": "slow"}), _AuthContext())
+        fast = await handler.get_project_public_key(protobuf_response({"project_id": "slow"}), MetadataContext())
     still_deriving = not slow.done()
     release.set()
     assert still_deriving
@@ -810,10 +784,10 @@ async def test_queued_writes_leave_a_worker_for_reads(
     request = protobuf_response({"project_id": "busy", "action": action})
     read_request = protobuf_response({"project_id": "unrelated", "action": "view_policy"})
 
-    async def _write() -> object:
+    async def _write() -> contextunit_pb2.ContextUnit:
         if action == "rotate":
-            return request_payload(await handler.rotate_project_key(request, _hmac_bootstrap("busy"))).get("error")
-        return request_payload(await handler.sync_project_policy(request, _bearer(admin_token))).get("error")
+            return await handler.rotate_project_key(request, _hmac_bootstrap("busy"))
+        return await handler.sync_project_policy(request, bearer_context(admin_token))
 
     async with asyncio.timeout(30):
         first = asyncio.create_task(_write())
@@ -822,16 +796,14 @@ async def test_queued_writes_leave_a_worker_for_reads(
         await asyncio.sleep(0)
         # The first read queues behind the second write's authentication on the free
         # worker, so that write is waiting before the second read starts.
-        reads = [
-            await handler.get_project_public_key(read_request, _AuthContext()),
-            await handler.get_project_public_key(read_request, _AuthContext()),
-            await handler.sync_project_policy(read_request, _bearer(reader_token)),
-            await handler.issue_session_token(read_request, _hmac_bootstrap("unrelated")),
-        ]
+        keys = [await handler.get_project_public_key(read_request, MetadataContext()) for _ in range(2)]
+        viewed = await handler.sync_project_policy(read_request, bearer_context(reader_token))
+        issued = await handler.issue_session_token(read_request, _hmac_bootstrap("unrelated"))
         gate.release.set()
-        assert await asyncio.gather(first, second) == [None, None]
+        assert all(request_payload(reply) for reply in await asyncio.gather(first, second))
+    assert request_payload(viewed)["project_id"] == "unrelated"
+    assert {str(request_payload(reply)["kid"]) for reply in (*keys, issued)} == {"unrelated:session-v1"}
     assert gate.released == [True, True]
-    assert all("error" not in request_payload(read) for read in reads)
 
 
 def _narrowing_writes(db: ShieldDB) -> tuple[PKIHandler, Callable[[str], asyncio.Task[object]]]:
@@ -842,7 +814,7 @@ def _narrowing_writes(db: ShieldDB) -> tuple[PKIHandler, Callable[[str], asyncio
 
     async def _write(tenant: str) -> object:
         request = protobuf_response({"project_id": "queued", "action": "set_tenants", "allowed_tenants": [tenant]})
-        return request_payload(await handler.sync_project_policy(request, _bearer(admin_token)))
+        return request_payload(await handler.sync_project_policy(request, bearer_context(admin_token)))
 
     return handler, lambda tenant: asyncio.create_task(_write(tenant))
 
@@ -869,16 +841,16 @@ async def test_cancelled_write_keeps_its_slot_until_the_worker_returns(
         queued = [start_write("queued")] if queued_before_cancel else []
         await asyncio.sleep(0)
         # Queues behind the second write's authentication on the free worker.
-        _ = await handler.get_project_public_key(read_request, _AuthContext())
+        _ = await handler.get_project_public_key(read_request, MetadataContext())
         _ = first.cancel()
         with pytest.raises(asyncio.CancelledError):
             _ = await first
         second = queued[0] if queued else start_write("queued")
         await asyncio.sleep(0)
         for _attempt in range(2):
-            _ = await handler.get_project_public_key(read_request, _AuthContext())
+            _ = await handler.get_project_public_key(read_request, MetadataContext())
         issued = await handler.issue_session_token(read_request, _hmac_bootstrap("queued"))
-        assert "error" not in request_payload(issued)
+        assert request_payload(issued)["session_token"]
         assert gate.started.empty()
         gate.release.set()
         assert await second == {"status": "ok", "allowed_tenants": ["queued"]}
@@ -918,7 +890,7 @@ async def test_cancelled_waiter_passes_its_turn_to_the_next_writer(
             writers.append(start_write(tenant))
             await asyncio.sleep(0)
             # Queues behind the writer's authentication on the free worker.
-            _ = await handler.get_project_public_key(protobuf_response({"project_id": "queued"}), _AuthContext())
+            _ = await handler.get_project_public_key(protobuf_response({"project_id": "queued"}), MetadataContext())
         if cancelled == "while-waiting":
             _ = writers[1].cancel()
         gate.release.set()
@@ -945,7 +917,7 @@ def test_closed_event_loop_is_collected_after_contending_writes(
             _ = await gate.started.get()
             second = start_write("queued")
             await asyncio.sleep(0)
-            _ = await handler.get_project_public_key(protobuf_response({"project_id": "queued"}), _AuthContext())
+            _ = await handler.get_project_public_key(protobuf_response({"project_id": "queued"}), MetadataContext())
             if cancel_in_flight:
                 _ = first.cancel()
             gate.release.set()
@@ -1095,13 +1067,13 @@ async def test_sync_policy_never_restores_a_tenant_the_operator_removes(
         {"project_id": "contended", "action": "set_tenants", "allowed_tenants": ["tenant-a", "tenant-b"]}
     )
     handler = PKIHandler(db, protobuf_response)
-    overlapping = request_payload(await handler.sync_project_policy(request, _bearer(admin_token)))
+    overlapping = request_payload(await handler.sync_project_policy(request, bearer_context(admin_token)))
 
     assert overlapping["status"] == "ok"
     assert operator_wrote == [False]
     _ = operator.update_policy("contended", only_tenants=["tenant-a"])
-    late = request_payload(await handler.sync_project_policy(request, _bearer(admin_token)))
-    assert late["error"] == "forbidden"
+    with pytest.raises(SecurityError, match=r"widening \['tenant-b'\]"):
+        _ = await handler.sync_project_policy(request, bearer_context(admin_token))
     policy = operator.get_policy("contended")
     assert policy is not None and policy.allowed_tenants == ("tenant-a",)
 
@@ -1128,29 +1100,25 @@ async def test_sync_policy_writes_only_the_project_that_owns_the_token(
     other = db.get_policy("other")
     request = protobuf_response({"project_id": project_id, "action": action, field: requested})
 
-    response = request_payload(
-        await PKIHandler(db, protobuf_response).sync_project_policy(request, _bearer(admin_token))
-    )
+    call = PKIHandler(db, protobuf_response).sync_project_policy(request, bearer_context(admin_token))
 
     if reply is None:
-        assert response == {"error": "forbidden", "message": "Token scoped to different project"}
+        with pytest.raises(SecurityError, match="Token scoped to different project"):
+            _ = await call
     else:
-        assert response == {"status": "ok", **reply}
+        assert request_payload(await call) == {"status": "ok", **reply}
     assert db.get_policy("other") == other
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("reserved", ["admin:read", "shield:policy:write", "shield:project_key:rotate"])
 async def test_sync_policy_denies_reserved_permission_already_stored(db: ShieldDB, reserved: str) -> None:
-    """A reserved permission in the stored ceiling yields the forbidden reply, not an exception."""
+    """A reserved permission is refused even when the stored ceiling already holds it."""
     admin_token = db.create_project("reserved", permissions=[reserved]).admin_token
     assert admin_token is not None
     request = protobuf_response({"project_id": "reserved", "action": "set_permissions", "permissions": [reserved]})
-    response = await PKIHandler(db, protobuf_response).sync_project_policy(request, _bearer(admin_token))
-    assert request_payload(response) == {
-        "error": "forbidden",
-        "message": "Project admin token cannot grant reserved administrative permissions",
-    }
+    with pytest.raises(SecurityError, match="cannot grant reserved administrative permissions"):
+        _ = await PKIHandler(db, protobuf_response).sync_project_policy(request, bearer_context(admin_token))
 
 
 @pytest.mark.asyncio
@@ -1233,13 +1201,13 @@ async def test_sqlite_failure_propagates_and_closes_connections(
         with pytest.raises(sqlite3.OperationalError, match="locked"):
             match rpc:
                 case "public_key":
-                    _ = await handler.get_project_public_key(request, _AuthContext())
+                    _ = await handler.get_project_public_key(request, MetadataContext())
                 case "issue":
                     _ = await handler.issue_session_token(request, _hmac_bootstrap("failing"))
                 case "rotate":
                     _ = await handler.rotate_project_key(request, _hmac_bootstrap("failing"))
                 case _:
-                    _ = await handler.sync_project_policy(request, _bearer(admin_token))
+                    _ = await handler.sync_project_policy(request, bearer_context(admin_token))
 
     assert opened
     for connection in opened:

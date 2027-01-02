@@ -16,6 +16,8 @@ class AbortContext(ServicerContext[ContextUnit, ContextUnit]):
     def __init__(self) -> None:
         self.aborted = False
         self._code = grpc.StatusCode.OK
+        self._details = ""
+        self._trailing_metadata = Metadata()
 
     async def abort(
         self,
@@ -26,6 +28,7 @@ class AbortContext(ServicerContext[ContextUnit, ContextUnit]):
         del trailing_metadata
         self.aborted = True
         self._code = code
+        self._details = details
         raise grpc.RpcError(details)
 
     def auth_context(self) -> Mapping[str, Iterable[bytes]]:
@@ -62,13 +65,33 @@ class AbortContext(ServicerContext[ContextUnit, ContextUnit]):
         del compression
 
     def details(self) -> str:
-        return ""
+        return self._details
 
     def set_details(self, details: str) -> None:
-        del details
+        self._details = details
 
     def set_trailing_metadata(self, trailing_metadata: Metadata | Sequence[tuple[str, str | bytes]]) -> None:
-        del trailing_metadata
+        is_metadata = isinstance(trailing_metadata, Metadata)
+        self._trailing_metadata = trailing_metadata if is_metadata else Metadata(*trailing_metadata)
+
+    def trailing_metadata(self) -> Metadata:
+        return self._trailing_metadata
 
     async def write(self, message: ContextUnit) -> None:
         del message
+
+
+class MetadataContext(AbortContext):
+    """RPC context that carries the given request metadata."""
+
+    def __init__(self, *metadata: tuple[str, str | bytes]) -> None:
+        super().__init__()
+        self._metadata = Metadata(*metadata)
+
+    def invocation_metadata(self) -> Metadata | None:
+        return self._metadata
+
+
+def bearer_context(token: str) -> MetadataContext:
+    """Return a context whose caller presents ``token`` as a bearer credential."""
+    return MetadataContext(("authorization", f"Bearer {token}"))

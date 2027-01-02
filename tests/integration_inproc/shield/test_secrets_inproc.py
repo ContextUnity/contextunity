@@ -85,7 +85,7 @@ async def test_put_secret_rejects_non_string_tags(shield: ShieldTransport) -> No
             },
             (("authorization", f"Bearer {bearer}"),),
         )
-    assert error.value.code() == grpc.StatusCode.INTERNAL
+    assert error.value.code() == grpc.StatusCode.INVALID_ARGUMENT
 
 
 @pytest.mark.asyncio
@@ -94,11 +94,13 @@ async def test_put_secret_checks_required_fields_before_tags_validation(
     shield: ShieldTransport, present: dict[str, str]
 ) -> None:
     bearer = await _session(shield, permissions=(Permissions.SHIELD_SECRETS_READ, Permissions.SHIELD_SECRETS_WRITE))
-    response = await shield.put_secret_raw(
-        {**present, "tenant_id": _TENANT, "tags": {"keep": "yes", "drop": 1}},
-        (("authorization", f"Bearer {bearer}"),),
-    )
-    assert response == {"error": "validation", "message": "Missing 'path' or 'value'"}
+    with pytest.raises(grpc.aio.AioRpcError) as error:
+        await shield.put_secret_raw(
+            {**present, "tenant_id": _TENANT, "tags": {"keep": "yes", "drop": 1}},
+            (("authorization", f"Bearer {bearer}"),),
+        )
+    assert error.value.code() is grpc.StatusCode.INVALID_ARGUMENT
+    assert error.value.details() == "[SHIELD_VALIDATION_ERROR] Missing 'path' or 'value'"
     async with ShieldClient(host=shield.address, token=BearerToken(bearer)) as client:
         assert (await client.list_secrets(prefix="", tenant_id=_TENANT))["secrets"] == []
 
@@ -302,15 +304,17 @@ async def test_rotate_secret_version_readability_through_sdk(
             tenant_id=_TENANT,
             **rotate_kwargs,
         )
-        previous = await client.get_secret(path=_PATH, version=get_int(original, "version"), tenant_id=_TENANT)
+        first_read = client.get_secret(path=_PATH, version=get_int(original, "version"), tenant_id=_TENANT)
+        if previous_invalidated:
+            with pytest.raises(PlatformServiceError, match="SHIELD_NOT_FOUND"):
+                _ = await first_read
+        else:
+            previous = await first_read
+            assert get_int(previous, "version") == 1
+            assert get_str(previous, "value") == "original"
         current = await client.get_secret(path=_PATH, version=get_int(rotated, "new_version"), tenant_id=_TENANT)
 
     assert get_int(rotated, "old_version") == 1
     assert get_int(rotated, "new_version") == 2
-    if previous_invalidated:
-        assert get_str(previous, "error") == "not_found"
-    else:
-        assert get_int(previous, "version") == 1
-        assert get_str(previous, "value") == "original"
     assert get_int(current, "version") == 2
     assert get_str(current, "value") == "rotated"

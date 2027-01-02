@@ -106,7 +106,7 @@ async def test_public_get_secret_requires_read_permission_before_exposing_seeded
 @pytest.mark.parametrize("path", ("../untrusted", "secr#et"))
 async def test_public_get_secret_rejects_invalid_paths_through_facade(shield: ShieldTransport, path: str) -> None:
     client = await _client(shield, (Permissions.SHIELD_SECRETS_READ,))
-    with pytest.raises(PlatformServiceError, match="INTERNAL"):
+    with pytest.raises(PlatformServiceError, match="INVALID_ARGUMENT"):
         await client.get_secret(path=path, tenant_id=_TENANT)
     await client.close()
 
@@ -122,7 +122,7 @@ async def test_public_secret_list_requires_read_permission_before_metadata(shiel
     await writer_only.close()
 
     reader = await _client(shield, (Permissions.SHIELD_SECRETS_READ,))
-    with pytest.raises(PlatformServiceError, match="INTERNAL"):
+    with pytest.raises(PlatformServiceError, match="INVALID_ARGUMENT"):
         await reader.list_secrets(prefix="../untrusted", tenant_id=_TENANT)
     response = await reader.list_secrets(prefix="service", tenant_id=_TENANT)
     await reader.close()
@@ -134,9 +134,9 @@ async def test_public_secret_list_requires_read_permission_before_metadata(shiel
 @pytest.mark.asyncio
 async def test_public_secret_writes_reject_traversal_before_backend_effect(shield: ShieldTransport) -> None:
     client = await _client(shield, (Permissions.SHIELD_SECRETS_WRITE,))
-    with pytest.raises(PlatformServiceError, match="INTERNAL"):
+    with pytest.raises(PlatformServiceError, match="INVALID_ARGUMENT"):
         await client.put_secret(path="../untrusted", value="untrusted", tenant_id=_TENANT)
-    with pytest.raises(PlatformServiceError, match="INTERNAL"):
+    with pytest.raises(PlatformServiceError, match="INVALID_ARGUMENT"):
         await client.rotate_secret(path="../untrusted", new_value="rotated", tenant_id=_TENANT)
     await client.close()
     reader = await _client(shield, (Permissions.SHIELD_SECRETS_READ,))

@@ -89,10 +89,6 @@ run = "uv run contextshield project-delete"
 description = "Manage token policies for a project"
 run = "uv run contextshield project-policy"
 
-[tasks.compliance]
-description = "Run compliance checks (SOC2, HIPAA, GDPR)"
-run = "uv run python -c 'from contextunity.shield.compliance import ComplianceChecker; import json; r = ComplianceChecker().check(); print(json.dumps([c.__dict__ for c in r], indent=2, default=str))'"
-
 # =============================================================================
 # Utility
 # =============================================================================

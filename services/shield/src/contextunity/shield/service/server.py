@@ -51,6 +51,5 @@ async def serve(port: int | None = None, max_workers: int = 10):
     )
 
     logger.info("Secret Backend: %s", config.shield_secret_backend)
-    logger.info("Encryption Backend: %s", config.shield_encryption_backend)
 
     await graceful_shutdown(server, "Shield", runtime_handle=runtime_handle)

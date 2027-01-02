@@ -135,6 +135,7 @@ def shield_get_secret(
 
     metadata = _shield_metadata(tenant_id=tenant_id)
 
+    import grpc
     from contextunity.core.exceptions import PlatformServiceError, SecurityError
 
     try:
@@ -153,6 +154,14 @@ def shield_get_secret(
     except PlatformServiceError:
         raise  # re-raise our own error above
     except Exception as e:  # graceful-degrade: Shield unavailable, continue without
+        if (
+            isinstance(e, grpc.RpcError)
+            and isinstance(e, grpc.Call)
+            and e.code() is grpc.StatusCode.NOT_FOUND
+        ):
+            raise PlatformServiceError(
+                f"Shield GetSecret failed: path={path}, error=not_found"
+            ) from e
         # Fail-closed: Shield is explicitly enabled but unreachable
         raise SecurityError(f"Shield secret retrieval failed (fail-closed): path={path}") from e
     finally:

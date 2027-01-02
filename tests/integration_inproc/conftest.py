@@ -298,7 +298,6 @@ async def shield_grpc_addr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> A
     db_path = tmp_path / "shield-inproc.db"
     monkeypatch.setenv("SHIELD_DB_PATH", str(db_path))
     monkeypatch.setenv("SHIELD_SECRET_BACKEND", "sqlite")
-    monkeypatch.setenv("SHIELD_ENCRYPTION_BACKEND", "fernet")
     monkeypatch.setenv("SHIELD_MASTER_KEY", "rH5KIBASIyJMMOLIqBtUkLXMFsDpsP1I1KbgayDrVMs=")
 
     from contextunity.core.permissions import Permissions
@@ -357,7 +356,7 @@ async def shield_grpc_addr_without_master_key(
     tmp_path: Path,
 ) -> AsyncIterator[str]:
     """Serve the seeded Shield database in local mode without a trace protector."""
-    from contextunity.shield.config import EncryptionBackendType, SecretBackendType, ShieldConfig
+    from contextunity.shield.config import SecretBackendType, ShieldConfig
 
     _ = shield_grpc_addr
     config = ShieldConfig(
@@ -365,7 +364,6 @@ async def shield_grpc_addr_without_master_key(
         local_mode=True,
         shield_db_path=str(tmp_path / "shield-inproc.db"),
         shield_secret_backend=SecretBackendType.SQLITE,
-        shield_encryption_backend=EncryptionBackendType.PLAINTEXT,
     )
     monkeypatch.setattr(config.redis, "enabled", False)
     monkeypatch.setattr(config.redis, "url", "")
