@@ -18,6 +18,7 @@ from contextunity.core.token_utils.identity import TokenKind, is_session_token, 
 from contextunity.core.token_utils.serialization import token_to_payload_dict
 from contextunity.core.tokens import ContextToken, ProjectBound
 from contextunity.core.types import ContextUnitPayload, is_json_dict, is_object_list
+from contextunity.shield.db.sqlite_access import run_blocking
 from contextunity.shield.helpers import ShieldResponseFactory, request_payload
 from contextunity.shield.service.handlers.pki_bootstrap import (
     ShieldServicerContext,
@@ -31,6 +32,7 @@ logger = get_contextunit_logger(__name__)
 if TYPE_CHECKING:
     from contextunity.shield.db import ShieldDB
     from contextunity.shield.db.models import ProjectPolicy
+    from contextunity.shield.db.pki import ProjectSigningKey
     from contextunity.shield.revocation import RevocationStore
 
 
@@ -200,6 +202,13 @@ def _session_claims(
     )
 
 
+def _issuance_material(db: ShieldDB, project_id: str) -> tuple[ProjectSigningKey, ProjectPolicy | None]:
+    signing_key = db.get_signing_key(project_id)
+    if signing_key is None:
+        raise _IssuanceDenied("not_found", f"Project '{project_id}' not found")
+    return signing_key, db.get_policy(project_id)
+
+
 async def _issue_for_project(
     db: ShieldDB,
     respond: ShieldResponseFactory,
@@ -212,11 +221,7 @@ async def _issue_for_project(
     if parent:
         await _require_live_parent(get_revocation_store, parent, project_id)
 
-    private_key = db.get_private_key(project_id)
-    if not private_key:
-        raise _IssuanceDenied("not_found", f"Project '{project_id}' not found")
-
-    policy: ProjectPolicy | None = db.get_policy(project_id)
+    signing_key, policy = await run_blocking(_issuance_material, db, project_id)
     policy_permissions: set[str] = set(policy.allowed_permissions) if policy else set()
     missing_required = _required_service_permissions(payload) - policy_permissions
     if missing_required:
@@ -232,18 +237,13 @@ async def _issue_for_project(
         requested.update(requested_obj)
     permissions = _grant_permissions(requested, policy_permissions, parent, project_id)
 
-    key_info = db.get_public_key(project_id)
-    if not key_info:
-        raise _IssuanceDenied("internal", "Key info not found")
-    _pub_b64, _algorithm, kid = key_info
-
     token = _session_claims(requested, policy, parent, project_id, permissions)
     payload_b64 = base64.b64encode(json.dumps(token_to_payload_dict(token)).encode()).decode()
-    sig_b64 = base64.b64encode(private_key.sign(payload_b64.encode())).decode()
+    sig_b64 = base64.b64encode(signing_key.private_key.sign(payload_b64.encode())).decode()
     return respond(
         {
-            "session_token": f"{kid}.{payload_b64}.{sig_b64}",
-            "kid": kid,
+            "session_token": f"{signing_key.kid}.{payload_b64}.{sig_b64}",
+            "kid": signing_key.kid,
             "expires_at": token.exp_unix,
             "permissions": permissions,
             "revocation_id": token.revocation_id,
@@ -268,7 +268,7 @@ async def issue_session_token(
     if not project_id:
         return respond({"error": "validation", "message": "Missing 'project_id'"})
 
-    verified_token, error_response = verify_project_bootstrap_token(
+    verified_token, error_response = await verify_project_bootstrap_token(
         db, respond, context, project_id, Permissions.SHIELD_SESSION_TOKEN_ISSUE
     )
     if error_response is not None:

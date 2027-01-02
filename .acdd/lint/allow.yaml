@@ -1,0 +1,311 @@
+# Tests deleted together with their dead Shield modules by S-003 acceptance criterion S9.
+version: 1
+entries:
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_compliance.py
+  symbol: services.shield.tests.test_compliance.TestComplianceChecker.test_composed_required_findings
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_compliance.py
+  symbol: services.shield.tests.test_compliance.TestComplianceChecker.test_encryption_key_configured
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_compliance.py
+  symbol: services.shield.tests.test_compliance.TestComplianceChecker.test_gdpr_check
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_compliance.py
+  symbol: services.shield.tests.test_compliance.TestComplianceChecker.test_hipaa_check
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_compliance.py
+  symbol: services.shield.tests.test_compliance.TestComplianceChecker.test_pci_dss_check
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_compliance.py
+  symbol: services.shield.tests.test_compliance.TestComplianceChecker.test_score_calculation
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_compliance.py
+  symbol: services.shield.tests.test_compliance.TestComplianceChecker.test_signing_enabled
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_compliance.py
+  symbol: services.shield.tests.test_compliance.TestComplianceChecker.test_tls_disabled_is_not_reported_as_pass
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_compliance.py
+  symbol: services.shield.tests.test_compliance.TestComplianceReport.test_critical_finding_fails
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_compliance.py
+  symbol: services.shield.tests.test_compliance.TestComplianceReport.test_empty_report_passes
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_compliance.py
+  symbol: services.shield.tests.test_compliance.TestComplianceReport.test_finding_counts
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_compliance.py
+  symbol: services.shield.tests.test_compliance.TestComplianceReport.test_noncritical_findings_pass
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestDelegationChain.test_attenuate_permissions
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestDelegationChain.test_attenuate_tenants
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestDelegationChain.test_attenuate_ttl
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestDelegationChain.test_empty_chain_rejected
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestDelegationChain.test_expansion_clamped
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestDelegationChain.test_expired_chain_rejected
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestDelegationChain.test_mint_root
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestDelegationChain.test_multi_hop_attenuation
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestDelegationChain.test_no_signer_cannot_attenuate
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestDelegationChain.test_no_signer_cannot_mint
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestDelegationChain.test_serialization_roundtrip
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestDelegationChain.test_tampered_chain_empty_payload_rejected
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestDelegationChain.test_tampered_chain_exp_unix_rejected
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestDelegationChain.test_tampered_chain_rejected
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestDelegationChain.test_tampered_chain_tenants_rejected
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestDelegationChain.test_verify_root
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestDelegationChain.test_wrong_key_rejected
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestTenantAttenuationSemantics.test_admin_all_parent_may_adopt_tenants
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestTenantAttenuationSemantics.test_empty_tenant_parent_rejects_tenant_widening
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestTenantAttenuationSemantics.test_tenant_expansion_rejected_not_silently_clamped
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestTenantAttenuationSemantics.test_verify_accepts_admin_parent_tenant_adoption
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_delegation.py
+  symbol: services.shield.tests.test_delegation.TestTenantAttenuationSemantics.test_verify_rejects_forged_tenant_widening_block
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_middleware.py
+  symbol: services.shield.tests.test_middleware.TestMiddleware.test_clean_input_allowed
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_middleware.py
+  symbol: services.shield.tests.test_middleware.TestMiddleware.test_disabled_shield_allows_all
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_middleware.py
+  symbol: services.shield.tests.test_middleware.TestMiddleware.test_injection_blocked
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_middleware.py
+  symbol: services.shield.tests.test_middleware.TestMiddleware.test_size_limit
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_middleware.py
+  symbol: services.shield.tests.test_middleware.TestMiddlewareConfig.test_custom_config
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_middleware.py
+  symbol: services.shield.tests.test_middleware.TestMiddlewareConfig.test_defaults
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_middleware.py
+  symbol: services.shield.tests.test_middleware.TestPreLlmGuardTenantCheck.test_admin_all_token_may_adopt_explicit_tenant
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_middleware.py
+  symbol: services.shield.tests.test_middleware.TestPreLlmGuardTenantCheck.test_empty_allowed_tenants_without_explicit_tenant_blocked
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_middleware.py
+  symbol: services.shield.tests.test_middleware.TestPreLlmGuardTenantCheck.test_matching_tenant_allowed
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_middleware.py
+  symbol: services.shield.tests.test_middleware.TestPreLlmGuardTenantCheck.test_mismatched_tenant_blocked
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_middleware.py
+  symbol: services.shield.tests.test_middleware.TestPreLlmGuardTenantCheck.test_multi_tenant_token_without_explicit_tenant_blocked
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_middleware.py
+  symbol: services.shield.tests.test_middleware.TestPreLlmGuardTenantCheck.test_no_token_fails_closed
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_middleware.py
+  symbol: services.shield.tests.test_middleware.TestPreLlmGuardTenantCheck.test_single_tenant_token_resolves_without_explicit_tenant
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_middleware.py
+  symbol: services.shield.tests.test_middleware.TestPreLlmGuardTenantCheck.test_tenant_check_runs_before_injection_check
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestContextCondition.test_equals
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestContextCondition.test_in_list
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestContextCondition.test_missing_field
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestContextCondition.test_token_reference
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestOperationCondition.test_match
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestOperationCondition.test_no_match
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestPermissionCondition.test_exact_match
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestPermissionCondition.test_exact_no_match
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestPermissionCondition.test_wildcard_match
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestPermissionCondition.test_wildcard_no_match
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestPolicyEngine.test_allow_after_deny_skip
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestPolicyEngine.test_default_allow
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestPolicyEngine.test_default_deny
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestPolicyEngine.test_deny_effect
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestPolicyEngine.test_empty_policies_default_deny
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestPolicyEngine.test_first_match_wins
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestPolicyEngine.test_multiple_conditions_and_logic
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestPolicyEngine.test_policies_property
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestPolicyEngine.test_priority_ordering
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestTenantCondition.test_admin_token_any_tenant
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestTenantCondition.test_context_reference
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestTenantCondition.test_literal_match
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_policy.py
+  symbol: services.shield.tests.test_policy.TestTenantCondition.test_literal_no_match
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_tls.py
+  symbol: services.shield.tests.test_tls.TestTLSConfig.test_default_disabled
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_tls.py
+  symbol: services.shield.tests.test_tls.TestTLSConfig.test_enabled
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_tls.py
+  symbol: services.shield.tests.test_tls.TestTLSConfig.test_mtls_detection
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: services/shield/tests/test_tls.py
+  symbol: services.shield.tests.test_tls.TestTLSConfig.test_no_mtls_without_both_files
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: tests/integration/shield/test_telemetry_process.py
+  symbol: tests.integration.shield.test_telemetry_process._assert_public_tracing_contract
+  reason: test deleted with its dead Shield module by S-003 S9
+- rule_id: syntax.weakened_assertion
+  path: tests/integration/shield/test_telemetry_process.py
+  symbol: tests.integration.shield.test_telemetry_process.test_public_tracing_contract
+  reason: test deleted with its dead Shield module by S-003 S9

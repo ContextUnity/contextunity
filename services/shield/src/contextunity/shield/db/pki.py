@@ -10,6 +10,7 @@ import re
 import time
 from collections import Counter
 from contextlib import closing
+from dataclasses import dataclass
 
 from contextunity.core import get_contextunit_logger
 from contextunity.shield.exceptions import ShieldNotFoundError, ShieldPKIError, ShieldValidationError
@@ -22,7 +23,20 @@ from .sqlite_access import fetch_all, fetch_one, sql_bytes, sql_float, sql_int, 
 
 logger = get_contextunit_logger(__name__)
 
-_PROJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,62}$")
+_PROJECT_ID_RE = re.compile(r"[a-z0-9][a-z0-9_\-]{0,62}")
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectSigningKey:
+    """A project's private key with the key id stored in the same row."""
+
+    private_key: Ed25519PrivateKey
+    kid: str
+
+
+def is_valid_project_id(project_id: str) -> bool:
+    """Return whether the whole string is a well-formed project identifier."""
+    return _PROJECT_ID_RE.fullmatch(project_id) is not None
 
 
 def _validate_project_id(project_id: str) -> None:
@@ -34,7 +48,7 @@ def _validate_project_id(project_id: str) -> None:
     Raises:
         ShieldValidationError: If the identifier has an invalid character or length.
     """
-    if not _PROJECT_ID_RE.match(project_id):
+    if not is_valid_project_id(project_id):
         raise ShieldValidationError(f"Invalid project_id '{project_id}': must match [a-z0-9][a-z0-9_-]{{0,62}}")
 
 
@@ -185,13 +199,12 @@ class ShieldDBPKIMixin(ShieldDBCore):
         Returns:
             ``(public_key_b64, algorithm, kid)``, or ``None`` for an unknown project.
         """
-        conn = self._conn()
-        row = fetch_one(
-            conn,
-            "SELECT public_key_b64, algorithm, kid FROM project_keys WHERE project_id = ?",
-            (project_id,),
-        )
-        conn.close()
+        with closing(self._conn()) as conn:
+            row = fetch_one(
+                conn,
+                "SELECT public_key_b64, algorithm, kid FROM project_keys WHERE project_id = ?",
+                (project_id,),
+            )
         if row is not None:
             return (
                 sql_text(row, "public_key_b64"),
@@ -209,20 +222,38 @@ class ShieldDBPKIMixin(ShieldDBCore):
         Returns:
             Decrypted Ed25519 signing key, or ``None`` for an unknown project.
         """
-        conn = self._conn()
-        row = fetch_one(
-            conn,
-            "SELECT private_key_encrypted FROM project_keys WHERE project_id = ?",
-            (project_id,),
-        )
-        conn.close()
+        signing_key = self.get_signing_key(project_id)
+        return signing_key.private_key if signing_key is not None else None
 
+    def get_signing_key(self, project_id: str) -> ProjectSigningKey | None:
+        """Read the decrypted signing key and its key id from one row snapshot.
+
+        Args:
+            project_id: Project whose signing key is read.
+
+        Returns:
+            Matching private key and key id, or ``None`` for an unknown project.
+
+        Raises:
+            ShieldDecryptionError: If the stored private key cannot be decrypted.
+        """
+        with closing(self._conn()) as conn:
+            row = fetch_one(
+                conn,
+                "SELECT kid, private_key_encrypted FROM project_keys WHERE project_id = ?",
+                (project_id,),
+            )
         if row is None:
             return None
-        return self._decrypt_key(sql_bytes(row, "private_key_encrypted"))
+        return ProjectSigningKey(
+            private_key=self._decrypt_key(sql_bytes(row, "private_key_encrypted")), kid=sql_text(row, "kid")
+        )
 
     def rotate_key(self, project_id: str) -> ProjectKeyRecord:
         """Replace a project's Ed25519 keypair and increment its key version.
+
+        The version read and the key update share one write transaction, so
+        concurrent rotations from any process produce consecutive versions.
 
         Args:
             project_id (str): The identifier of the project.
@@ -233,37 +264,31 @@ class ShieldDBPKIMixin(ShieldDBCore):
         Raises:
             ShieldNotFoundError: If the project does not exist.
         """
-        conn = self._conn()
-        row = fetch_one(
-            conn,
-            "SELECT rotation_count, hmac_secret_encrypted FROM project_keys WHERE project_id = ?",
-            (project_id,),
-        )
-        if row is None:
-            conn.close()
-            raise ShieldNotFoundError(f"Project '{project_id}' not found")
-        rotation_count = sql_int(row, "rotation_count") + 1
+        with closing(self._conn()) as conn, conn:
+            _ = conn.execute("BEGIN IMMEDIATE")
+            row = fetch_one(conn, "SELECT rotation_count FROM project_keys WHERE project_id = ?", (project_id,))
+            if row is None:
+                raise ShieldNotFoundError(f"Project '{project_id}' not found")
+            rotation_count = sql_int(row, "rotation_count") + 1
 
-        private_key = Ed25519PrivateKey.generate()
-        public_key = private_key.public_key()
-        pub_der = public_key.public_bytes(
-            encoding=Encoding.DER,
-            format=PublicFormat.SubjectPublicKeyInfo,
-        )
-        pub_b64 = base64.b64encode(pub_der).decode()
-        kid = f"{project_id}:session-v{rotation_count + 1}"
-        now = time.time()
-        encrypted_private = self._encrypt_key(private_key)
+            private_key = Ed25519PrivateKey.generate()
+            public_key = private_key.public_key()
+            pub_der = public_key.public_bytes(
+                encoding=Encoding.DER,
+                format=PublicFormat.SubjectPublicKeyInfo,
+            )
+            pub_b64 = base64.b64encode(pub_der).decode()
+            kid = f"{project_id}:session-v{rotation_count + 1}"
+            now = time.time()
+            encrypted_private = self._encrypt_key(private_key)
 
-        _ = conn.execute(
-            """UPDATE project_keys
-            SET kid = ?, public_key_b64 = ?, private_key_encrypted = ?,
-                rotated_at = ?, rotation_count = ?
-            WHERE project_id = ?""",
-            (kid, pub_b64, encrypted_private, now, rotation_count, project_id),
-        )
-        conn.commit()
-        conn.close()
+            _ = conn.execute(
+                """UPDATE project_keys
+                SET kid = ?, public_key_b64 = ?, private_key_encrypted = ?,
+                    rotated_at = ?, rotation_count = ?
+                WHERE project_id = ?""",
+                (kid, pub_b64, encrypted_private, now, rotation_count, project_id),
+            )
 
         logger.info("ShieldDB: rotated key for '%s' \u2192 kid=%s (rotation #%d)", project_id, kid, rotation_count)
 

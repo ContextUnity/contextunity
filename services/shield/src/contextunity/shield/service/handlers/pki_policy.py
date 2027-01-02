@@ -3,20 +3,23 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from contextunity.core import contextunit_pb2
 from contextunity.core.engram_service_binding import is_finite_timestamp
 from contextunity.core.grpc_metadata import extract_bearer_token
 from contextunity.core.token_utils.identity import is_session_token
-from contextunity.shield.db.sqlite_access import fetch_one, sql_optional_text
+from contextunity.shield.db.pki import is_valid_project_id
+from contextunity.shield.db.policy import RESERVED_PERMISSION_PREFIXES, PolicyCeilingField
+from contextunity.shield.db.sqlite_access import fetch_one, run_blocking, run_exclusive, sql_optional_text
 from contextunity.shield.helpers import ShieldResponseFactory, get_int, get_str, payload_str_list, request_payload
 from contextunity.shield.service.handlers.pki_bootstrap import (
     ShieldServicerContext,
     project_id_from_payload,
     verify_project_bootstrap_token,
 )
+from contextunity.shield.token_hash import verify_admin_token_hash
 
 ContextUnit = contextunit_pb2.ContextUnit
 _DEFAULT_REVOKE_TTL_SECONDS = 86400
@@ -27,35 +30,42 @@ if TYPE_CHECKING:
     from contextunity.shield.revocation import RevocationStore
 
 
-def verify_admin_token(db: ShieldDB, respond: ShieldResponseFactory, token_str: str) -> tuple[str, ContextUnit | None]:
-    """Verify a project-scoped Shield administrative token."""
-    from contextunity.shield.token_hash import verify_admin_token_hash
-
-    if not token_str or not token_str.startswith("shield-admin:"):
-        return "", respond({"error": "unauthenticated"})
-    parts = token_str.split(":", 2)
-    if len(parts) != 3:
-        return "", respond({"error": "invalid_token_format"})
-    project_id = parts[1]
+def _admin_credential_matches(db: ShieldDB, project_id: str, token_str: str) -> bool:
     conn = db.open_connection()
     try:
         row = fetch_one(conn, "SELECT admin_token_hash FROM project_keys WHERE project_id = ?", (project_id,))
     finally:
         conn.close()
     stored_hash = sql_optional_text(row, "admin_token_hash") if row is not None else None
-    if not stored_hash:
-        return "", respond({"error": "no_admin_token"})
-    if not verify_admin_token_hash(token_str, stored_hash):
-        return "", respond({"error": "invalid_admin_token"})
-    return project_id, None
+    return bool(stored_hash) and verify_admin_token_hash(token_str, stored_hash)
 
 
-def _widening_entries(requested: list[str], ceiling: Iterable[str]) -> list[str]:
-    return sorted(set(requested).difference(ceiling))
+def _claimed_project_id(token_str: str) -> str | None:
+    """Return the project named by a well-formed ``shield-admin:{project_id}:{secret}`` bearer."""
+    parts = token_str.split(":")
+    if len(parts) != 3 or parts[0] != "shield-admin" or not is_valid_project_id(parts[1]):
+        return None
+    # The secret is exactly one non-empty token without whitespace.
+    return parts[1] if parts[2].split() == [parts[2]] else None
+
+
+async def verify_admin_token(
+    db: ShieldDB, respond: ShieldResponseFactory, token_str: str
+) -> tuple[str, ContextUnit | None]:
+    """Verify a project-scoped Shield administrative token.
+
+    A structurally invalid bearer is rejected before any database or PBKDF2
+    work. Every failure returns the same reply, so a caller cannot tell an
+    unknown project from a bad credential.
+    """
+    project_id = _claimed_project_id(token_str)
+    if project_id is not None and await run_blocking(_admin_credential_matches, db, project_id, token_str):
+        return project_id, None
+    return "", respond({"error": "unauthenticated", "message": "Invalid project admin credentials"})
 
 
 def _platform_admin_required(
-    respond: ShieldResponseFactory, project_id: str, field: str, widened: list[str]
+    respond: ShieldResponseFactory, project_id: str, field: PolicyCeilingField, widened: tuple[str, ...]
 ) -> ContextUnit:
     logger.warning(
         "SECURITY: denied project-admin policy widening project=%s field=%s entries=%s", project_id, field, widened
@@ -64,11 +74,21 @@ def _platform_admin_required(
         {
             "error": "forbidden",
             "message": (
-                f"Project admin token may only preserve or narrow {field}; widening {widened} requires the "
+                f"Project admin token may only preserve or narrow {field}; widening {list(widened)} requires the "
                 "platform operator (local `contextshield project-policy` with SHIELD_MASTER_KEY)"
             ),
         }
     )
+
+
+async def _set_ceiling(
+    db: ShieldDB, respond: ShieldResponseFactory, project_id: str, field: PolicyCeilingField, requested: list[str]
+) -> ContextUnit:
+    outcome = await run_exclusive(db.narrow_policy, project_id, field, requested)
+    if isinstance(outcome, tuple):
+        return _platform_admin_required(respond, project_id, field, outcome)
+    stored = outcome.allowed_permissions if field is PolicyCeilingField.PERMISSIONS else outcome.allowed_tenants
+    return respond({"status": "ok", f"allowed_{field}": list(stored)})
 
 
 async def sync_project_policy(
@@ -86,7 +106,7 @@ async def sync_project_policy(
     for any added entry. Widening is reserved to the platform operator's local
     CLI, which writes the Shield database directly.
     """
-    project_id, error = verify_admin_token(db, respond, extract_bearer_token(context))
+    project_id, error = await verify_admin_token(db, respond, extract_bearer_token(context))
     if error is not None:
         return error
     payload = request_payload(request)
@@ -96,35 +116,21 @@ async def sync_project_policy(
     match get_str(payload, "action"):
         case "set_permissions":
             permissions = [entry.strip() for entry in payload_str_list(payload, "permissions") if entry.strip()]
-            if any(
-                permission.startswith("admin:")
-                or permission.startswith("shield:policy:")
-                or permission.startswith("shield:project_key:")
-                for permission in permissions
-            ):
+            if any(permission.startswith(RESERVED_PERMISSION_PREFIXES) for permission in permissions):
                 return respond(
                     {
                         "error": "forbidden",
                         "message": "Project admin token cannot grant reserved administrative permissions",
                     }
                 )
-            current = db.get_policy(project_id)
-            ceiling: tuple[str, ...] = current.allowed_permissions if current else ()
-            if widened := _widening_entries(permissions, ceiling):
-                return _platform_admin_required(respond, project_id, "permissions", widened)
-            policy = db.update_policy(project_id, only_permissions=permissions)
-            return respond({"status": "ok", "allowed_permissions": list(policy.allowed_permissions)})
+            return await _set_ceiling(db, respond, project_id, PolicyCeilingField.PERMISSIONS, permissions)
         case "set_tenants":
-            tenants = [entry.strip() for entry in payload_str_list(payload, "allowed_tenants") if entry.strip()]
-            current = db.get_policy(project_id)
-            # The project's own tenant is always grantable (see IssueSessionToken).
-            ceiling = (*(current.allowed_tenants if current else ()), project_id)
-            if widened := _widening_entries(tenants, ceiling):
-                return _platform_admin_required(respond, project_id, "tenants", widened)
-            policy = db.update_policy(project_id, only_tenants=tenants)
-            return respond({"status": "ok", "allowed_tenants": list(policy.allowed_tenants)})
+            tenants = payload_str_list(payload, "allowed_tenants")
+            return await _set_ceiling(db, respond, project_id, PolicyCeilingField.TENANTS, tenants)
         case "reset_hmac":
-            new_secret = db.reset_hmac(project_id, hmac_secret=get_str(payload, "hmac_secret") or None)
+            new_secret = await run_exclusive(
+                db.reset_hmac, project_id, hmac_secret=get_str(payload, "hmac_secret") or None
+            )
             return respond({"status": "ok", "new_hmac_secret": new_secret})
         case "revoke_token":
             revocation_id = get_str(payload, "revocation_id")
@@ -141,7 +147,7 @@ async def sync_project_policy(
             epoch = await get_revocation_store().bump_project_epoch(project_id)
             return respond({"status": "ok", "epoch": epoch})
         case "view_policy":
-            policy = db.get_policy(project_id)
+            policy = await run_blocking(db.get_policy, project_id)
             if not policy:
                 return respond({"error": "not_found", "message": f"No policy for '{project_id}'"})
             return respond(
@@ -163,7 +169,7 @@ async def get_project_public_key(db: ShieldDB, respond: ShieldResponseFactory, r
     project_id = project_id_from_payload(request_payload(request))
     if not project_id:
         return respond({"error": "validation", "message": "Missing 'project_id'"})
-    key_info = db.get_public_key(project_id)
+    key_info = await run_blocking(db.get_public_key, project_id)
     if not key_info:
         return respond({"error": "not_found", "message": f"Project '{project_id}' not found"})
     public_key_b64, algorithm, kid = key_info
@@ -183,7 +189,7 @@ async def rotate_project_key(
     project_id = project_id_from_payload(request_payload(request))
     if not project_id:
         return respond({"error": "validation", "message": "Missing 'project_id'"})
-    verified_token, error_response = verify_project_bootstrap_token(
+    verified_token, error_response = await verify_project_bootstrap_token(
         db, respond, context, project_id, Permissions.SHIELD_PROJECT_KEY_ROTATE
     )
     if error_response is not None:
@@ -205,7 +211,7 @@ async def rotate_project_key(
             logger.exception("Key rotation revocation check failed for project %s", project_id)
             return respond({"error": "unavailable", "message": "Session revocation state is unavailable"})
     try:
-        record = db.rotate_key(project_id)
+        record = await run_exclusive(db.rotate_key, project_id)
     except ValueError as error:
         return respond({"error": "not_found", "message": str(error)})
     return respond(

@@ -1,9 +1,16 @@
-"""Typed helpers for sqlite3 row access in Shield DB code."""
+"""Typed sqlite3 row access and worker-thread offload for Shield DB code."""
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
+import threading
+from collections.abc import Callable
+from contextvars import copy_context
+from functools import partial
+from itertools import count
 from typing import Protocol, runtime_checkable
+from weakref import WeakKeyDictionary, ref
 
 from contextunity.shield.exceptions import ShieldValidationError
 
@@ -111,10 +118,118 @@ def sql_float(row: SqlRow, column: str) -> float:
     raise ShieldValidationError(f"expected float at column {column!r}, got {type(value).__name__}")
 
 
+async def run_blocking[**P, T](operation: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """Run a blocking database or key-derivation operation off the event loop.
+
+    The operation opens and closes its own connection, because a sqlite3
+    connection is bound to the thread that created it.
+    """
+    return await asyncio.to_thread(operation, *args, **kwargs)
+
+
+class _LoopWriteQueue:
+    """Writers that wait for the write slot of one event loop, in arrival order.
+
+    Waiters are weakly referenced because a future references its loop: a strong
+    reference here would keep a closed loop alive through the registry. The
+    suspended caller owns its waiter.
+    """
+
+    def __init__(self) -> None:
+        self._tokens: count[int] = count()
+        self._waiters: dict[int, ref[asyncio.Future[None]]] = {}
+
+    async def wait_turn(self, loop: asyncio.AbstractEventLoop) -> None:
+        """Wait for the slot; a caller cancelled after receiving it passes it on."""
+        waiter: asyncio.Future[None] = loop.create_future()
+        token = next(self._tokens)
+        self._waiters[token] = ref(waiter)
+        try:
+            await waiter
+        except BaseException:
+            _ = self._waiters.pop(token, None)
+            if waiter.done() and not waiter.cancelled():
+                _release_write_slot(loop)
+            raise
+
+    def grant_next(self) -> bool:
+        """Give the slot to the first waiter that still waits; return whether one took it."""
+        while self._waiters:
+            waiter = self._waiters.pop(next(iter(self._waiters)))()
+            if waiter is not None and not waiter.done():
+                waiter.set_result(None)
+                return True
+        return False
+
+
+# A loop has an entry exactly while its write slot is taken.
+_write_queues: WeakKeyDictionary[asyncio.AbstractEventLoop, _LoopWriteQueue] = WeakKeyDictionary()
+_write_queues_guard = threading.Lock()
+
+
+async def _acquire_write_slot(loop: asyncio.AbstractEventLoop) -> None:
+    with _write_queues_guard:
+        queue = _write_queues.get(loop)
+        if queue is None:
+            _write_queues[loop] = _LoopWriteQueue()
+    if queue is not None:
+        await queue.wait_turn(loop)
+
+
+def _release_write_slot(loop: asyncio.AbstractEventLoop) -> None:
+    with _write_queues_guard:
+        queue = _write_queues[loop]
+    if not queue.grant_next():
+        with _write_queues_guard:
+            del _write_queues[loop]
+
+
+def _finish_write[T](
+    loop_ref: ref[asyncio.AbstractEventLoop], caller_result: asyncio.Future[T], work: asyncio.Future[T]
+) -> None:
+    """Report a finished worker to its caller, if it still waits, and release the slot."""
+    try:
+        error = None if work.cancelled() else work.exception()
+        if caller_result.done():
+            return
+        if work.cancelled():
+            _ = caller_result.cancel()
+        elif error is not None:
+            caller_result.set_exception(error)
+        else:
+            caller_result.set_result(work.result())
+    finally:
+        loop = loop_ref()
+        if loop is not None:
+            _release_write_slot(loop)
+
+
+async def run_exclusive[**P, T](operation: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """Run a database write off the event loop, one at a time per event loop.
+
+    Queued writes wait on the event loop and hold no worker thread, so reads keep
+    completing. A started write keeps the slot until its worker returns, even when
+    the caller is cancelled. The operation's own SQLite transaction provides
+    atomicity against other processes.
+    """
+    loop = asyncio.get_running_loop()
+    await _acquire_write_slot(loop)
+    caller_result: asyncio.Future[T] = loop.create_future()
+    try:
+        work = loop.run_in_executor(None, partial(copy_context().run, operation, *args, **kwargs))
+    except BaseException:
+        _release_write_slot(loop)
+        raise
+    work.add_done_callback(partial(_finish_write, ref(loop), caller_result))
+    return await caller_result
+
+
 __all__ = [
     "SqlRow",
     "fetch_all",
     "fetch_one",
+    "run_blocking",
+    "run_exclusive",
     "sql_bytes",
     "sql_float",
     "sql_int",

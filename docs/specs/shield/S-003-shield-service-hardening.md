@@ -35,6 +35,10 @@ owners:
 - services/shield/tests/
 - packages/core/src/contextunity/core/grpc_error_classification.py
 - packages/core/tests/test_faults.py
+- packages/core/src/contextunity/core/shield_pb2_grpc.py
+- packages/core/src/contextunity/core/shield_pb2_grpc.pyi
+- services/shield/.mise.toml
+- tests/integration_inproc/test_shield_public_rpc_inproc.py
 - services/router/src/contextunity/router/service/shield_client.py
 - tests/integration/shield/test_telemetry_process.py
 - tests/integration_inproc/conftest.py
@@ -204,6 +208,10 @@ scope:
   - tests/integration/shield/test_telemetry_process.py
   - tests/integration_inproc/conftest.py
   - tests/integration_inproc/test_auth_stage_b_e2e.py
+  - packages/core/src/contextunity/core/shield_pb2_grpc.py
+  - packages/core/src/contextunity/core/shield_pb2_grpc.pyi
+  - services/shield/.mise.toml
+  - tests/integration_inproc/test_shield_public_rpc_inproc.py
   - tests/integration_inproc/shield/
 status: planned
 invariants:
