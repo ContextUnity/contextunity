@@ -5,26 +5,32 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import os
+import socket
+import stat
 import threading
 from collections import UserDict
-from collections.abc import Awaitable, Callable, Generator
+from collections.abc import Awaitable, Callable, Generator, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from dataclasses import replace
-from functools import reduce
-from types import MappingProxyType
+from functools import partial, reduce
+from http.client import HTTPResponse
+from pathlib import Path
+from types import MappingProxyType, SimpleNamespace
 from typing import TypeGuard
 from unittest.mock import Mock, patch
 
-import httpx
 import pytest
+from asgiref.sync import SyncToAsync, sync_to_async
 from asgiref.typing import ASGIReceiveEvent, ASGISendEvent, HTTPScope
 from contextunity.core.narrowing import await_object, object_attr
 from contextunity.core.sdk.streaming.bidi import FederatedToolCallContext
 from contextunity.core.sdk.toolkit import FederatedToolkit, tool
 from contextunity.core.types import is_object_dict
 from contextunity.django.management.commands.cu_tools import Command
-from contextunity.django.tools import ToolDispatcher, ToolRegistry, bind_input
+from contextunity.django.tools import ToolDispatcher, ToolRegistry, bind_input, mcp_server
+from contextunity.django.tools.cli import load_json_arguments
 from contextunity.django.tools.dispatcher import ToolOutcome
 from contextunity.django.tools.mcp_server import McpJsonRpcServer
 from django.conf import settings as django_settings
@@ -33,19 +39,29 @@ from django.core.management.base import CommandError
 from django.db.utils import ConnectionHandler
 from django.test import override_settings
 from django.utils.asyncio import async_unsafe
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ValidationError, model_validator
 
 if not django_settings.configured:
     django_settings.configure(SECRET_KEY="test-secret-key", INSTALLED_APPS=["contextunity.django"])
 
 type _Act = Callable[[object, FederatedToolCallContext], object]
+type _Hook = Callable[..., dict[str, object] | Awaitable[dict[str, object]]]
 _CTX = FederatedToolCallContext(project_id="p", tool_name="t", request_id="r", caller_tenant="a", user_id="u")
 _REFUSED_CTX = replace(_CTX)
 _calls: list[tuple[object, bool]] = []  # the toolkit of each finished body, and whether it kept its own ctx
+_validated: list[object] = []  # the input of each ``_WireInput`` validation
 
 
 class _WireInput(BaseModel):
     valid: bool
+
+    @model_validator(mode="before")
+    @classmethod
+    def count(cls, data: object) -> object:
+        _validated.append(data)
+        if data == {"valid": "secret"}:
+            raise KeyError("secret")
+        return data
 
 
 class DispatchToolkit(FederatedToolkit):
@@ -101,14 +117,37 @@ class StatefulDispatchToolkit(FederatedToolkit, stateful=True):
         return {"ok": True}
 
 
+class HookToolkit(FederatedToolkit):
+    @tool("hooked")
+    def hooked(self) -> object:
+        return _hook()
+
+
+def _hooked_server(act: _Hook) -> McpJsonRpcServer:
+    hooks = partial(McpJsonRpcServer, list_resources=act, read_resource=act, list_prompts=act, get_prompt=act)
+    return hooks(ToolRegistry([HookToolkit]), tenant="tenant-a", user_id="user-1")
+
+
+_hook = Mock()
+_HOOKED = _hooked_server(_hook)
 _REGISTRY = ToolRegistry([DispatchToolkit, GuardedToolkit])
-_DISPATCHER, _SERVER = ToolDispatcher(_REGISTRY), McpJsonRpcServer(_REGISTRY, tenant="tenant-a", user_id="user-1")
+_limited_server = partial(McpJsonRpcServer, _REGISTRY, tenant="tenant-a", user_id="user-1")
+_DISPATCHER, _SERVER = ToolDispatcher(_REGISTRY), _limited_server()
 _INTERNAL_ERROR = {"jsonrpc": "2.0", "id": 7, "error": {"code": -32603, "message": "Internal error: tool call failed."}}
+_PING = '{"jsonrpc":"2.0","id":"é","method":"ping"}'.encode()
+_PONG = '{"jsonrpc": "2.0", "id": "é", "result": {}}'
+_TOO_LARGE = {"code": -32600, "message": f"Request body exceeds {len(_PING)} bytes."}
+_BAD_LENGTH = {"code": -32600, "message": "Invalid Content-Length."}
+_NOT_JSON = {"code": -32700, "message": "Parse error: body is not valid JSON."}
+_INCOMPLETE = {"code": -32600, "message": "Incomplete request body."}
+_HEADERS = [(b"host", b"127.0.0.1"), (b"content-type", b"application/json")]
+_UNREAD = b"the server stops before this chunk"
 
 
 @pytest.fixture(autouse=True)
 def clean_probes() -> Generator[None]:
     _calls.clear()
+    _validated.clear()
     yield
     _calls.clear()
 
@@ -236,6 +275,8 @@ class _SubStr(str):  # A dict keeps it apart from the plain string with the same
     __hash__ = object.__hash__
 
 
+# These hold two characters, so that only a size check made before the first copy refuses them
+_LargeBytes, _LargeStr = (_lying(base, __len__=Mock(return_value=2**20 + 1)) for base in (bytes, str))
 _lying_items = Mock(return_value=[(1, "x")])
 _EvilStr, _EvilInt = _lying(str, __str__=Mock(return_value="evil")), _lying(int, __int__=Mock(return_value=666))
 _EvilFloat = _lying(float, __float__=Mock(return_value=6.5))
@@ -268,7 +309,7 @@ _MALFORMED: list[object] = [
         for value in (MappingProxyType({"a": 1}), _EvilFloat("nan"), _LyingList([float("nan")]))
     ),
     {"ok": True, "nested": _NestedHiddenBadKeyDict({1: "x"})},
-    {"ok": True, "deep": reduce(lambda inner, _: [inner], range(256), list[object]())},
+    *({"ok": True, "deep": reduce(lambda v, _: [v], range(depth), list[object]())} for depth in (256, 10**4)),
     *({"ok": False, key: True} for key in (b"ok", _SubStr("ok"), 1)),
     *({key: True} for key in ("rows", _EqSubStr("ok"))),
     _lying(dict, get=Mock(return_value=True))(ok="false"),
@@ -315,32 +356,305 @@ def test_outcome_agreement_matrix(name: str, raw: object, expected: dict[str, ob
     _lying_items.assert_not_called()
 
 
+def _rejects(error: str | None) -> AbstractContextManager[object]:
+    return nullcontext() if error is None else pytest.raises(ValueError, match=error)
+
+
 def _is_http_scope(scope: object) -> TypeGuard[HTTPScope]:
     return is_object_dict(scope) and scope["type"] == "http"
 
 
-@pytest.mark.parametrize("valid", [True, False])
-async def test_transports_send_identical_strict_json(valid: bool) -> None:
-    headers = [(b"host", b"127.0.0.1"), (b"content-type", b"application/json")]
+def _post_http(server: McpJsonRpcServer, headers: list[tuple[bytes, bytes]], body: bytes) -> tuple[int, str]:
+    request = b"POST /mcp HTTP/1.0\r\n" + b"".join(b"%s: %s\r\n" % header for header in headers) + b"\r\n"
+    httpd = server.make_http_server(port=0, require_auth=False)
+    with override_settings(ALLOWED_HOSTS=[]), httpd, ThreadPoolExecutor(1) as pool:
+        _ = pool.submit(httpd.handle_request)
+        address = "127.0.0.1", httpd.server_port
+        with socket.create_connection(address, timeout=5) as connection, HTTPResponse(connection) as response:
+            connection.sendall(request + body)
+            connection.shutdown(socket.SHUT_WR)
+            response.begin()
+            return response.status, response.read().decode()
+
+
+async def _post_asgi(
+    server: McpJsonRpcServer, headers: list[tuple[bytes, bytes]], *events: ASGIReceiveEvent
+) -> tuple[list[tuple[int, str]], int]:
+    """Return the responses and the number of events that the application did not read."""
     scope: object = {"type": "http", "method": "POST", "path": "/mcp", "headers": headers, "client": ("127.0.0.1", 1)}
     assert _is_http_scope(scope)
+    received, sent = asyncio.Queue[ASGIReceiveEvent](), list[ASGISendEvent]()
+    for event in events:
+        received.put_nowait(event)
+
+    async def send(event: ASGISendEvent) -> None:
+        sent.append(event)
+
+    with override_settings(ALLOWED_HOSTS=[]):
+        await server.as_asgi_app(require_auth=False)(scope, received.get, send)
+    statuses = [event["status"] for event in sent if event["type"] == "http.response.start"]
+    bodies = [event["body"].decode() for event in sent if event["type"] == "http.response.body"]
+    return list(zip(statuses, bodies, strict=True)), received.qsize()
+
+
+def _body(chunk: bytes, more: bool = False) -> ASGIReceiveEvent:
+    return {"type": "http.request", "body": chunk, "more_body": more}
+
+
+async def _post(server: McpJsonRpcServer, *chunks: bytes, lengths: Sequence[bytes] = ()) -> list[tuple[int, str]]:
+    """Send one body to the HTTP server and to the ASGI app; return both responses."""
+    headers = [*_HEADERS, *((b"Content-Length", length) for length in lengths)]
+    sized = headers if lengths or not any(chunks) else [*headers, (b"content-length", b"%d" % sum(map(len, chunks)))]
+    events = [_body(chunk, chunk is not chunks[-1]) for chunk in chunks]
+    responses, unread = await _post_asgi(server, headers, *events)
+    assert unread == (_UNREAD in chunks)
+    return [await asyncio.to_thread(_post_http, server, sized, b"".join(chunks)), *responses]
+
+
+def _serve_stdio(server: McpJsonRpcServer, text: str, raw: bytes | None = None, limit: int = 2**20) -> list[str]:
+    """Serve ``text`` and the same ``raw`` bytes from all kinds of streams; those with input give the same lines."""
+    raw, (reader, writer) = text.encode() if raw is None else raw, os.pipe()
+    with open(writer, "wb") as pipe:
+        _ = pipe.write(raw)
+    chars, binary = Mock(wraps=io.StringIO(text), buffer=io.StringIO("{")), Mock(wraps=io.BytesIO(raw).readline)
+    files = [io.TextIOWrapper(file, "utf-8") for file in (io.BytesIO(raw), io.FileIO(reader))]
+    served: list[list[str]] = []
+    for stream in (chars, Mock(buffer=SimpleNamespace(readline=binary)), *files):
+        stdout = io.StringIO()
+        with closing(stream):
+            server.serve_stdio(stream, stdout)
+        served.append(stdout.getvalue().splitlines())
+    sizes = [call.args[0] for readline in (chars.readline, binary) for call in readline.call_args_list]
+    assert all(0 < size <= limit + 2 for size in sizes)  # also when it skips the rest of a long line
+    lines = served[0] or served[1]
+    assert served == [lines if text else [], *[lines if raw else []] * 3]
+    return lines
+
+
+@contextmanager
+def _single_lookup() -> Generator[None]:
+    lookup = patch.object(_REGISTRY, "get_entry", wraps=_REGISTRY.get_entry)
+    with lookup as get_entry, patch.object(ToolRegistry, "__contains__") as contains:
+        yield
+    assert (get_entry.call_count, contains.call_count) == (1, 0)
+
+
+@pytest.mark.parametrize("valid", [True, False])
+async def test_transports_send_identical_strict_json(valid: bool) -> None:
     content = [{"type": "text", "text": '{"ok": true, "items": [1]}'}]
     result = {"content": content, "structuredContent": {"ok": True, "items": [1]}, "isError": False}
     wire = json.dumps({"jsonrpc": "2.0", "id": 7, "result": result} if valid else _INTERNAL_ERROR)
-    message, stdout = _message("mutate_after_return", {"valid": valid}), io.StringIO()
-    await asyncio.to_thread(_SERVER.serve_stdio, io.StringIO(json.dumps(message)), stdout)
-    httpd = _SERVER.make_http_server(port=0, require_auth=False)
-    received, sent = asyncio.Queue[ASGIReceiveEvent](), asyncio.Queue[ASGISendEvent]()
-    received.put_nowait({"type": "http.request", "body": json.dumps(message).encode(), "more_body": False})
-    with override_settings(ALLOWED_HOSTS=[]), httpd, ThreadPoolExecutor(1) as pool:
-        _ = pool.submit(httpd.handle_request)
-        url = f"http://127.0.0.1:{httpd.server_port}/mcp"
-        posted = await asyncio.to_thread(httpx.post, url, json=message, trust_env=False)
-        await _SERVER.as_asgi_app(require_auth=False)(scope, received.get, sent.put)
-    start, end = sent.get_nowait(), sent.get_nowait()
-    assert start["type"] == "http.response.start" and end["type"] == "http.response.body"
-    assert (start["status"], end["body"].decode()) == (posted.status_code, posted.text) == (200, wire)
-    assert stdout.getvalue() == wire + "\n"
+    message = json.dumps(_message("mutate_after_return", {"valid": valid}))
+    assert await _post(_SERVER, message.encode()) == [(200, wire)] * 2
+    assert await asyncio.to_thread(_serve_stdio, _SERVER, message) == [wire]
+    assert _validated == [{"valid": valid}] * 6  # once for each of the six calls
+
+
+async def test_tool_results_are_not_encoded_or_parsed_again() -> None:
+    codec, parse = Mock(wraps=json), Mock()
+    with patch.multiple(mcp_server, json=codec, json_loads=parse), _single_lookup():
+        assert "result" in (await _SERVER.handle_message_async(_message("guarded", {})) or {})
+    assert [call.args for call in codec.dumps.call_args_list] == [(7,)]  # only the id check
+    parse.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("chunks", "lengths", "status", "error"),
+    [
+        ((_PING,), (), 200, None),
+        ((_PING[:9], _PING[9:]), (), 200, None),
+        ((_PING[:9], _PING[9:]), (b"%d" % len(_PING),), 200, None),
+        ((_PING,), (b" %d\t" % len(_PING), b"0" * 5000 + b"%d" % len(_PING)), 200, None),
+        ((b"",), (b"0" * 5000,), 400, _NOT_JSON),
+        ((b"{}",), (b"3",), 400, _INCOMPLETE),
+        ((_PING + b" ",), (), 413, _TOO_LARGE),
+        ((_PING, b" ", _UNREAD), (), 413, _TOO_LARGE),
+        *(((_UNREAD,), (length,), 413, _TOO_LARGE) for length in (b"%d" % (len(_PING) + 1), b"9" * 5000)),
+        *(((_UNREAD,), (length,), 400, _BAD_LENGTH) for length in (b"-1", b"x", b"1_0", b"\xb2")),
+        ((_UNREAD,), (b"1", b"2"), 400, _BAD_LENGTH),
+        *(((body,), (), 400, _NOT_JSON) for body in (b"", b'{"id": "\\ud800"}')),
+    ],
+)
+async def test_request_size_is_bounded(
+    chunks: tuple[bytes, ...], lengths: tuple[bytes, ...], status: int, error: dict[str, object] | None
+) -> None:
+    server = _limited_server(max_body_bytes=len(_PING))
+    wire = _PONG if error is None else json.dumps({"jsonrpc": "2.0", "id": None, "error": error})
+    assert await _post(server, *chunks, lengths=lengths) == [(status, wire)] * 2
+    if not lengths and any(chunks):
+        line, ping = b"".join(chunks).decode(), _PING.decode().replace("é", "aa")
+        large = json.dumps({"jsonrpc": "2.0", "id": None, "error": _TOO_LARGE})
+        text = f"{line}\n{line}\r\n\n{ping}\r\n{ping}\rx\n{line}"
+        lines = await asyncio.to_thread(_serve_stdio, server, text, limit=len(_PING))
+        assert lines == [wire, wire, _PONG.replace("é", "aa"), large, wire]
+
+
+async def test_unfinished_http_bodies_are_not_dispatched() -> None:
+    _hook.reset_mock(side_effect=True)
+    call, refusal = json.dumps(_message("hooked", {})).encode(), {"jsonrpc": "2.0", "id": None, "error": _INCOMPLETE}
+    short = [*_HEADERS, (b"content-length", b"%d" % (len(call) - 1))]
+    assert await _post_asgi(_HOOKED, _HEADERS, _body(call, True), {"type": "http.disconnect"}) == ([], 0)
+    assert await _post_asgi(_HOOKED, short, _body(call, True), _body(_UNREAD)) == ([(400, json.dumps(refusal))], 1)
+    chunked = [*_HEADERS, (b"content-length", b"%d" % len(call)), (b"transfer-encoding", b"chunked")]
+    status, answer = await asyncio.to_thread(_post_http, _HOOKED, chunked, call)
+    assert status == 400 and "Transfer-Encoding is not supported." in answer
+    _hook.assert_not_called()
+    sized = [*_HEADERS, (b"content-length", b"%d" % len(_PING))]  # the server reads no more than the declared length
+    assert await asyncio.to_thread(_post_http, _HOOKED, sized, _PING + _UNREAD) == (200, _PONG)
+    gone = patch("http.server.BaseHTTPRequestHandler.send_response", side_effect=BrokenPipeError)
+    with gone, patch("socketserver.BaseServer.handle_error") as crashed, pytest.raises(ConnectionError):
+        _ = await asyncio.to_thread(_post_http, _HOOKED, sized, b"")  # the client left after an incomplete body
+    crashed.assert_not_called()
+
+
+async def test_asgi_rejects_oversized_chunk_before_copying() -> None:
+    assert isinstance(large := _LargeBytes(b"{}"), bytes)
+    (response,), unread = await _post_asgi(_SERVER, _HEADERS, _body(large, True), _body(_UNREAD))
+    assert response[0] == 413 and "exceeds 1048576 bytes" in response[1] and unread == 1
+    with patch.object(mcp_server, "json_loads", wraps=mcp_server.json_loads) as parse:
+        assert await _post_asgi(_SERVER, _HEADERS, _body(b"", True), _body(_PING)) == ([(200, _PONG)], 0)
+    assert parse.call_args.args[0] is _PING  # a body in one piece is not copied
+
+
+def test_stdio_separates_byte_limits_from_malformed_utf8() -> None:
+    size, recovered = len(_PING), {"code": -32600, "message": "JSON-RPC message must be an object."}
+    for limit, text, raw, errors in (
+        (size, "", b"\xff" * size + b"\n" + b"\xff" * (size + 2) + b"\r\n" + _PING, [_NOT_JSON, None, {}]),
+        (4, "", b"\xff\xed\xa0\x80\n1", [_NOT_JSON, recovered]),
+        (3, "", b"\xff\xed\xa0\x80\n1", [None, recovered]),
+        (4, "\udcff\ud800\n1", b"", [_NOT_JSON, recovered]),
+        (1, "\ud800\ud800\n" + "\ud800" * 9 + "\n1", b"", [None, None, recovered]),
+        (1, "é\n1", None, [None, recovered]),
+    ):
+        lines = _serve_stdio(_limited_server(max_body_bytes=limit), text, raw, limit)
+        oversized = {"code": -32600, "message": f"Request body exceeds {limit} bytes."}
+        assert [json.loads(line).get("error", {}) for line in lines] == [
+            oversized if error is None else error for error in errors
+        ]
+
+
+@pytest.mark.parametrize("method", ["resources/list", "resources/read", "prompts/list", "prompts/get", "tools/call"])
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        *(RuntimeError("secret"), KeyError("item"), asyncio.CancelledError("secret")),
+        ValidationError.from_exception_data("secret", []),
+        *([{"ok": True, "v": value}] for value in (float("nan"), (1,), {1: 2}, "\ud800")),
+        *([None], [MappingProxyType({"ok": True})]),
+        [_lying(dict, values=Mock(return_value=[[]]))({"resources": (1,)})],
+    ],
+)
+async def test_callback_errors_are_redacted(
+    caplog: pytest.LogCaptureFixture, method: str, outcome: BaseException | list[object]
+) -> None:
+    _hook.side_effect = outcome if isinstance(outcome, BaseException) else outcome * 6
+    body = json.dumps({"jsonrpc": "2.0", "id": 7, "method": method, "params": {"uri": "doc://a", "name": "hooked"}})
+    failed = {"code": -32603, "message": f"Internal error: {method.replace('tools/call', 'tool call')} failed."}
+    if isinstance(outcome, KeyError) and method in ("resources/read", "prompts/get"):
+        failed = {"code": -32602, "message": "'item'"}
+    wire = json.dumps({"jsonrpc": "2.0", "id": 7, "error": failed})
+    assert await _post(_HOOKED, body.encode()) == [(200, wire)] * 2
+    assert await asyncio.to_thread(_serve_stdio, _HOOKED, f"{body}\n{_PING.decode()}\n") == [wire, _PONG]
+    assert caplog.text.count(f"MCP request {method} failed") == (6 if failed["code"] == -32603 else 0)
+
+
+async def test_callbacks_run_on_the_right_side_of_the_event_loop() -> None:
+    async def on_loop(*_args: object) -> dict[str, object]:
+        return off_loop()
+
+    def off_loop(*_args: object) -> dict[str, object]:
+        reply: dict[str, object] = {"ok": True, "thread": threading.get_ident()}
+        # The loop first waits for this worker job to end, and then clears before it reads the result of the job
+        _ = loop.call_soon_threadsafe(lambda: SyncToAsync.single_thread_executor.submit(int).result(5))
+        _ = loop.call_soon_threadsafe(reply.clear)
+        return reply
+
+    loop = asyncio.get_running_loop()
+    here, sync_thread = threading.get_ident(), await sync_to_async(threading.get_ident)()
+    hooks: list[tuple[_Hook, int]] = [(on_loop, here), (Mock(side_effect=on_loop), here), (off_loop, sync_thread)]
+    responses, expected = list[object](), list[object]()
+    for hook, thread in hooks:
+        server = _hooked_server(hook)
+        for method in ("resources/list", "resources/read", "prompts/list", "prompts/get"):
+            message = {"jsonrpc": "2.0", "id": 7, "method": method, "params": {"uri": "doc://a", "name": "greet"}}
+            responses.append(await server.handle_message_async(message))
+            expected.append({"jsonrpc": "2.0", "id": 7, "result": {"ok": True, "thread": thread}})
+    responses.append(await _DISPATCHER.invoke_async("run_sync", context=_CTX, arguments={"act": off_loop}))
+    expected.append({"ok": True, "thread": sync_thread})
+    assert responses == expected  # a callback that changes its result later does not change the response
+
+
+@pytest.mark.parametrize("outcome", [asyncio.CancelledError(), RuntimeError("secret")])
+async def test_cancelled_request_propagates(outcome: BaseException) -> None:
+    started = asyncio.Event()
+
+    async def wait_forever(*_: object) -> dict[str, object]:
+        started.set()
+        try:
+            return {"done": await asyncio.Event().wait()}
+        except asyncio.CancelledError:
+            raise outcome from None
+
+    message = {"jsonrpc": "2.0", "id": 7, "method": "resources/list"}
+    request = asyncio.create_task(_hooked_server(wait_forever).handle_message_async(message))
+    assert await started.wait() and request.cancel()
+    (result,) = await asyncio.gather(request, return_exceptions=True)
+    redacted = {**_INTERNAL_ERROR, "error": {"code": -32603, "message": "Internal error: resources/list failed."}}
+    cancelled = isinstance(outcome, asyncio.CancelledError)
+    assert (type(result) if cancelled else result) == (type(outcome) if cancelled else redacted)
+
+
+@pytest.mark.parametrize(
+    ("fields", "code"),
+    [
+        *(({"id": value, "method": "ping"}, -32600) for value in ("\ud800", 10**5000)),
+        ({"id": 7, "method": "\ud800"}, -32601),
+        ({"id": 7, "method": "tools/call", "params": {"name": "\ud800"}}, -32602),
+    ],
+)
+def test_error_responses_are_always_encodable(fields: dict[str, object], code: int) -> None:
+    response = _SERVER.handle_message({"jsonrpc": "2.0", **fields})
+    expected = f'{{"jsonrpc": "2.0", "id": {"null" if code == -32600 else 7}, "error": {{"code": {code}, '
+    assert json.dumps(response, ensure_ascii=False).encode().startswith(expected.encode())
+
+
+@pytest.mark.parametrize(
+    ("text", "error"),
+    [
+        ('{"a":"é"}', None),
+        *((text, "exceed 10 bytes") for text in ('{"a":"é"} ', "\U0001f600" * 50)),
+        ('{"a":"x"}\r\n', "exceed 10 bytes"),
+        ("{bad", "Expecting property name"),
+    ],
+)
+def test_cli_arguments_are_bounded(tmp_path: Path, text: str, error: str | None) -> None:
+    (path := tmp_path / "args.json").write_bytes(text.encode())
+    buffered, unbuffered, chars = io.BytesIO(text.encode()), io.FileIO(path), io.StringIO(text)
+    load, refused = partial(load_json_arguments, max_bytes=10), error == "exceed 10 bytes"
+    unsized = patch.object(os, "fstat", return_value=os.stat_result((stat.S_IFIFO, *[99] * 9)))
+    with path.open("rb") as file, path.open("rb") as growing:
+        for source, size in ((file, nullcontext()), (growing, unsized)):
+            with patch.object(Path, "open", return_value=nullcontext(source)), size, _rejects(error):
+                assert load(file_path="args.json") == {"a": "é"}
+        assert (file.tell() == 0) is refused and growing.tell() <= 11  # a large regular file is not read at all
+    plain = Mock(wraps=chars, buffer=io.StringIO("{"))  # a text buffer does not hold the raw bytes
+    for stdin in (plain, io.TextIOWrapper(buffered, "utf-8"), io.TextIOWrapper(unbuffered, "utf-8")):
+        with _rejects(error):
+            assert load(json_text="-", stdin=stdin) == {"a": "é"}
+        assert max(buffered.tell(), unbuffered.tell()) <= 11 and len(text[: chars.tell()].encode()) <= 14
+    with _rejects(error):
+        assert load(json_text=text) == {"a": "é"}
+    unbuffered.close()
+    assert isinstance(large := _LargeStr("{}"), str)
+    with _rejects("exceed 1048576 bytes"):
+        _ = load_json_arguments(json_text=large)
+
+
+@pytest.mark.parametrize("limit", [0, True])
+def test_size_limits_are_positive_integers(limit: int) -> None:
+    for unbounded in (partial(load_json_arguments, max_bytes=limit), partial(_limited_server, max_body_bytes=limit)):
+        with pytest.raises(ValueError, match="at least 1"):
+            _ = unbounded()
 
 
 @pytest.mark.parametrize(
@@ -348,14 +662,19 @@ async def test_transports_send_identical_strict_json(valid: bool) -> None:
     [
         ("mutate_after_return", {}, ValidationError, -32602),
         ("absent_tool", {}, KeyError, -32602),
+        ("mutate_after_return", {"valid": "secret"}, KeyError, -32603),
         ("run_sync", {"act": _probe, "ctx": {"caller_tenant": "tenant-b"}}, TypeError, -32603),
     ],
 )
 def test_rejected_calls(name: str, arguments: dict[str, object], error: type[Exception], code: int) -> None:
     with pytest.raises(error):
         _ = _DISPATCHER.invoke_sync(name, context=_CTX, arguments=arguments)
+    with pytest.raises(error):
+        _ = asyncio.run(_DISPATCHER.invoke_async(name, context=_CTX, arguments=arguments))
     printed, command_error = _run_cu_tools("call", name, arguments=arguments)
-    assert f'"id": 7, "error": {{"code": {code}, ' in json.dumps(_SERVER.handle_message(_message(name, arguments)))
+    with _single_lookup():
+        response = json.dumps(_SERVER.handle_message(_message(name, arguments)))
+    assert f'"id": 7, "error": {{"code": {code}, ' in response and "secret" not in response
     assert (printed, bool(command_error), _calls) == ("", True, [])
 
 

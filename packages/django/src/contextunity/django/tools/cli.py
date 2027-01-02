@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
+import stat
 import sys
 from collections.abc import Mapping, Sequence
+from io import StringIO, TextIOBase
 from pathlib import Path
-from typing import TextIO
+from typing import Protocol, TextIO, runtime_checkable
 
 from contextunity.core.config.env import get_env
 from contextunity.core.types import is_object_dict, is_object_iterable
@@ -17,6 +20,7 @@ from django.core.management import CommandError, call_command
 
 STANDARD_TOOL_SUBCOMMANDS = ("list", "schema", "call", "mcp")
 _TABLE_LIST_KEYS = ("rows", "items", "data")
+DEFAULT_MAX_ARGUMENTS_BYTES = 1024 * 1024
 
 
 def _cell_text(value: object) -> str:
@@ -65,23 +69,59 @@ def format_envelope_table(envelope: Mapping[str, object]) -> str:
     return render_ascii_table([envelope])
 
 
+def _oversized(max_bytes: int) -> ValueError:
+    return ValueError(f"Tool arguments exceed {max_bytes} bytes.")
+
+
+@runtime_checkable
+class _BoundedReader(Protocol):
+    def read(self, size: int = ..., /) -> bytes | str: ...
+
+
+def _read_bounded(stream: _BoundedReader, max_bytes: int) -> bytearray:
+    """Read ``stream`` to its end as UTF-8 bytes; raise ``ValueError`` as soon as it exceeds ``max_bytes``."""
+    raw = bytearray()
+    # A character takes up to 4 bytes, so each read asks for a quarter of the remaining budget
+    while piece := stream.read(max(1, (max_bytes + 1 - len(raw)) // 4)):
+        raw += piece.encode("utf-8") if isinstance(piece, str) else piece
+        if len(raw) > max_bytes:
+            raise _oversized(max_bytes)
+    return raw
+
+
 def load_json_arguments(
     *,
     json_text: str | None = None,
     file_path: str | None = None,
     stdin: TextIO | None = None,
+    max_bytes: int = DEFAULT_MAX_ARGUMENTS_BYTES,
 ) -> dict[str, object]:
-    """Load and validate a JSON object argument payload from inline text, stdin (``-``), or file."""
+    """Load and validate a JSON object argument payload from inline text, stdin (``-``), or file.
+
+    Raises ``ValueError`` for a payload over ``max_bytes`` of UTF-8 without reading the rest of it.
+    """
+    if isinstance(max_bytes, bool) or max_bytes < 1:
+        raise ValueError("max_bytes must be at least 1.")
     if json_text is not None and file_path is not None:
         raise ValueError("Provide at most one of --json or --file.")
-    if json_text is not None:
+    if json_text == "-":
         stream = sys.stdin if stdin is None else stdin
-        raw = stream.read() if json_text == "-" else json_text
+        buffer: object = getattr(stream, "buffer", None)  # a pure text stream has none
+        source = buffer if not isinstance(buffer, TextIOBase) and isinstance(buffer, _BoundedReader) else stream
+        raw = _read_bounded(source, max_bytes)
+    elif json_text is not None:
+        if len(json_text) > max_bytes:  # refused before any copy of the text
+            raise _oversized(max_bytes)
+        raw = _read_bounded(StringIO(json_text), max_bytes)
     elif file_path is not None:
-        raw = Path(file_path).read_text(encoding="utf-8")
+        with Path(file_path).open("rb") as file:
+            info = os.fstat(file.fileno())
+            if stat.S_ISREG(info.st_mode) and info.st_size > max_bytes:
+                raise _oversized(max_bytes)
+            raw = _read_bounded(file, max_bytes)
     else:
         return {}
-    parsed: object = json.loads(raw)
+    parsed: object = json.loads(raw.decode("utf-8"))
     if not is_object_dict(parsed):
         raise ValueError("Tool arguments must be a JSON object.")
     return parsed
@@ -147,6 +187,7 @@ def run_django_tools_cli(
 
 
 __all__ = [
+    "DEFAULT_MAX_ARGUMENTS_BYTES",
     "STANDARD_TOOL_SUBCOMMANDS",
     "format_envelope_table",
     "load_json_arguments",

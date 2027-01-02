@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import json
 import logging
-import math
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from contextlib import suppress
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from io import TextIOWrapper
-from typing import TextIO, TypeGuard, override
+from io import TextIOBase
+from typing import Protocol, TextIO, TypeGuard, override, runtime_checkable
 from uuid import uuid4
 
 from asgiref.sync import async_to_sync, sync_to_async
@@ -28,12 +31,13 @@ from contextunity.core.types import is_json_value, is_object_dict
 from pydantic import ValidationError
 
 from .auth import check_mcp_post, is_mcp_request_authorized_sync
-from .dispatcher import ToolDispatcher, ToolOutcome
+from .dispatcher import ToolCallRejection, ToolDispatcher, ToolOutcome, invoke_and_snapshot, snapshot_json_object
 from .registry import ToolRegistry
 
 logger = logging.getLogger("contextunity.django.tools.mcp_server")
 
 MCP_PROTOCOL_VERSION = "2025-03-26"
+DEFAULT_MAX_BODY_BYTES = 1024 * 1024
 _JSONRPC_PARSE_ERROR = -32700
 _JSONRPC_INVALID_REQUEST = -32600
 _JSONRPC_METHOD_NOT_FOUND = -32601
@@ -41,20 +45,52 @@ _JSONRPC_INVALID_PARAMS = -32602
 _JSONRPC_INTERNAL_ERROR = -32603
 
 type JsonRpcId = str | int | float | None
+type _Refusal = tuple[int, dict[str, object]]  # HTTP status and JSON-RPC error
+type _CallbackResult = dict[str, object] | Awaitable[dict[str, object]]
 
 
 def _is_jsonrpc_id(value: object) -> TypeGuard[JsonRpcId]:
-    if isinstance(value, float):
-        return math.isfinite(value)
-    return value is None or (isinstance(value, (str, int)) and not isinstance(value, bool))
+    if isinstance(value, bool) or not (value is None or isinstance(value, (str, int, float))):
+        return False
+    try:
+        return bool(json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8"))
+    except ValueError:  # NaN, infinity, a lone surrogate, or more digits than Python prints
+        return False
 
 
-def _jsonrpc_result(msg_id: JsonRpcId, result: object) -> dict[str, object]:
+def _jsonrpc_result(msg_id: JsonRpcId, result: dict[str, object]) -> dict[str, object]:
     return {"jsonrpc": "2.0", "id": msg_id, "result": result}
 
 
 def _jsonrpc_error(msg_id: JsonRpcId, code: int, message: str) -> dict[str, object]:
-    return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": code, "message": message}}
+    encodable = message.encode("utf-8", "replace").decode("utf-8")
+    return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": code, "message": encodable}}
+
+
+def _invalid_request(message: str) -> dict[str, object]:
+    return _jsonrpc_error(None, _JSONRPC_INVALID_REQUEST, message)
+
+
+def _oversized_error(max_body_bytes: int) -> dict[str, object]:
+    return _invalid_request(f"Request body exceeds {max_body_bytes} bytes.")
+
+
+_INCOMPLETE: _Refusal = 400, _invalid_request("Incomplete request body.")
+
+
+def _parse_content_length(values: Sequence[str], max_body_bytes: int) -> int | _Refusal | None:
+    """Return the declared length, or a refusal when it is malformed, conflicting, or too large."""
+    if not values:
+        return None
+    lengths = [raw.strip(" \t") for raw in values]
+    significant = {value.lstrip("0") or "0" for value in lengths}
+    if len(significant) > 1 or not all(value.isascii() and value.isdigit() for value in lengths):
+        return 400, _invalid_request("Invalid Content-Length.")
+    digits, limit_digits = significant.pop(), str(max_body_bytes)
+    # Digits are compared as text because ``int`` is slow for, and refuses, very long strings
+    if len(digits) > len(limit_digits) or (len(digits) == len(limit_digits) and digits > limit_digits):
+        return 413, _oversized_error(max_body_bytes)
+    return int(digits)
 
 
 def _decode_jsonrpc_body(raw_body: bytes | str) -> tuple[dict[str, object] | None, dict[str, object] | None]:
@@ -65,7 +101,7 @@ def _decode_jsonrpc_body(raw_body: bytes | str) -> tuple[dict[str, object] | Non
     if not is_json_value(parsed):
         return None, _jsonrpc_error(None, _JSONRPC_PARSE_ERROR, "Parse error: numbers must be finite.")
     if not is_object_dict(parsed):
-        return None, _jsonrpc_error(None, _JSONRPC_INVALID_REQUEST, "JSON-RPC message must be an object.")
+        return None, _invalid_request("JSON-RPC message must be an object.")
     return parsed, None
 
 
@@ -112,22 +148,78 @@ async def _send_asgi_json(send: ASGISendCallable, status: int, payload: Mapping[
     await send(body_event)
 
 
-async def _read_asgi_body(receive: ASGIReceiveCallable) -> bytes:
-    chunks: list[bytes] = []
+async def _read_asgi_body(
+    receive: ASGIReceiveCallable, max_body_bytes: int, expected_length: int | None
+) -> bytes | _Refusal | None:
+    """Return the whole body, a refusal for a wrong size, or ``None`` when the client left; check before copying."""
+    chunks = bytearray()
     while True:
         message = await receive()
-        if message["type"] == "http.disconnect":
-            break
-        body = message.get("body", b"")
-        if body:
-            chunks.append(body)
-        if not message.get("more_body", False):
-            break
-    return b"".join(chunks)
+        if message["type"] != "http.request":
+            return None
+        chunk, more = message.get("body", b""), message.get("more_body", False)
+        size = len(chunks) + len(chunk)
+        if size > max_body_bytes:
+            return 413, _oversized_error(max_body_bytes)
+        if expected_length is not None and (size > expected_length or (not more and size < expected_length)):
+            return _INCOMPLETE
+        if not more:
+            return b"".join((chunks, chunk)) if chunks else chunk
+        chunks += chunk
+
+
+@runtime_checkable
+class _BinaryLineReader(Protocol):
+    def readline(self, size: int = ..., /) -> bytes: ...
+
+
+def _read_bounded_lines[T: (bytes, str)](
+    readline: Callable[[int], T], nl: T, crlf: T, limit: int
+) -> Iterator[T | None]:
+    """Yield each line without its terminator, or ``None`` for a discarded line longer than ``limit``."""
+    size = limit + 2  # room for the longest terminator
+    while chunk := readline(size):
+        line = chunk[:-2] if chunk.endswith(crlf) else chunk.removesuffix(nl)
+        yield line if len(line) <= limit else None
+        while chunk and not chunk.endswith(nl):
+            chunk = readline(size)
+
+
+def _read_stdio_frames(stdin: TextIO, max_body_bytes: int) -> Iterator[bytes | str | None]:
+    """Yield the lines of ``stdin``, with ``None`` for a line over ``max_body_bytes``; see ``serve_stdio``."""
+    buffer: object = getattr(stdin, "buffer", None)
+    if not isinstance(buffer, TextIOBase) and isinstance(buffer, _BinaryLineReader):
+        yield from _read_bounded_lines(buffer.readline, b"\n", b"\r\n", max_body_bytes)
+        return
+    for line in _read_bounded_lines(stdin.readline, "\n", "\r\n", max_body_bytes):
+        try:
+            encoded = None if line is None else line.encode("utf-8")
+        except UnicodeEncodeError:
+            yield line  # not valid UTF-8, so it becomes a parse error
+        else:
+            yield encoded if encoded is not None and len(encoded) <= max_body_bytes else None
+
+
+def _snapshot_callback(raw: object) -> dict[str, object]:
+    if not is_object_dict(raw):
+        raise ValueError("MCP callback must return a JSON object")
+    return snapshot_json_object(raw)[0]
+
+
+async def _run_callback[*Args](callback: Callable[[*Args], _CallbackResult], *args: *Args) -> dict[str, object]:
+    """Run a host callback, a sync one off the event loop; return a detached copy of its strict JSON object."""
+    is_async = inspect.iscoroutinefunction(callback)
+    return await invoke_and_snapshot(partial(callback, *args), is_async=is_async, snapshot=_snapshot_callback)
 
 
 class McpJsonRpcServer:
-    """Zero-dependency MCP JSON-RPC 2.0 (2025-03-26) server over a ``ToolRegistry``."""
+    """Zero-dependency MCP JSON-RPC 2.0 (2025-03-26) server over a ``ToolRegistry``.
+
+    The resource and prompt callbacks may be sync or async; sync ones run off the event loop. A ``KeyError`` from
+    ``read_resource`` or ``get_prompt`` means an unknown item (``-32602``). All other callback and tool exceptions
+    are logged and answered with a redacted ``-32603``. A request over ``max_body_bytes`` gets HTTP 413, or
+    ``-32600`` on stdio, and is never parsed. Neither is an HTTP body that ends before its declared length.
+    """
 
     def __init__(
         self,
@@ -137,12 +229,16 @@ class McpJsonRpcServer:
         user_id: str,
         server_name: str = "contextunity-django",
         server_version: str = "0.1.0",
-        list_resources: Callable[[], dict[str, object]] | None = None,
-        read_resource: Callable[[str], dict[str, object]] | None = None,
-        list_prompts: Callable[[], dict[str, object]] | None = None,
-        get_prompt: Callable[[str, Mapping[str, object]], dict[str, object]] | None = None,
+        list_resources: Callable[[], _CallbackResult] | None = None,
+        read_resource: Callable[[str], _CallbackResult] | None = None,
+        list_prompts: Callable[[], _CallbackResult] | None = None,
+        get_prompt: Callable[[str, Mapping[str, object]], _CallbackResult] | None = None,
         auth_verifier: Callable[[str | None, str | None], bool] | None = None,
+        max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
     ) -> None:
+        if isinstance(max_body_bytes, bool) or max_body_bytes < 1:
+            raise ValueError("max_body_bytes must be at least 1.")
+        self._max_body_bytes = max_body_bytes
         self._registry = registry
         self._dispatcher = ToolDispatcher(registry)
         self.tenant = tenant
@@ -184,9 +280,7 @@ class McpJsonRpcServer:
     def _validate_envelope(self, raw: Mapping[str, object]) -> tuple[JsonRpcId, str] | dict[str, object] | None:
         msg_id = raw.get("id")
         if not _is_jsonrpc_id(msg_id):
-            return _jsonrpc_error(
-                None, _JSONRPC_INVALID_REQUEST, "Request id must be a string, finite number, or null."
-            )
+            return _invalid_request("Request id must be a string, finite number, or null.")
         if raw.get("jsonrpc") != "2.0":
             return _jsonrpc_error(msg_id, _JSONRPC_INVALID_REQUEST, "Invalid jsonrpc version.")
         method = raw.get("method")
@@ -196,7 +290,17 @@ class McpJsonRpcServer:
             return None
         return msg_id, method
 
-    def _handle_resource_read(self, msg_id: JsonRpcId, params: object) -> dict[str, object]:
+    async def _handle_tool_call(self, msg_id: JsonRpcId, params: object) -> dict[str, object]:
+        parsed = _parse_call_params(msg_id, params, "tools/call")
+        if not isinstance(parsed, tuple):
+            return parsed
+        name, arguments = parsed
+        prepared = self._dispatcher.prepare_async(name, context=self._build_context(name), arguments=arguments)
+        if isinstance(prepared, ToolCallRejection):
+            return _jsonrpc_error(msg_id, _JSONRPC_INVALID_PARAMS, str(prepared.error))
+        return _format_tool_result(msg_id, await prepared())
+
+    async def _handle_resource_read(self, msg_id: JsonRpcId, params: object) -> dict[str, object]:
         if self._read_resource is None:
             return _jsonrpc_error(msg_id, _JSONRPC_METHOD_NOT_FOUND, "Method not found: resources/read")
         if not is_object_dict(params):
@@ -207,22 +311,24 @@ class McpJsonRpcServer:
                 msg_id, _JSONRPC_INVALID_PARAMS, "resources/read params.uri must be a non-empty string."
             )
         try:
-            return _jsonrpc_result(msg_id, self._read_resource(uri))
+            return _jsonrpc_result(msg_id, await _run_callback(self._read_resource, uri))
         except KeyError as error:
             return _jsonrpc_error(msg_id, _JSONRPC_INVALID_PARAMS, str(error))
 
-    def _handle_prompt_get(self, msg_id: JsonRpcId, params: object) -> dict[str, object]:
+    async def _handle_prompt_get(self, msg_id: JsonRpcId, params: object) -> dict[str, object]:
         if self._get_prompt is None:
             return _jsonrpc_error(msg_id, _JSONRPC_METHOD_NOT_FOUND, "Method not found: prompts/get")
         parsed = _parse_call_params(msg_id, params, "prompts/get")
         if not isinstance(parsed, tuple):
             return parsed
         try:
-            return _jsonrpc_result(msg_id, self._get_prompt(parsed[0], parsed[1]))
+            return _jsonrpc_result(msg_id, await _run_callback(self._get_prompt, parsed[0], parsed[1]))
         except KeyError as error:
             return _jsonrpc_error(msg_id, _JSONRPC_INVALID_PARAMS, str(error))
 
-    def _handle_non_tool_method(self, msg_id: JsonRpcId, method: str, params: object) -> dict[str, object]:
+    async def _handle_method(self, msg_id: JsonRpcId, method: str, params: object) -> dict[str, object]:
+        if method == "tools/call":
+            return await self._handle_tool_call(msg_id, params)
         if method == "initialize":
             return _jsonrpc_result(
                 msg_id,
@@ -237,28 +343,14 @@ class McpJsonRpcServer:
         if method == "tools/list":
             return _jsonrpc_result(msg_id, {"tools": self._tool_descriptors()})
         if method == "resources/list" and self._list_resources is not None:
-            return _jsonrpc_result(msg_id, self._list_resources())
+            return _jsonrpc_result(msg_id, await _run_callback(self._list_resources))
         if method == "resources/read":
-            return self._handle_resource_read(msg_id, params)
+            return await self._handle_resource_read(msg_id, params)
         if method == "prompts/list" and self._list_prompts is not None:
-            return _jsonrpc_result(msg_id, self._list_prompts())
+            return _jsonrpc_result(msg_id, await _run_callback(self._list_prompts))
         if method == "prompts/get":
-            return self._handle_prompt_get(msg_id, params)
+            return await self._handle_prompt_get(msg_id, params)
         return _jsonrpc_error(msg_id, _JSONRPC_METHOD_NOT_FOUND, f"Method not found: {method}")
-
-    def _route_message(
-        self, raw: Mapping[str, object]
-    ) -> tuple[JsonRpcId, str, dict[str, object]] | dict[str, object] | None:
-        validated = self._validate_envelope(raw)
-        if not isinstance(validated, tuple):
-            return validated
-        msg_id, method = validated
-        if method != "tools/call":
-            return self._handle_non_tool_method(msg_id, method, raw.get("params"))
-        parsed = _parse_call_params(msg_id, raw.get("params"), "tools/call")
-        if not isinstance(parsed, tuple):
-            return parsed
-        return msg_id, parsed[0], parsed[1]
 
     def handle_message(self, raw: Mapping[str, object]) -> dict[str, object] | None:
         """Process one decoded JSON-RPC 2.0 message synchronously; return ``None`` for notifications."""
@@ -266,20 +358,19 @@ class McpJsonRpcServer:
 
     async def handle_message_async(self, raw: Mapping[str, object]) -> dict[str, object] | None:
         """Process one decoded JSON-RPC 2.0 message asynchronously; return ``None`` for notifications."""
-        routed = self._route_message(raw)
-        if not isinstance(routed, tuple):
-            return routed
-        msg_id, name, arguments = routed
+        validated = self._validate_envelope(raw)
+        if not isinstance(validated, tuple):
+            return validated
+        msg_id, method = validated
         try:
-            outcome = await self._dispatcher.invoke_outcome_async(
-                name, context=self._build_context(name), arguments=arguments
-            )
-            return _format_tool_result(msg_id, outcome)
-        except (KeyError, ValidationError) as error:
-            return _jsonrpc_error(msg_id, _JSONRPC_INVALID_PARAMS, str(error))
-        except (TypeError, ValueError):
-            logger.exception("MCP tool %r failed", name)
-            return _jsonrpc_error(msg_id, _JSONRPC_INTERNAL_ERROR, "Internal error: tool call failed.")
+            return await self._handle_method(msg_id, method, raw.get("params"))
+        except (Exception, asyncio.CancelledError) as error:
+            task = asyncio.current_task()
+            if isinstance(error, asyncio.CancelledError) and (task is None or task.cancelling()):
+                raise  # The caller cancelled this request; otherwise only work inside the callback was cancelled
+            logger.exception("MCP request %s failed", method)
+            action = "tool call" if method == "tools/call" else method
+            return _jsonrpc_error(msg_id, _JSONRPC_INTERNAL_ERROR, f"Internal error: {action} failed.")
 
     def _http_verifier(self, require_auth: bool) -> Callable[[str | None, str | None], bool] | None:
         if not require_auth:
@@ -287,14 +378,17 @@ class McpJsonRpcServer:
         return is_mcp_request_authorized_sync if self._auth_verifier is None else self._auth_verifier
 
     def serve_stdio(self, stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout) -> None:
-        """Serve newline-delimited JSON-RPC 2.0 messages over stdio."""
-        if isinstance(stdin, TextIOWrapper):
-            stdin.reconfigure(errors="surrogateescape")  # undecodable bytes become parse errors, not a crash
-        for line in stdin:
-            stripped = line.strip()
-            if not stripped:
+        """Serve newline-delimited JSON-RPC 2.0 messages over stdio until the input ends.
+
+        A stream with a binary ``buffer``, such as ``sys.stdin``, is limited by its raw bytes before decoding. A
+        text-only stream is not a raw-byte transport: a line over ``max_body_bytes`` characters or UTF-8 bytes gets
+        ``-32600``, and a shorter line with lone surrogates gets ``-32700`` without a count of its bytes.
+        """
+        limit = self._max_body_bytes
+        for frame in _read_stdio_frames(stdin, limit):
+            if frame is not None and not frame.strip():
                 continue
-            parsed, err = _decode_jsonrpc_body(stripped)
+            parsed, err = (None, _oversized_error(limit)) if frame is None else _decode_jsonrpc_body(frame)
             response = err if err is not None else self.handle_message(parsed) if parsed is not None else None
             if response is not None:
                 _ = stdout.write(json.dumps(response, ensure_ascii=False, allow_nan=False) + "\n")
@@ -354,14 +448,23 @@ class McpJsonRpcServer:
                 if rejection is not None:
                     self._send_json(rejection.status, rejection.payload)
                     return
-                try:
-                    content_length = int(self.headers.get("Content-Length", "0"))
-                except ValueError:
-                    self._send_json(400, _jsonrpc_error(None, _JSONRPC_INVALID_REQUEST, "Invalid Content-Length."))
+                if self.headers.get_all("Transfer-Encoding"):
+                    self._send_json(400, _invalid_request("Transfer-Encoding is not supported."))
                     return
-                parsed, err = _decode_jsonrpc_body(self.rfile.read(max(content_length, 0)))
+                lengths = self.headers.get_all("Content-Length", [])
+                expected = _parse_content_length(lengths, mcp_server._max_body_bytes) or 0
+                if isinstance(expected, tuple):
+                    self._send_json(*expected)
+                    return
+                raw_body = self.rfile.read(expected)
+                if len(raw_body) != expected:
+                    self.close_connection = True
+                    with suppress(OSError):  # the client may be gone
+                        self._send_json(*_INCOMPLETE)
+                    return
+                parsed, err = _decode_jsonrpc_body(raw_body)
                 if err is not None or parsed is None:
-                    self._send_json(400, err or _jsonrpc_error(None, _JSONRPC_INVALID_REQUEST, "Invalid request."))
+                    self._send_json(400, err or _invalid_request("Invalid request."))
                     return
                 response = mcp_server.handle_message(parsed)
                 if response is None:
@@ -402,11 +505,18 @@ class McpJsonRpcServer:
             if rejection is not None:
                 await _send_asgi_json(send, rejection.status, rejection.payload)
                 return
-            parsed, err = _decode_jsonrpc_body(await _read_asgi_body(receive))
+            limit = mcp_server._max_body_bytes
+            lengths = [v.decode("latin-1") for k, v in scope["headers"] if k.lower() == b"content-length"]
+            expected = _parse_content_length(lengths, limit)
+            body = expected if isinstance(expected, tuple) else await _read_asgi_body(receive, limit, expected)
+            if body is None:
+                return
+            if isinstance(body, tuple):
+                await _send_asgi_json(send, *body)
+                return
+            parsed, err = _decode_jsonrpc_body(body)
             if err is not None or parsed is None:
-                await _send_asgi_json(
-                    send, 400, err or _jsonrpc_error(None, _JSONRPC_INVALID_REQUEST, "Invalid request.")
-                )
+                await _send_asgi_json(send, 400, err or _invalid_request("Invalid request."))
                 return
             response = await mcp_server.handle_message_async(parsed)
             await _send_asgi_json(send, 202 if response is None else 200, response)
@@ -414,4 +524,4 @@ class McpJsonRpcServer:
         return _app
 
 
-__all__ = ["MCP_PROTOCOL_VERSION", "McpJsonRpcServer"]
+__all__ = ["DEFAULT_MAX_BODY_BYTES", "MCP_PROTOCOL_VERSION", "McpJsonRpcServer"]

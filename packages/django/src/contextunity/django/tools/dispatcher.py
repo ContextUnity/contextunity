@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import inspect
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from functools import partial
 from typing import ClassVar, Self
 
 from asgiref.sync import async_to_sync, sync_to_async
@@ -51,22 +53,47 @@ def _materialize_json(node: object, active: set[int]) -> object:
         active.discard(id(node))
 
 
+def snapshot_json_object(value: object) -> tuple[dict[str, object], str]:
+    """Copy a mapping, read once, into plain JSON types and encode the copy as strict UTF-8 JSON.
+
+    Raises ``ValueError`` when ``value`` is not a mapping or has no strict JSON form.
+    """
+    if not is_object_mapping(value):
+        raise ValueError("Payload must be a JSON object")
+    try:
+        materialized = _materialize_mapping(value, {id(value)})
+        if not bool(is_json_dict(materialized)):  # ``bool`` keeps the declared type
+            raise ValueError("Payload is not valid JSON")
+        encoded = json.dumps(materialized, ensure_ascii=False, allow_nan=False)
+        _ = json_loads(encoded)  # rejects lone surrogates and nesting too deep to decode again
+    except (RecursionError, ValidationError):
+        raise ValueError("Payload is not valid JSON") from None
+    return materialized, encoded
+
+
 def _normalize_outcome_json(value: object) -> str:
     """Encode an envelope or JSON object text as strict UTF-8 JSON; raise ``ValueError`` when it has none."""
     try:
         source = json_loads(str.__str__(value)) if isinstance(value, str) else value
-        if not is_object_mapping(source):
-            raise ValueError("Tool outcome must be a dict or JSON object string")
-        envelope = _materialize_mapping(source, {id(source)})
-        if not is_json_dict(envelope):
-            raise ValueError("Tool outcome payload is not valid JSON")
-        if not isinstance(envelope.get("ok"), bool):
-            raise ValueError("Tool outcome must include a boolean 'ok'")
-        encoded = json.dumps(envelope, ensure_ascii=False, allow_nan=False)
-        _ = json_loads(encoded)  # rejects lone surrogates and nesting too deep to decode again
-    except (RecursionError, ValidationError):
+    except ValidationError:
         raise ValueError("Tool outcome payload is not valid JSON") from None
+    envelope, encoded = snapshot_json_object(source)
+    if not isinstance(envelope.get("ok"), bool):
+        raise ValueError("Tool outcome must include a boolean 'ok'")
     return encoded
+
+
+async def invoke_and_snapshot[T](call: Callable[[], object], *, is_async: bool, snapshot: Callable[[object], T]) -> T:
+    """Run ``call``, a sync one off the event loop, and ``snapshot`` its result before other code can change it."""
+    if is_async:
+        return snapshot(await await_object(call()))
+
+    def run_sync() -> T | Awaitable[object]:
+        raw = call()
+        return raw if inspect.isawaitable(raw) else snapshot(raw)
+
+    result = await sync_to_async(run_sync, thread_sensitive=True)()
+    return snapshot(await await_object(result)) if inspect.isawaitable(result) else result
 
 
 class ToolOutcome(BaseModel):
@@ -113,6 +140,13 @@ def _validate_outcome(tool_name: str, raw: object) -> ToolOutcome:
         raise ValueError(f"Tool {tool_name!r} returned an invalid JSON outcome: {reason}") from None
 
 
+@dataclass(frozen=True, slots=True)
+class ToolCallRejection:
+    """A call refused before the tool runs: an unknown tool, or arguments that its input model rejects."""
+
+    error: KeyError | ValidationError
+
+
 class ToolDispatcher:
     """Validate arguments and invoke registered federated tools sync or async.
 
@@ -147,13 +181,19 @@ class ToolDispatcher:
 
     def _bind_call(
         self, tool_name: str, context: FederatedToolCallContext, arguments: Mapping[str, object] | None
-    ) -> tuple[Callable[[], object], bool]:
-        """Return the unwrapped tool call and whether the tool is ``async def``."""
-        entry = self._registry.get_entry(tool_name)
+    ) -> tuple[Callable[[], object], bool] | ToolCallRejection:
+        """Return the unwrapped tool call and whether the tool is ``async def``, or why the call is refused."""
+        try:
+            entry = self._registry.get_entry(tool_name)
+        except KeyError as error:
+            return ToolCallRejection(error)
         implementation = entry.definition.implementation
         if implementation is None:
             raise TypeError(f"Tool {tool_name!r} has no implementation to invoke")
-        call_args = self._prepare_arguments(entry, {} if arguments is None else arguments)
+        try:
+            call_args = self._prepare_arguments(entry, {} if arguments is None else arguments)
+        except ValidationError as error:
+            return ToolCallRejection(error)
         if "ctx" in call_args:
             raise TypeError(f"Tool {tool_name!r} argument 'ctx' is reserved for the caller context")
         if "ctx" in inspect.signature(implementation).parameters:
@@ -165,6 +205,24 @@ class ToolDispatcher:
             return implementation(instance, **call_args)
 
         return call, inspect.iscoroutinefunction(implementation)
+
+    def prepare_async(
+        self,
+        tool_name: str,
+        *,
+        context: FederatedToolCallContext,
+        arguments: Mapping[str, object] | None = None,
+    ) -> Callable[[], Awaitable[ToolOutcome]] | ToolCallRejection:
+        """Look up the tool and validate its arguments once; return the call, or why it is refused.
+
+        Raises ``TypeError`` for a missing implementation or an argument named ``ctx``, and every
+        exception that an input validator does not turn into a ``ValidationError``.
+        """
+        bound = self._bind_call(tool_name, context, arguments)
+        if isinstance(bound, ToolCallRejection):
+            return bound
+        call, is_async = bound
+        return partial(invoke_and_snapshot, call, is_async=is_async, snapshot=partial(_validate_outcome, tool_name))
 
     async def invoke_outcome_async(
         self,
@@ -178,9 +236,10 @@ class ToolDispatcher:
         Raises ``KeyError`` for an unknown tool, ``ValidationError`` for arguments its input model
         rejects, ``TypeError`` for a non-dict return, and ``ValueError`` for an invalid JSON envelope.
         """
-        call, is_async = self._bind_call(tool_name, context, arguments)
-        raw = call() if is_async else await sync_to_async(call, thread_sensitive=True)()
-        return _validate_outcome(tool_name, await await_object(raw))
+        prepared = self.prepare_async(tool_name, context=context, arguments=arguments)
+        if isinstance(prepared, ToolCallRejection):
+            raise prepared.error
+        return await prepared()
 
     def invoke_outcome_sync(
         self,
@@ -190,7 +249,10 @@ class ToolDispatcher:
         arguments: Mapping[str, object] | None = None,
     ) -> ToolOutcome:
         """Like ``invoke_outcome_async`` from sync code; only awaitable results enter an event loop."""
-        raw = self._bind_call(tool_name, context, arguments)[0]()
+        bound = self._bind_call(tool_name, context, arguments)
+        if isinstance(bound, ToolCallRejection):
+            raise bound.error
+        raw = bound[0]()
         return _validate_outcome(tool_name, async_to_sync(await_object)(raw) if inspect.isawaitable(raw) else raw)
 
     async def invoke_async(
@@ -214,4 +276,4 @@ class ToolDispatcher:
         return self.invoke_outcome_sync(tool_name, context=context, arguments=arguments).to_dict()
 
 
-__all__ = ["ToolDispatcher", "ToolOutcome"]
+__all__ = ["ToolCallRejection", "ToolDispatcher", "ToolOutcome", "invoke_and_snapshot", "snapshot_json_object"]

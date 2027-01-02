@@ -34,8 +34,9 @@ async def assistant_view(request):
     ...
 ```
 
-For ASGI, wrap the standard Django application so the integration consumes the
-lifespan scope while passing HTTP scopes to Django:
+For ASGI, wrap the host application. The integration starts the SDK runtime, forwards
+lifespan events to an application that supports them (one that takes part in startup must
+also answer `lifespan.shutdown`, or the shutdown fails), and passes other scopes through:
 
 ```python
 from django.core.asgi import get_asgi_application
@@ -57,7 +58,11 @@ worker_exit = contextunity_worker_exit
 
 The ASGI lifespan startup and WSGI post-fork hooks initialize one process-local
 SDK runtime and reusable Router transport per manifest identity. Shutdown hooks
-close those transports with a bounded wait. The legacy
+close those transports with a bounded wait; an unfinished close sends
+`lifespan.shutdown.failed` or raises `RuntimeError` from `worker_exit`. The prepared
+manifest is cached until shutdown or a change of `CU_MANIFEST_PATH`, resolved `BASE_DIR`
+(when `CU_MANIFEST_PATH` is unset), the Router URL, or a manifest symlink target, so restart the process after you
+edit the manifest. The legacy
 `contextunity.core.sdk.bootstrap.bootstrap_django()` entrypoint remains
 available for projects that register tools during bootstrap.
 
@@ -182,6 +187,10 @@ the session cookie, and a verifier that raises yields `401`. `cu_tools mcp --no-
 `require_auth=False` serve loopback only: a non-loopback bind host is a startup error, and the
 ASGI app answers `403` to non-loopback clients. Pass `auth_verifier=` to `McpJsonRpcServer` to
 plug in signed project-bound token verification; the other checks still apply.
+
+`max_body_bytes` (default 1 MiB) bounds each request: HTTP answers `413`, and stdio answers
+`-32600` and continues with the next line. Unexpected tool, resource, and prompt errors are
+logged and answered with a redacted `-32603`. `cu_tools call` accepts up to 1 MiB of arguments.
 
 ```python
 from contextunity.django import McpJsonRpcServer, ToolRegistry
