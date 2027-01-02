@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import io
 import json
 import os
@@ -301,6 +302,7 @@ _ACCEPTED: list[tuple[object, dict[str, object]]] = [
     ({"ok": True, "a": _ROW, "b": _ROW}, {"ok": True, "a": [1], "b": [1]}),
     ({"ok": True, "v": [_EvilStr("a"), _EvilInt(1), _EvilFloat(0.5), None]}, {"ok": True, "v": ["a", 1, 0.5, None]}),
 ]
+_RECURSION_LIMIT_ROW: dict[str, object] = {"ok": True, "deep": reduce(lambda v, _: [v], range(10**4), list[object]())}
 _MALFORMED: list[object] = [
     *({"ok": value} for value in ("false", 1, 0, None)),
     *({"ok": True, "v": value} for value in ({1, 2}, (1, 2), float("nan"), float("inf"), {1: "a"}, "\ud800")),
@@ -309,7 +311,8 @@ _MALFORMED: list[object] = [
         for value in (MappingProxyType({"a": 1}), _EvilFloat("nan"), _LyingList([float("nan")]))
     ),
     {"ok": True, "nested": _NestedHiddenBadKeyDict({1: "x"})},
-    *({"ok": True, "deep": reduce(lambda v, _: [v], range(depth), list[object]())} for depth in (256, 10**4)),
+    {"ok": True, "deep": reduce(lambda v, _: [v], range(256), list[object]())},
+    _RECURSION_LIMIT_ROW,
     *({"ok": False, key: True} for key in (b"ok", _SubStr("ok"), 1)),
     *({key: True} for key in ("rows", _EqSubStr("ok"))),
     _lying(dict, get=Mock(return_value=True))(ok="false"),
@@ -317,6 +320,26 @@ _MALFORMED: list[object] = [
 ]
 
 
+@contextmanager
+def _no_finalizers_at_recursion_limit(raw: object) -> Generator[None]:
+    """Keep the collector off for the row that exhausts the stack, where the finalizers it runs would fail."""
+    enabled = gc.isenabled()
+    if raw is _RECURSION_LIMIT_ROW:
+        gc.disable()
+    try:
+        yield
+    finally:
+        if enabled:
+            gc.enable()
+
+
+@pytest.fixture
+def quiet_collector(raw: object) -> Generator[None]:
+    with _no_finalizers_at_recursion_limit(raw):
+        yield
+
+
+@pytest.mark.usefixtures("quiet_collector")
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
@@ -328,7 +351,11 @@ _MALFORMED: list[object] = [
 @pytest.mark.parametrize("name", ["run_sync", "run_async", "run_awaitable"])
 def test_outcome_agreement_matrix(name: str, raw: object, expected: dict[str, object] | type[Exception]) -> None:
     def act(_toolkit: object, _ctx: object) -> object:
-        return raw
+        if name == "run_sync" or not is_object_dict(raw) or type(raw) is not dict:
+            return raw
+        reply: dict[str, object] = {**raw}
+        _ = asyncio.get_running_loop().call_soon(reply.update, {"ok": None})  # after the tool returned
+        return reply
 
     arguments: dict[str, object] = {"act": act}
     printed, response = "", _INTERNAL_ERROR
@@ -419,15 +446,17 @@ def _serve_stdio(server: McpJsonRpcServer, text: str, raw: bytes | None = None, 
     chars, binary = Mock(wraps=io.StringIO(text), buffer=io.StringIO("{")), Mock(wraps=io.BytesIO(raw).readline)
     files = [io.TextIOWrapper(file, "utf-8") for file in (io.BytesIO(raw), io.FileIO(reader))]
     served: list[list[str]] = []
-    for stream in (chars, Mock(buffer=SimpleNamespace(readline=binary)), *files):
+    kept = Mock(wraps=io.StringIO(text, newline=""), buffer=None)  # its reads also end after a lone CR
+    for stream in (chars, Mock(buffer=SimpleNamespace(readline=binary)), *files, kept):
         stdout = io.StringIO()
         with closing(stream):
             server.serve_stdio(stream, stdout)
         served.append(stdout.getvalue().splitlines())
-    sizes = [call.args[0] for readline in (chars.readline, binary) for call in readline.call_args_list]
+    sizes = [call.args[0] for readline in (chars.readline, binary, kept.readline) for call in readline.call_args_list]
     assert all(0 < size <= limit + 2 for size in sizes)  # also when it skips the rest of a long line
+    assert "{\r" not in text or limit in sizes  # the rest of a started line gets only the room that is left
     lines = served[0] or served[1]
-    assert served == [lines if text else [], *[lines if raw else []] * 3]
+    assert served == [lines if text else [], *[lines if raw else []] * 3, lines if text else []]
     return lines
 
 
@@ -447,7 +476,7 @@ async def test_transports_send_identical_strict_json(valid: bool) -> None:
     message = json.dumps(_message("mutate_after_return", {"valid": valid}))
     assert await _post(_SERVER, message.encode()) == [(200, wire)] * 2
     assert await asyncio.to_thread(_serve_stdio, _SERVER, message) == [wire]
-    assert _validated == [{"valid": valid}] * 6  # once for each of the six calls
+    assert _validated == [{"valid": valid}] * 7  # once for each of the seven calls
 
 
 async def test_tool_results_are_not_encoded_or_parsed_again() -> None:
@@ -484,9 +513,10 @@ async def test_request_size_is_bounded(
     if not lengths and any(chunks):
         line, ping = b"".join(chunks).decode(), _PING.decode().replace("é", "aa")
         large = json.dumps({"jsonrpc": "2.0", "id": None, "error": _TOO_LARGE})
-        text = f"{line}\n{line}\r\n\n{ping}\r\n{ping}\rx\n{line}"
+        spaced = ping.replace("aa", "a").replace("{", "{\r")  # JSON permits a lone CR, and it counts
+        text = f"{line}\n{line}\r\n\n{ping}\r\n{ping}\rx\ry\n{spaced}\r\n{spaced} \n{line}"
         lines = await asyncio.to_thread(_serve_stdio, server, text, limit=len(_PING))
-        assert lines == [wire, wire, _PONG.replace("é", "aa"), large, wire]
+        assert lines == [wire, wire, _PONG.replace("é", "aa"), large, _PONG.replace("é", "a"), large, wire]
 
 
 async def test_unfinished_http_bodies_are_not_dispatched() -> None:
@@ -547,7 +577,7 @@ def test_stdio_separates_byte_limits_from_malformed_utf8() -> None:
 async def test_callback_errors_are_redacted(
     caplog: pytest.LogCaptureFixture, method: str, outcome: BaseException | list[object]
 ) -> None:
-    _hook.side_effect = outcome if isinstance(outcome, BaseException) else outcome * 6
+    _hook.side_effect = outcome if isinstance(outcome, BaseException) else outcome * 7
     body = json.dumps({"jsonrpc": "2.0", "id": 7, "method": method, "params": {"uri": "doc://a", "name": "hooked"}})
     failed = {"code": -32603, "message": f"Internal error: {method.replace('tools/call', 'tool call')} failed."}
     if isinstance(outcome, KeyError) and method in ("resources/read", "prompts/get"):
@@ -555,7 +585,7 @@ async def test_callback_errors_are_redacted(
     wire = json.dumps({"jsonrpc": "2.0", "id": 7, "error": failed})
     assert await _post(_HOOKED, body.encode()) == [(200, wire)] * 2
     assert await asyncio.to_thread(_serve_stdio, _HOOKED, f"{body}\n{_PING.decode()}\n") == [wire, _PONG]
-    assert caplog.text.count(f"MCP request {method} failed") == (6 if failed["code"] == -32603 else 0)
+    assert caplog.text.count(f"MCP request {method} failed") == (7 if failed["code"] == -32603 else 0)
 
 
 async def test_callbacks_run_on_the_right_side_of_the_event_loop() -> None:
@@ -689,7 +719,7 @@ def test_tool_outcome_is_a_strict_frozen_model() -> None:
     repeated_ok = _lying(UserDict, items=Mock(return_value=[("ok", True)] * 2))()
     texts = ("{", "[1]", "{}", '{"ok": 1}', '{"ok": true, "x": NaN}', '"\ud800"')
     for invalid in (*_MALFORMED, repeated_ok, *texts):
-        with pytest.raises(ValidationError):
+        with _no_finalizers_at_recursion_limit(invalid), pytest.raises(ValidationError):
             _ = ToolOutcome.model_validate({"json_text": invalid})
     with pytest.raises(ValidationError, match="unique plain strings"):
         _ = ToolOutcome.model_validate({"json_text": {_EqSubStr("ok"): True}})

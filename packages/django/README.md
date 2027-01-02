@@ -35,8 +35,7 @@ async def assistant_view(request):
 ```
 
 For ASGI, wrap the host application. The integration starts the SDK runtime, forwards
-lifespan events to an application that supports them (one that takes part in startup must
-also answer `lifespan.shutdown`, or the shutdown fails), and passes other scopes through:
+lifespan events to an application that supports them, and passes other scopes through:
 
 ```python
 from django.core.asgi import get_asgi_application
@@ -44,6 +43,11 @@ from contextunity.django.asgi import ContextUnityASGILifespan
 
 application = ContextUnityASGILifespan(get_asgi_application())
 ```
+
+An application that returns or raises before it reads or sends a lifespan event, such as
+Django's own, is served without lifespan. An application that takes part must read
+`lifespan.startup` before it answers it, and must answer `lifespan.shutdown`. An answer
+before the read, or no answer, makes that phase fail.
 
 For Gunicorn WSGI deployments, register the integration's post-fork and worker
 exit hooks in the existing Gunicorn configuration:
@@ -79,7 +83,7 @@ Commerce, and host Django projects (such as `traverse-pim` or `pegasus`).
 | `ToolRegistry`, `ToolSpec`, `RegisteredTool`, `bind_input` | `tools.registry` | Instance-scoped discovery, Pydantic/signature JSON Schema derivation, duplicate fail-closed |
 | `ToolDispatcher` | `tools.dispatcher` | Sync/async tool execution with `FederatedToolCallContext` |
 | `McpJsonRpcServer`, `MCP_PROTOCOL_VERSION` | `tools.mcp_server` | Stdio, `ThreadingHTTPServer`, and pure ASGI 3 MCP server (`resources`/`prompts` hooks) |
-| `is_valid_bearer_token`, `is_mcp_request_authorized`, `is_mcp_request_authorized_sync`, `is_staff_session_authorized`, `is_staff_session_authorized_sync`, `extract_cookie_value`, `session_cookie_name` | `tools.auth` | `CU_DJANGO_MCP_BEARER` Bearer/Token and staff/superuser session credential checks; request guards live in the MCP HTTP/ASGI transport |
+| `is_valid_bearer_token`, `is_mcp_request_authorized`, `is_mcp_request_authorized_sync`, `is_staff_session_authorized`, `is_staff_session_authorized_sync`, `extract_cookie_value`, `session_cookie_name` | `tools.auth` | `CU_DJANGO_MCP_BEARER` Bearer/Token and staff/superuser session credential checks of the built-in verifier, also for standalone use; request guards live in the MCP HTTP/ASGI transport |
 | `run_django_tools_cli`, `STANDARD_TOOL_SUBCOMMANDS`, `load_json_arguments`, `render_ascii_table`, `format_envelope_table` | `tools.cli` | Standalone host CLI wrapper and formatting helpers |
 
 ### Django Settings
@@ -101,10 +105,14 @@ CONTEXTUNITY_TOOLKITS = [
 # Optional dotted paths to skip during discovery
 CONTEXTUNITY_EXCLUDED_TOOLKITS = []
 
-# Dedicated MCP bearer token (falls back to the CU_DJANGO_MCP_BEARER env var).
+# Dedicated bearer token of the built-in MCP verifier (falls back to the CU_DJANGO_MCP_BEARER env var).
 # A value equal to settings.SECRET_KEY is rejected; CU_PROJECT_SECRET is never read.
 CU_DJANGO_MCP_BEARER = "..."
 ```
+
+The exported bearer helpers load the settings that `DJANGO_SETTINGS_MODULE` declares before they read the
+environment, and accept no bearer when the settings cannot be loaded. Without declared settings they use the
+environment variable. The HTTP and ASGI transports always need Django settings.
 
 ### Authoring a Domain `FederatedToolkit`
 
@@ -135,6 +143,15 @@ class StoreAuditTools(FederatedToolkit):
 Register `"my_app.mcp.StoreAuditTools"` in `CONTEXTUNITY_TOOLKITS` and it is
 immediately available in `cu_tools list`, `cu_tools schema`, `cu_tools call`,
 and `cu_tools mcp`.
+
+A tool returns a JSON object with a boolean `ok`. `cu_tools call` exits with an error and MCP sets
+`isError` when `ok` is `False`. A missing or non-boolean `ok`, or a value that is not strict JSON, is
+an error: `cu_tools call` raises `CommandError` and MCP answers `-32603`.
+
+`ToolDispatcher` creates one toolkit instance per call and raises `ValueError` for a toolkit
+declared with `stateful=True`; `cu_tools call`, `cu_tools mcp`, and `McpJsonRpcServer` use this dispatcher. MCP and
+`invoke_async` run synchronous tools in the thread-sensitive `sync_to_async` thread, so these tools can use the
+Django ORM.
 
 ### Management Command (`cu_tools`)
 
@@ -175,21 +192,29 @@ def main() -> int:
 | Host | Actual `Host` in `ALLOWED_HOSTS`, or loopback when empty; `X-Forwarded-Host` is ignored | `403` |
 | Origin | `Origin` absent, same-origin, or in `CSRF_TRUSTED_ORIGINS`; `Sec-Fetch-Site` absent, `same-origin`, `same-site`, or `none` | `403` |
 | Content type | `Content-Type: application/json`, parameters allowed | `415` |
-| Credentials | `Authorization: Bearer <CU_DJANGO_MCP_BEARER>` (or `Token`), or an active staff/superuser session cookie (database-backed sessions) with an `X-CSRFToken` header matching the Django CSRF secret | `401`; `403` for CSRF |
+| Credentials (built-in verifier) | `Authorization: Bearer <CU_DJANGO_MCP_BEARER>` (or `Token`), or an active staff/superuser session cookie (database-backed sessions) with an `X-CSRFToken` header matching the Django CSRF secret | `401`; `403` for CSRF |
 
 Repeated singleton guard headers (`Host`, `Sec-Fetch-Site`, `Origin`, `Content-Type`,
 `Authorization`, `CSRF_HEADER_NAME`, `Referer`, `SECURE_PROXY_SSL_HEADER`, or `X-Forwarded-Port`
 when `USE_X_FORWARDED_PORT=True`) fail closed at the check that reads them. The CSRF secret is the
 CSRF cookie, or the session entry when `CSRF_USE_SESSIONS=True`; `CSRF_HEADER_NAME` renames
 `X-CSRFToken`. Over HTTPS, a session-cookie request without `Origin` also needs a matching HTTPS
-`Referer` (`403`); bearer requests do not. A rejected `Authorization` header never falls back to
+`Referer` (`403`); bearer requests do not. If the ASGI server takes `https` from proxy headers but
+reports its backend port, set `USE_X_FORWARDED_PORT=True` and make the proxy send `X-Forwarded-Port`; otherwise the
+`Referer` check against `CSRF_COOKIE_DOMAIN` (or `SESSION_COOKIE_DOMAIN` with `CSRF_USE_SESSIONS=True`)
+expects the backend port and answers `403`. A rejected `Authorization` header never falls back to
 the session cookie, and a verifier that raises yields `401`. `cu_tools mcp --no-auth` and
 `require_auth=False` serve loopback only: a non-loopback bind host is a startup error, and the
 ASGI app answers `403` to non-loopback clients. Pass `auth_verifier=` to `McpJsonRpcServer` to
-plug in signed project-bound token verification; the other checks still apply.
+replace the built-in verifier, for example with signed project-bound token verification. It alone decides
+which credentials to accept, without `CU_DJANGO_MCP_BEARER`; the other checks still apply, and an `Authorization`
+header that carries `settings.SECRET_KEY` gets `401` before any verifier runs. The verifier is a synchronous
+callable and must return `True` to admit a request; every other result, such as the coroutine of an async function,
+gets `401`. To reuse the built-in policy, pass `is_mcp_request_authorized_sync`, not its async twin.
 
 `max_body_bytes` (default 1 MiB) bounds each request: HTTP answers `413`, and stdio answers
-`-32600` and continues with the next line. Unexpected tool, resource, and prompt errors are
+`-32600` and continues with the next line. HTTP answers `400` to an invalid `Content-Length`, and a
+body that does not match its declared length is never parsed; the threaded server also refuses `Transfer-Encoding`. Unexpected tool, resource, and prompt errors are
 logged and answered with a redacted `-32603`. `cu_tools call` accepts up to 1 MiB of arguments.
 
 ```python

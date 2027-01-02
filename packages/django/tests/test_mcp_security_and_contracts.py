@@ -9,18 +9,23 @@ import threading
 from collections.abc import Callable
 from http.client import HTTPConnection
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import pytest
 from asgiref.typing import ASGIReceiveEvent, ASGISendEvent, HTTPScope
+from contextunity.core.narrowing import object_attr
 from contextunity.core.sdk.toolkit import FederatedToolkit, tool
 from contextunity.core.types import is_object_dict
 from contextunity.django.management.commands.cu_tools import Command
+from contextunity.django.tools import auth as auth_module
 from contextunity.django.tools.auth import McpHttpRejection as _R
+from contextunity.django.tools.auth import is_mcp_request_authorized, is_mcp_request_authorized_sync
 from contextunity.django.tools.mcp_server import McpJsonRpcServer
 from contextunity.django.tools.registry import ToolRegistry
 from django.conf import settings as django_settings
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import OperationalError
 from django.http import HttpRequest
 from django.test import override_settings
 
@@ -35,6 +40,7 @@ _SETTINGS: dict[str, object] = {"SECRET_KEY": "django-key", "CU_DJANGO_MCP_BEARE
 _NO_BEARER_SETTING = {"CU_DJANGO_MCP_BEARER": "", "CU_PROJECT_SECRET": "other"}
 _HTTPS = {"SECURE_PROXY_SSL_HEADER": ("HTTP_X_FORWARDED_PROTO", "https")}
 _BROKEN_STAFF = {**_STAFF, "cookie": "sessionid=brokensession"}
+_BROKEN_USER = {**_STAFF, "cookie": "sessionid=brokenuser"}
 _SESSIONS = {"CSRF_USE_SESSIONS": True}
 _CUSTOM_CSRF = {**_SESSIONS, "CSRF_HEADER_NAME": "HTTP_X_CUSTOM_CSRF"}
 _HTTPS_STAFF = {**_STAFF, "x-forwarded-proto": "https"}
@@ -54,7 +60,9 @@ _WILDCARD = {"CSRF_TRUSTED_ORIGINS": ["https://*.ok.example"]}
 _CALL = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "record_call"}}
 _BODY = json.dumps(_CALL).encode()
 type _Address = tuple[str, int | None] | None
-_calls: list[str] = []  # executed tools and failed session store loads
+_calls: list[str] = []  # executed tools and failed session store loads or user lookups
+_stores: list[str | None] = []  # the key of every created session store
+_loads: list[str | None] = []  # the key of every session read from the database
 
 
 class _FalseyVerifier(list[tuple[str | None, str | None]]):  # an empty list, so falsy until the first call
@@ -73,25 +81,43 @@ class _RecordingToolkit(FederatedToolkit):
 
 @pytest.fixture(autouse=True)
 def session_backend(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Reset recorded calls and stub the database-backed user and session lookups."""
+    """Reset the records and stub the database reads below the real session cache and above the user model."""
     from django.contrib import auth
     from django.contrib.sessions.backends.db import SessionStore
 
+    create = SessionStore.__init__
+
+    def record_create(store: SessionStore, session_key: str | None = None) -> None:
+        _stores.append(session_key)
+        create(store, session_key)
+
     def fake_get_user(request: HttpRequest) -> SimpleNamespace:
-        staff = request.session.session_key == "staffsession"
+        user_id: object = request.session.get("_auth_user_id")
+        if user_id == "broken":
+            _calls.append("user_error")
+            raise OperationalError("user table is unavailable")
+        staff = user_id == "staff"
         return SimpleNamespace(is_authenticated=staff, is_active=staff, is_staff=staff, is_superuser=False)
 
     def fake_load(store: SessionStore) -> dict[str, str]:
+        _loads.append(store.session_key)
         if store.session_key == "brokensession":
             _calls.append("store_error")
-            raise OSError("session store is unavailable")
-        return {"_csrftoken": _CSRF_SECRET} if store.session_key == "staffsession" else {}
+            raise OperationalError("session store is unavailable")
+        user_id = {"staffsession": "staff", "brokenuser": "broken"}.get(store.session_key or "")
+        return {"_csrftoken": _CSRF_SECRET, "_auth_user_id": user_id} if user_id else {}
 
-    _calls.clear()
+    for records in (_calls, _stores, _loads):
+        records.clear()
     monkeypatch.setattr(auth, "get_user", fake_get_user)
+    monkeypatch.setattr(SessionStore, "__init__", record_create)
     monkeypatch.setattr(SessionStore, "load", fake_load)
     monkeypatch.setenv("CU_DJANGO_MCP_BEARER", "env-secret")
     monkeypatch.setenv("CU_PROJECT_SECRET", "project-secret")
+
+
+def _count_key_decisions() -> Mock:
+    return Mock(wraps=object_attr(auth_module, "_carries_django_secret_key"))
 
 
 def _server(auth_verifier: Callable[[str | None, str | None], bool] | None = None) -> McpJsonRpcServer:
@@ -163,7 +189,10 @@ async def _post_asgi(
         ({"authorization": "Bearer env-secret"}, _NO_BEARER_SETTING, None),
         ({"authorization": "Bearer project-secret"}, _NO_BEARER_SETTING, _R.UNAUTHORIZED),
         ({"authorization": "Bearer other"}, _NO_BEARER_SETTING, _R.UNAUTHORIZED),
-        ({"authorization": "Bearer same"}, {"CU_DJANGO_MCP_BEARER": "same", "SECRET_KEY": "same"}, _R.UNAUTHORIZED),
+        *(
+            ({"authorization": "Bearer same"}, {"CU_DJANGO_MCP_BEARER": "same", "SECRET_KEY": key}, _R.UNAUTHORIZED)
+            for key in ("same", b"same", " same ")
+        ),
         # Cookie sessions need CSRF, and a supplied Authorization header never falls back to them
         (_STAFF, {}, None),
         ({**_STAFF, "x-csrftoken": "b" * 64}, {}, None),
@@ -173,6 +202,9 @@ async def _post_asgi(
         ({**_STAFF, "origin": "null", "content-type": "multipart/form-data"}, _SESSIONS, _R.ORIGIN),
         ({**_STAFF, "x-csrftoken": "b" * 32}, _SESSIONS, _R.CSRF),
         (_BROKEN_STAFF, _SESSIONS, _R.UNAUTHORIZED),
+        ({**_STAFF, "cookie": _STAFF["cookie"].replace("staff", "broken")}, {}, _R.UNAUTHORIZED),
+        (_BROKEN_USER, _SESSIONS, _R.UNAUTHORIZED),
+        ({**_STAFF, "cookie": f"bad[x]=1; {_STAFF['cookie']}"}, {}, None),  # read by Django's own cookie parser
         ({"cookie": "sessionid=staffsession"}, {}, _R.CSRF),
         ({"cookie": _STAFF["cookie"]}, {}, _R.CSRF),
         ({**_STAFF, "x-csrftoken": "b" * 32, **_LOCAL_ORIGIN}, {"CSRF_FAILURE_VIEW": "missing"}, _R.CSRF),
@@ -230,10 +262,19 @@ async def _post_asgi(
 @pytest.mark.asyncio
 async def test_post_guard_matrix(headers: dict[str, str], config: dict[str, object], expected: _R | None) -> None:
     sent = {"host": "127.0.0.1", "content-type": "application/json", **headers}
-    with override_settings(**{**_SETTINGS, **config}):
-        responses = [await _post_asgi(_server(), sent, _BODY, True), _post_http(_server(), sent, _BODY, True)]
-    store_failed = expected is _R.UNAUTHORIZED and "brokensession" in sent.get("cookie", "")
-    assert _calls == (["store_error"] * 2 if store_failed else ["record_call"] * (0 if expected else 2))
+    decide, exported = _count_key_decisions(), _server(is_mcp_request_authorized_sync)
+    with override_settings(**{**_SETTINGS, **config}), patch.object(auth_module, "_carries_django_secret_key", decide):
+        responses = [await _post_asgi(_server(), sent, _BODY, True), _post_http(exported, sent, _BODY, True)]
+    credential = sent.get("authorization", "")
+    decided = expected in (None, _R.UNAUTHORIZED) and credential and "\n" not in credential
+    assert [call.args for call in decide.call_args_list] == [(credential,)] * (2 if decided else 0)
+    cookie = sent.get("cookie", "")
+    failed = [error for key, error in (("brokensession", "store_error"), ("brokenuser", "user_error")) if key in cookie]
+    assert _calls == ((failed if expected is _R.UNAUTHORIZED else []) if expected else ["record_call"]) * 2
+    # One store and one load for a session that passed CSRF, or that holds the CSRF secret; the rest opens none
+    session_csrf_failed = expected is _R.CSRF and config is _SESSIONS
+    opened = cookie and "authorization" not in sent and (expected in (None, _R.UNAUTHORIZED) or session_csrf_failed)
+    assert _stores == _loads == [cookie.partition("sessionid=")[2].partition(";")[0]] * (2 if opened else 0)
     for status, raw in responses:
         assert status == (_STATUSES[expected.name] if expected else 200)
         body_fields = {"error": expected.value[1], "detail": expected.value[2]} if expected else None
@@ -272,12 +313,58 @@ def test_no_auth_rejects_non_loopback_bind(host: str) -> None:
 async def test_falsey_custom_verifier_stays_authoritative() -> None:
     asgi_verifier, http_verifier = _FalseyVerifier(), _FalseyVerifier()
     headers = {**_STAFF, "host": "localhost", "Content-Type": "application/json"}
-    with override_settings(ALLOWED_HOSTS=[]):
-        for credential, status in (("Bearer signed", 200), ("", 200), ("Bearer signed\nBearer signed", 401)):
-            headers["authorization"] = credential
-            assert (await _post_asgi(_server(asgi_verifier), headers, _BODY, True))[0] == status
-            assert _post_http(_server(http_verifier), headers, _BODY, True)[0] == status
-    assert asgi_verifier == http_verifier == [(None, "Bearer signed"), (None, "")]
+    refused = ("Bearer signed\nBearer signed", "Bearer django-key", "token\t django-key", "django-key")
+    for secret_key, credentials, status in (
+        ("django-key", ("Bearer signed", "", "Bearer django-key2"), 200),
+        ("", ("Bearer django-key",), 200),  # without a key there is nothing to refuse
+        ("django-key", refused, 401),
+        (b"django-key", refused, 401),
+    ):
+        decide, settings = _count_key_decisions(), override_settings(ALLOWED_HOSTS=[], SECRET_KEY=secret_key)
+        with settings, patch.object(auth_module, "_carries_django_secret_key", decide):
+            for headers["authorization"] in credentials:
+                assert (await _post_asgi(_server(asgi_verifier), headers, _BODY, True))[0] == status
+                assert _post_http(_server(http_verifier), headers, _BODY, True)[0] == status
+        assert decide.call_count == 2 * sum(bool(value) and "\n" not in value for value in credentials)
+    seen = [(None, credential) for credential in ("Bearer signed", "", "Bearer django-key2", "Bearer django-key")]
+    assert asgi_verifier == http_verifier == seen and len(_calls) == 8
+    assert _stores == []
+    for cookies, config, status, opened in (
+        (_STAFF, {}, 200, []),
+        (_STAFF, _SESSIONS, 200, ["staffsession"]),
+        (_BROKEN_STAFF, _SESSIONS, 401, ["brokensession"]),  # the verifier is not asked
+    ):
+        sent = {**cookies, "host": "localhost", "content-type": "application/json"}
+        for records in (asgi_verifier, http_verifier, _stores, _loads):
+            records.clear()
+        with override_settings(ALLOWED_HOSTS=[], **config):
+            assert (await _post_asgi(_server(asgi_verifier), sent, _BODY, True))[0] == status
+            assert _post_http(_server(http_verifier), sent, _BODY, True)[0] == status
+        assert asgi_verifier == http_verifier == ([("staffsession", None)] if status == 200 else [])
+        assert _stores == _loads == opened * 2
+
+
+async def _async_false(_session_key: str | None, _auth_header: str | None) -> bool:
+    return False
+
+
+async def _async_true(_session_key: str | None, _auth_header: str | None) -> bool:
+    return True
+
+
+@pytest.mark.parametrize("credentials", [_BEARER, _STAFF], ids=["bearer", "session"])
+@pytest.mark.parametrize("verifier", [_async_false, _async_true, is_mcp_request_authorized, Mock(return_value=1)])
+@pytest.mark.filterwarnings("ignore:coroutine .* was never awaited:RuntimeWarning")
+@pytest.mark.asyncio
+async def test_verifier_admits_only_with_literal_true(
+    verifier: Callable[[str | None, str | None], object], credentials: dict[str, str]
+) -> None:
+    server = _server()
+    setattr(server, "_auth_verifier", verifier)  # the declared type already refuses these verifiers
+    sent = {**credentials, "host": "localhost", "content-type": "application/json"}
+    with override_settings(**_SETTINGS):  # the built-in verifier accepts both credentials
+        assert (await _post_asgi(server, sent, _BODY, True))[0] == _post_http(server, sent, _BODY, True)[0] == 401
+    assert _calls == []
 
 
 @pytest.mark.parametrize(

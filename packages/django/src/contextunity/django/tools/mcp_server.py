@@ -30,7 +30,7 @@ from contextunity.core.sdk.streaming.bidi import FederatedToolCallContext
 from contextunity.core.types import is_json_value, is_object_dict
 from pydantic import ValidationError
 
-from .auth import check_mcp_post, is_mcp_request_authorized_sync
+from .auth import check_mcp_post
 from .dispatcher import ToolCallRejection, ToolDispatcher, ToolOutcome, invoke_and_snapshot, snapshot_json_object
 from .registry import ToolRegistry
 
@@ -174,12 +174,20 @@ class _BinaryLineReader(Protocol):
 
 
 def _read_bounded_lines[T: (bytes, str)](
-    readline: Callable[[int], T], nl: T, crlf: T, limit: int
+    readline: Callable[[int], T], join: Callable[[list[T]], T], nl: T, crlf: T, limit: int
 ) -> Iterator[T | None]:
-    """Yield each line without its terminator, or ``None`` for a discarded line longer than ``limit``."""
+    """Yield each line without its terminator, or ``None`` for a discarded line longer than ``limit``.
+
+    Only LF and CRLF end a line. A text stream that keeps its newlines also ends a read after a lone CR.
+    """
     size = limit + 2  # room for the longest terminator
     while chunk := readline(size):
-        line = chunk[:-2] if chunk.endswith(crlf) else chunk.removesuffix(nl)
+        pieces, room = [chunk], size - len(chunk)
+        while room > 0 and chunk and not chunk.endswith(nl):
+            pieces.append(chunk := readline(room))
+            room -= len(chunk)
+        raw = join(pieces)
+        line = raw[:-2] if raw.endswith(crlf) else raw.removesuffix(nl)
         yield line if len(line) <= limit else None
         while chunk and not chunk.endswith(nl):
             chunk = readline(size)
@@ -189,9 +197,9 @@ def _read_stdio_frames(stdin: TextIO, max_body_bytes: int) -> Iterator[bytes | s
     """Yield the lines of ``stdin``, with ``None`` for a line over ``max_body_bytes``; see ``serve_stdio``."""
     buffer: object = getattr(stdin, "buffer", None)
     if not isinstance(buffer, TextIOBase) and isinstance(buffer, _BinaryLineReader):
-        yield from _read_bounded_lines(buffer.readline, b"\n", b"\r\n", max_body_bytes)
+        yield from _read_bounded_lines(buffer.readline, b"".join, b"\n", b"\r\n", max_body_bytes)
         return
-    for line in _read_bounded_lines(stdin.readline, "\n", "\r\n", max_body_bytes):
+    for line in _read_bounded_lines(stdin.readline, "".join, "\n", "\r\n", max_body_bytes):
         try:
             encoded = None if line is None else line.encode("utf-8")
         except UnicodeEncodeError:
@@ -372,11 +380,6 @@ class McpJsonRpcServer:
             action = "tool call" if method == "tools/call" else method
             return _jsonrpc_error(msg_id, _JSONRPC_INTERNAL_ERROR, f"Internal error: {action} failed.")
 
-    def _http_verifier(self, require_auth: bool) -> Callable[[str | None, str | None], bool] | None:
-        if not require_auth:
-            return None
-        return is_mcp_request_authorized_sync if self._auth_verifier is None else self._auth_verifier
-
     def serve_stdio(self, stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout) -> None:
         """Serve newline-delimited JSON-RPC 2.0 messages over stdio until the input ends.
 
@@ -443,7 +446,8 @@ class McpJsonRpcServer:
                     client_host=self.client_address[0],
                     scheme="http",
                     server=(host, httpd.server_port),
-                    auth_verifier=mcp_server._http_verifier(require_auth),
+                    require_auth=require_auth,
+                    auth_verifier=mcp_server._auth_verifier,
                 )
                 if rejection is not None:
                     self._send_json(rejection.status, rejection.payload)
@@ -500,7 +504,8 @@ class McpJsonRpcServer:
                 client_host=client[0] if client else None,
                 scheme=scope.get("scheme") or "http",
                 server=scope.get("server"),
-                auth_verifier=mcp_server._http_verifier(require_auth),
+                require_auth=require_auth,
+                auth_verifier=mcp_server._auth_verifier,
             )
             if rejection is not None:
                 await _send_asgi_json(send, rejection.status, rejection.payload)

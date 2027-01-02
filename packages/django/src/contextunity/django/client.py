@@ -57,12 +57,17 @@ def _get_prepared_project() -> PreparedProject:
     """Return the host's prepared project, loading the manifest only once per configuration.
 
     A change of ``CU_MANIFEST_PATH``, resolved ``BASE_DIR`` (when ``CU_MANIFEST_PATH`` is unset), the Router URL, or
-    the target of a manifest symlink drops the cached project before the new load. Concurrent callers share one load.
+    the target of a manifest symlink drops the cached project before the new load, and so does a configuration that
+    cannot be read or resolved. Concurrent callers share one load.
     Errors and projects loaded while the configuration changed are not cached. Edits to the manifest file take effect
     after ``clear_prepared_project_cache`` or a runtime shutdown.
     """
     with _CACHE_LOCK:
-        key, base_dir = _config_snapshot()
+        try:
+            key, base_dir = _config_snapshot()
+        except Exception:
+            _PREPARED.clear()
+            raise
         if (project := _PREPARED.get(key)) is None:
             _PREPARED.clear()
             project = prepare_project(base_dir=base_dir, manifest_path=key[0])

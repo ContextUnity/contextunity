@@ -353,8 +353,9 @@ lint_guard:
 finding_id: DEF-019
 category: typing
 severity: low
-status: active
+status: completed
 discovered_at: "2026-12-29"
+verified_in: "P-310 (django-mcp-auth-and-jsonrpc-hardening): README states GET /health is unauthenticated while POST <mount_path> enforces auth, and test_tools_mcp_server.py types auth_verifier as a callable with no type: ignore (0 suppression comments in packages/django)."
 owner_spec: P-310
 owner_task: django-mcp-auth-and-jsonrpc-hardening
 affected_paths:

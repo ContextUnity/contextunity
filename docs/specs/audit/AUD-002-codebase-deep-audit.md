@@ -189,8 +189,9 @@ lint_guard:
 finding_id: U2-006
 category: security
 severity: high
-status: active
+status: completed
 discovered_at: "2026-12-31"
+verified_in: "P-310 (django-mcp-auth-and-jsonrpc-hardening and integration polish): check_mcp_post guards every HTTP and ASGI POST (Host, Origin, Content-Type, credentials, Django CSRF for sessions) before dispatch, verified by test_post_guard_matrix."
 owner_spec: P-310
 owner_task: django-mcp-auth-and-jsonrpc-hardening
 affected_paths:
@@ -204,7 +205,7 @@ summary: "McpJsonRpcServer authorizes POST <mount_path> via ambient browser Djan
 remediation: "Require Content-Type: application/json and Host allowlist validation on all MCP HTTP/ASGI POST requests, and enforce Origin/Sec-Fetch-Site plus Django CSRF verification whenever cookie-based session auth is used instead of an Authorization header."
 lint_guard:
   kind: not_lintable
-  detail: "HTTP/ASGI CSRF, Origin, Host, and Content-Type protocol guards are verified by unit tests in packages/django/tests/test_tools_mcp_server.py."
+  detail: "HTTP/ASGI CSRF, Origin, Host, and Content-Type protocol guards are verified by unit tests in packages/django/tests/test_mcp_security_and_contracts.py."
 ```
 
 ### finding: django-mcp-raw-project-secret-bearer-and-non-loopback-no-auth
@@ -215,8 +216,9 @@ lint_guard:
 finding_id: U2-007
 category: security
 severity: high
-status: active
+status: completed
 discovered_at: "2026-12-31"
+verified_in: "P-310 (django-mcp-auth-and-jsonrpc-hardening): the MCP bearer is the dedicated CU_DJANGO_MCP_BEARER, CU_PROJECT_SECRET is never read, and no-auth is loopback-only at bind and request level; AUDIT-SEC-NO-RAW-PROJECT-SECRET-ENV has 0 hits."
 owner_spec: P-310
 owner_task: django-mcp-auth-and-jsonrpc-hardening
 affected_paths:
@@ -876,8 +878,9 @@ lint_guard:
 finding_id: U2-030
 category: concurrency
 severity: high
-status: active
+status: completed
 discovered_at: "2026-12-31"
+verified_in: "P-310 (django-async-dispatcher-and-outcome-contract): async dispatch and MCP run sync tools through thread-sensitive sync_to_async and await async tools natively, while sync dispatch calls sync tools directly on the caller's thread; test_dispatcher_async_and_lifespan.py verifies this with a sync tool that queries a Django database connection."
 owner_spec: P-310
 owner_task: django-async-dispatcher-and-outcome-contract
 affected_paths:
@@ -1318,8 +1321,9 @@ lint_guard:
 finding_id: U2-043
 category: reliability
 severity: high
-status: active
+status: completed
 discovered_at: "2026-12-31"
+verified_in: "P-310 (django-asgi-wsgi-lifespan-and-bounded-reads and integration polish): bounded HTTP, ASGI, stdio and CLI reads, off-loop startup with a cached PreparedProject, lifespan forwarding and redacted -32603 callback errors; AUDIT-DJANGO-NO-UNBOUNDED-READ and AUDIT-DJANGO-STDIO-COUNTS-RAW-BYTES have 0 hits."
 owner_spec: P-310
 owner_task: django-asgi-wsgi-lifespan-and-bounded-reads
 affected_paths:
@@ -1341,8 +1345,10 @@ locations:
 summary: "McpJsonRpcServer (_read_asgi_body, _Handler.do_POST, serve_stdio) and django/tools/cli.py buffer request payloads without any byte limit (OOM DoS); ContextUnityASGILifespan swallows downstream ASGI lifespan events and runs blocking prepare_project on the loop; contextunity_client() re-parses contextunity.project.yaml on every call; and handle_message_async runs sync resource/prompt callbacks on the ASGI loop without mapping unexpected exceptions to JSON-RPC -32603."
 remediation: "Enforce configurable max_body_bytes across HTTP/ASGI/stdio/CLI inputs (returning HTTP 413 / JSON-RPC -32600), forward ASGI lifespan events and offload prepare_project + sync MCP callbacks via sync_to_async/asyncio.to_thread, map unexpected callback errors to redacted JSON-RPC -32603, and cache PreparedProject."
 lint_guard:
-  kind: not_lintable
-  detail: "Payload byte caps, ASGI lifespan forwarding, sync_to_async callback safety, and manifest caching are guarded by unit tests in packages/django/tests/."
+  kind: rule
+  rules:
+    - AUDIT-DJANGO-NO-UNBOUNDED-READ
+  detail: "AUDIT-DJANGO-NO-UNBOUNDED-READ flags reads without a size in packages/django. ASGI lifespan forwarding, sync_to_async callback safety, and manifest caching are guarded by unit tests in packages/django/tests/."
 ```
 
 ### finding: discovery-heartbeat-exits-when-registration-key-expires
@@ -1495,8 +1501,9 @@ lint_guard:
 finding_id: U2-049
 category: correctness
 severity: medium
-status: active
+status: completed
 discovered_at: "2026-12-31"
+verified_in: "P-310 (django-asgi-wsgi-lifespan-and-bounded-reads): an unfinished runtime close gives lifespan.shutdown.failed on ASGI and RuntimeError on WSGI, verified by test_lifecycle.py; AUDIT-DJANGO-NO-DISCARDED-RUNTIME-SHUTDOWN has 0 hits."
 owner_spec: P-310
 owner_task: django-asgi-wsgi-lifespan-and-bounded-reads
 affected_paths:
@@ -1515,7 +1522,7 @@ lint_guard:
   kind: rule
   rules:
     - AUDIT-DJANGO-NO-DISCARDED-RUNTIME-SHUTDOWN
-  detail: "Enforced at warn severity by AUDIT-DJANGO-NO-DISCARDED-RUNTIME-SHUTDOWN in .acdd/lint/rules-audit.yaml."
+  detail: "Enforced at error severity by AUDIT-DJANGO-NO-DISCARDED-RUNTIME-SHUTDOWN in .acdd/lint/rules-audit.yaml."
 ```
 
 ### finding: forge-preferences-failed-commit-reused
@@ -2454,8 +2461,9 @@ lint_guard:
 finding_id: U2-075
 category: contracts
 severity: medium
-status: active
+status: completed
 discovered_at: "2026-12-31"
+verified_in: "P-310 (django-async-dispatcher-and-outcome-contract): cu_tools and MCP share ToolOutcome with a strict boolean ok, verified by test_outcome_agreement_matrix; AUDIT-DJANGO-NO-UNTYPED-ENVELOPE-OK-BOOL has 0 hits."
 owner_spec: P-310
 owner_task: django-async-dispatcher-and-outcome-contract
 affected_paths:
@@ -2474,7 +2482,7 @@ lint_guard:
   kind: rule
   rules:
     - AUDIT-DJANGO-NO-UNTYPED-ENVELOPE-OK-BOOL
-  detail: "Enforced at warn severity by AUDIT-DJANGO-NO-UNTYPED-ENVELOPE-OK-BOOL in .acdd/lint/rules-audit.yaml."
+  detail: "Enforced at error severity by AUDIT-DJANGO-NO-UNTYPED-ENVELOPE-OK-BOOL in .acdd/lint/rules-audit.yaml."
 ```
 
 ### finding: forge-chart-invented-outcomes
@@ -3036,8 +3044,9 @@ lint_guard:
 finding_id: U2-092
 category: contracts
 severity: low
-status: active
+status: completed
 discovered_at: "2026-12-31"
+verified_in: "P-310 (django-mcp-auth-and-jsonrpc-hardening): bool, object and array JSON-RPC ids are rejected before dispatch with -32600 and id null, and non-finite numbers on the wire are rejected while decoding with -32700 and id null; test_jsonrpc_request_id_matrix verifies both on HTTP, ASGI and stdio."
 owner_spec: P-310
 owner_task: django-mcp-auth-and-jsonrpc-hardening
 affected_paths:

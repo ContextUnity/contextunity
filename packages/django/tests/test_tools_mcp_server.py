@@ -4,18 +4,25 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import subprocess
+import sys
 import threading
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
+from pathlib import Path
 from typing import TypeGuard
+from unittest.mock import Mock, patch
 
 import pytest
 from asgiref.typing import ASGI3Application, ASGIReceiveEvent, ASGISendEvent, HTTPScope
+from contextunity.core.narrowing import object_attr
 from contextunity.core.sdk.streaming.bidi import FederatedToolCallContext
 from contextunity.core.sdk.toolkit import FederatedToolkit, tool
 from contextunity.core.types import is_object_dict
+from contextunity.django.tools import auth as auth_module
 from contextunity.django.tools.auth import (
     is_mcp_request_authorized,
     is_mcp_request_authorized_sync,
@@ -24,6 +31,8 @@ from contextunity.django.tools.auth import (
 from contextunity.django.tools.mcp_server import MCP_PROTOCOL_VERSION, McpJsonRpcServer
 from contextunity.django.tools.registry import ToolRegistry, bind_input
 from django.conf import settings as django_settings
+from django.db import OperationalError
+from django.http import HttpRequest
 from django.test import override_settings
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -304,6 +313,7 @@ class _StubUser:
         (None, "staff-inactive", False),
         (None, "regular-active", False),
         (None, "unknown-session", False),
+        (None, "broken-session", False),
     ],
 )
 @pytest.mark.asyncio
@@ -320,31 +330,77 @@ async def test_auth_matrix_sync_and_async(
         "regular-active": _StubUser(is_authenticated=True, is_active=True, is_staff=False),
     }
 
-    class _FakeSessionStore:
-        def __init__(self, session_key: str | None = None) -> None:
-            self.session_key = session_key
-
-    def _fake_get_user(request: object) -> _StubUser:
-        session: object = getattr(request, "session", None)
-        key: object = getattr(session, "session_key", None)
-        if not isinstance(key, str):
-            return _StubUser(is_authenticated=False, is_active=False, is_staff=False)
-        return users.get(key, _StubUser(is_authenticated=False, is_active=False, is_staff=False))
-
     import django.contrib.auth as django_auth
-    import django.contrib.sessions.backends.db as django_sessions
+    from django.contrib.sessions.backends.db import SessionStore
+
+    loads: list[str | None] = []
+
+    def _fake_load(store: SessionStore) -> dict[str, str | None]:
+        loads.append(store.session_key)
+        if store.session_key == "broken-session":
+            raise OperationalError("session store is unavailable")
+        return {"_auth_user_id": store.session_key} if store.session_key in users else {}
+
+    def _fake_get_user(request: HttpRequest) -> _StubUser:
+        user_id: object = request.session.get("_auth_user_id")
+        anonymous = _StubUser(is_authenticated=False, is_active=False, is_staff=False)
+        return users.get(user_id, anonymous) if isinstance(user_id, str) else anonymous
 
     monkeypatch.setattr(django_auth, "get_user", _fake_get_user)
-    monkeypatch.setattr(django_sessions, "SessionStore", _FakeSessionStore)
+    monkeypatch.setattr(SessionStore, "load", _fake_load)
 
     with override_settings(SECRET_KEY="django-secret-key", CU_DJANGO_MCP_BEARER="valid-mcp-secret"):
-        assert is_mcp_request_authorized_sync(session_key, auth_header) is expected
-        assert await is_mcp_request_authorized(session_key, auth_header) is expected
+        decide = Mock(wraps=object_attr(auth_module, "_carries_django_secret_key"))
+        with patch.object(auth_module, "_carries_django_secret_key", decide):
+            assert is_mcp_request_authorized_sync(session_key, auth_header) is expected
+            assert await is_mcp_request_authorized(session_key, auth_header) is expected
+        assert decide.call_count == (2 if auth_header else 0)  # once for each helper
+    assert loads == ([session_key] * 2 if session_key and auth_header is None else [])
 
 
 def test_bearer_rejects_secret_key_even_when_mcp_bearer_matches() -> None:
     with override_settings(SECRET_KEY="same-secret", CU_DJANGO_MCP_BEARER="same-secret"):
         assert is_valid_bearer_token("Bearer same-secret") is False
+
+
+# Each case runs in a fork of a process that has not loaded Django settings yet
+_FRESH_PROCESS = """
+import asyncio, os, sys
+from contextunity.django import is_mcp_request_authorized, is_mcp_request_authorized_sync, is_valid_bearer_token
+helpers = (
+    is_valid_bearer_token,
+    lambda header: is_mcp_request_authorized_sync(None, header),
+    lambda header: asyncio.run(is_mcp_request_authorized(None, header)),
+)
+for module in sys.argv[1:]:
+    for helper in helpers:
+        if os.fork() == 0:
+            os.environ["DJANGO_SETTINGS_MODULE"] = module
+            accepted = [token for token in ("env", "django", "setting") if helper(f"Bearer {token}")]
+            print(module, *accepted, flush=True)
+            os._exit(0)
+        assert os.wait()[1] == 0
+"""
+
+
+def test_standalone_helpers_load_declared_settings_before_the_environment(tmp_path: Path) -> None:
+    cases = {
+        "setting_wins": ("SECRET_KEY = 'django'; CU_DJANGO_MCP_BEARER = 'setting'", " setting"),
+        "no_bearer_setting": ("SECRET_KEY = 'django'", " env"),
+        "key_in_environment": ("SECRET_KEY = 'env'", ""),
+        "no_key": ("CU_DJANGO_MCP_BEARER = 'setting'", " setting"),
+        "broken_import": ("import absent_module", ""),
+        "broken_value": ("from django.core.exceptions import ImproperlyConfigured as E; raise E", ""),
+        "broken_attribute": ("raise AttributeError", ""),
+        "": ("", " env"),  # no Django settings are declared
+    }
+    for module, (source, _) in cases.items():
+        _ = (tmp_path / f"{module}.py").write_text(source)
+    paths = os.pathsep.join([str(tmp_path), *sys.path])
+    env = {**os.environ, "PYTHONPATH": paths, "CU_DJANGO_MCP_BEARER": "env"}
+    command = [sys.executable, "-c", _FRESH_PROCESS, *cases]
+    printed = subprocess.run(command, env=env, capture_output=True, text=True, check=True).stdout
+    assert printed.splitlines() == [f"{module}{accepted}" for module, (_, accepted) in cases.items() for _ in range(3)]
 
 
 @pytest.mark.asyncio

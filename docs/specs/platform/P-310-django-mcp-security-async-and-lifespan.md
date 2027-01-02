@@ -12,6 +12,7 @@ guidance:
   hitl: pro
 owners:
   - packages/django/README.md
+  - packages/django/AGENTS.md
   - packages/django/src/contextunity/django/tools/auth.py
   - packages/django/src/contextunity/django/tools/cli.py
   - packages/django/src/contextunity/django/tools/mcp_server.py

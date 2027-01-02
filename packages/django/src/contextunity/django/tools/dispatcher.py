@@ -252,8 +252,11 @@ class ToolDispatcher:
         bound = self._bind_call(tool_name, context, arguments)
         if isinstance(bound, ToolCallRejection):
             raise bound.error
-        raw = bound[0]()
-        return _validate_outcome(tool_name, async_to_sync(await_object)(raw) if inspect.isawaitable(raw) else raw)
+        raw, snapshot = bound[0](), partial(_validate_outcome, tool_name)
+        if not inspect.isawaitable(raw):
+            return snapshot(raw)
+        # The snapshot runs on the event loop that awaits ``raw``, before callbacks scheduled there can change it
+        return async_to_sync(invoke_and_snapshot)(lambda: raw, is_async=True, snapshot=snapshot)
 
     async def invoke_async(
         self,

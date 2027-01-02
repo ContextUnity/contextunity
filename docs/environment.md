@@ -88,6 +88,7 @@ the CLI.
 | `CU_<SERVICE>_CONFIG_FILE` | unset | Core config | Explicit config file for one service (for example `CU_BRAIN_CONFIG_FILE`). |
 | `CU_PLATFORM_SECRET` | empty | All services, CLI | Platform HMAC root for no-Shield signing and local platform operator tokens. Required by `contextunity local up`. |
 | `CU_PROJECT_SECRET` | empty | All services, SDK | Per-project Shield bootstrap secret; a no-Shield alias only. |
+| `CU_DJANGO_MCP_BEARER` | empty | `contextunity-django` | Dedicated bearer token of the built-in verifier for the [Django MCP endpoint](../packages/django/README.md#mcp-server--httpasgi-authentication). The Django setting of the same name takes precedence. When both are empty, the built-in verifier accepts no bearer token. A configured `auth_verifier` replaces this verifier under the same request guards and does not use the variable. |
 | `DEV_MODE` | `false` | All services, CLI | Developer tooling such as hot reload. Never an authentication switch. |
 | `CU_MANIFEST_PATH` | empty (SDK: `contextunity.project.yaml`) | Services, SDK | Path to the project manifest. |
 | `CU_SDK_RUNTIME_DIR` | `.contextunity/runtime` | SDK | Process-shared runtime files, including the executor election lock. |

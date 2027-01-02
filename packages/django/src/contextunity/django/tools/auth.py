@@ -16,12 +16,14 @@ from contextunity.core.config.env import get_env
 from contextunity.core.narrowing import object_attr
 from contextunity.core.operator_credentials import is_loopback_host
 
+from django.conf import ENVIRONMENT_VARIABLE
 from django.conf import settings as django_settings
-from django.core.exceptions import DisallowedHost
+from django.core.exceptions import DisallowedHost, ImproperlyConfigured
 from django.core.handlers.asgi import ASGIRequest
 from django.http import HttpRequest, HttpResponse, HttpResponseForbidden
 from django.http.request import HttpHeaders, split_domain_port, validate_host
 from django.middleware.csrf import CsrfViewMiddleware
+from django.utils.encoding import force_bytes
 
 logger = logging.getLogger("contextunity.django.tools.auth")
 
@@ -30,11 +32,25 @@ _DEFAULT_SESSION_COOKIE_NAME = "sessionid"
 _SAFE_FETCH_SITES = frozenset({"same-origin", "same-site", "none"})
 
 
+def _django_setting(name: str) -> object:
+    """Return a Django setting, or ``None`` when it is unset or the process declares no Django settings.
+
+    Settings that ``DJANGO_SETTINGS_MODULE`` declares are loaded first; the error of a failed load is raised.
+    """
+    if not django_settings.configured and not get_env(ENVIRONMENT_VARIABLE):
+        return None
+    try:
+        value: object = getattr(django_settings, name)
+    except (AttributeError, ImproperlyConfigured):  # unset, or an empty ``SECRET_KEY``
+        if not django_settings.configured:  # the settings module itself failed
+            raise
+        return None
+    return value
+
+
 def _string_setting(name: str) -> str:
-    """Return a string-valued Django setting, or empty string when unset/unconfigured."""
-    if not django_settings.configured:
-        return ""
-    value: object = getattr(django_settings, name, "")
+    """Return a string-valued Django setting, or empty string when it is unset or not a string."""
+    value = _django_setting(name)
     return value if isinstance(value, str) else ""
 
 
@@ -63,13 +79,17 @@ def _expected_bearer_token() -> str:
     return _string_setting("CU_DJANGO_MCP_BEARER").strip() or (get_env("CU_DJANGO_MCP_BEARER") or "").strip()
 
 
-def is_valid_bearer_token(auth_header: str | None) -> bool:
-    """Validate a ``Bearer``/``Token`` header against ``CU_DJANGO_MCP_BEARER``.
-
-    Django's ``settings.SECRET_KEY`` is explicitly rejected under all configurations.
-    """
-    if not auth_header:
+def _carries_django_secret_key(auth_header: str) -> bool:
+    """Return whether the header is ``settings.SECRET_KEY``, alone or after any scheme, in constant-time compares."""
+    secret_key = _django_setting("SECRET_KEY")
+    if not isinstance(secret_key, (str, bytes)) or not (secret := force_bytes(secret_key).strip()):
         return False
+    candidates = auth_header, *auth_header.split(maxsplit=1)[1:]
+    return any([secrets.compare_digest(force_bytes(value.strip()), secret) for value in candidates])
+
+
+def _matches_mcp_bearer(auth_header: str) -> bool:
+    """Compare a ``Bearer``/``Token`` header with the expected token; the caller has refused ``SECRET_KEY``."""
     supplied = ""
     for scheme in _AUTH_SCHEMES:
         if auth_header.startswith(scheme):
@@ -77,14 +97,37 @@ def is_valid_bearer_token(auth_header: str | None) -> bool:
             break
     if not supplied:
         return False
-    supplied_bytes = supplied.encode("utf-8")
-    django_secret_key = _string_setting("SECRET_KEY")
-    if django_secret_key and secrets.compare_digest(supplied_bytes, django_secret_key.encode("utf-8")):
-        return False
     expected = _expected_bearer_token()
     if not expected:
         return False
-    return secrets.compare_digest(supplied_bytes, expected.encode("utf-8"))
+    return secrets.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
+
+
+def is_valid_bearer_token(auth_header: str | None) -> bool:
+    """Validate a ``Bearer``/``Token`` header against ``CU_DJANGO_MCP_BEARER``.
+
+    Django's ``settings.SECRET_KEY`` is explicitly rejected under all configurations. Declared Django settings are
+    loaded before the environment is used, and every header is invalid when they cannot be loaded.
+    """
+    if not auth_header:
+        return False
+    try:
+        return not _carries_django_secret_key(auth_header) and _matches_mcp_bearer(auth_header)
+    except Exception as error:
+        logger.warning("MCP bearer verification failed: %s", type(error).__name__)
+        return False
+
+
+def _is_staff_request(request: HttpRequest) -> bool:
+    """Return whether the session of ``request`` belongs to an active staff user or superuser; errors are raised."""
+    from django.contrib.auth import get_user
+
+    user = get_user(request)
+    return (
+        object_attr(user, "is_authenticated") is True
+        and object_attr(user, "is_active") is True
+        and (object_attr(user, "is_staff") is True or object_attr(user, "is_superuser") is True)
+    )
 
 
 def is_staff_session_authorized_sync(session_key: str | None) -> bool:
@@ -92,17 +135,11 @@ def is_staff_session_authorized_sync(session_key: str | None) -> bool:
     if not session_key:
         return False
     try:
-        from django.contrib.auth import get_user
         from django.contrib.sessions.backends.db import SessionStore
 
         request = HttpRequest()
         request.session = SessionStore(session_key=session_key)
-        user = get_user(request)
-        return (
-            object_attr(user, "is_authenticated") is True
-            and object_attr(user, "is_active") is True
-            and (object_attr(user, "is_staff") is True or object_attr(user, "is_superuser") is True)
-        )
+        return _is_staff_request(request)
     except Exception:
         logger.warning("Failed to validate Django session for MCP")
         return False
@@ -214,15 +251,19 @@ def check_mcp_post(
     client_host: str | None,
     scheme: str,
     server: tuple[str, int | None] | None,
+    require_auth: bool,
     auth_verifier: Callable[[str | None, str | None], bool] | None,
 ) -> McpHttpRejection | None:
     """Return the first failed MCP POST guard, or ``None`` when the request may be dispatched.
 
-    ``auth_verifier=None`` disables authentication and admits loopback clients only. A supplied
+    ``require_auth=False`` disables authentication and admits loopback clients only. ``auth_verifier`` replaces the
+    built-in verifier, which accepts ``CU_DJANGO_MCP_BEARER`` or a staff session. A supplied
     ``Authorization`` header is authoritative: the session cookie is considered only in its absence and
-    only after Django CSRF verification. A verifier or session store that raises is unauthorized.
+    only after Django CSRF verification. ``settings.SECRET_KEY`` is refused before any verifier runs. A
+    verifier or session store that raises is unauthorized, and so is every verifier result except ``True``,
+    such as the coroutine of an async verifier.
     """
-    if auth_verifier is None and not is_loopback_host(client_host or ""):
+    if not require_auth and not is_loopback_host(client_host or ""):
         return McpHttpRejection.CLIENT
     request = _McpPostRequest(headers, {"scheme": scheme, "server": server if server and server[1] else None})
     try:
@@ -242,7 +283,7 @@ def check_mcp_post(
             pass
     if request.content_type != "application/json":
         return McpHttpRejection.CONTENT_TYPE
-    if auth_verifier is None:
+    if not require_auth:
         return None
     try:
         return _check_credentials(request, auth_verifier)
@@ -252,27 +293,43 @@ def check_mcp_post(
 
 
 def _check_credentials(
-    request: _McpPostRequest, auth_verifier: Callable[[str | None, str | None], bool]
+    request: _McpPostRequest, auth_verifier: Callable[[str | None, str | None], bool] | None
 ) -> McpHttpRejection | None:
     auth_header = request.headers.get("Authorization")
-    session_key: str | None = None
-    if request.is_repeated("HTTP_AUTHORIZATION"):
+    if request.is_repeated("HTTP_AUTHORIZATION") or (auth_header and _carries_django_secret_key(auth_header)):
         return McpHttpRejection.UNAUTHORIZED
+    # The exported helper is the built-in policy; calling it would repeat the ``SECRET_KEY`` decision
+    custom = None if auth_verifier is is_mcp_request_authorized_sync else auth_verifier
     if auth_header is None:
-        session_key = extract_cookie_value(request.headers.get("Cookie"), session_cookie_name())
-        if session_key is None:
-            return McpHttpRejection.UNAUTHORIZED
-        if request.is_repeated(django_settings.CSRF_HEADER_NAME, *_proxy_ssl_header()):
-            return McpHttpRejection.CSRF
-        port_key = ["HTTP_X_FORWARDED_PORT"] if django_settings.USE_X_FORWARDED_PORT else []
-        if "Origin" not in request.headers and request.is_secure() and request.is_repeated("HTTP_REFERER", *port_key):
-            return McpHttpRejection.CSRF
-        from django.contrib.sessions.backends.db import SessionStore
+        return _check_session_credentials(request, custom)
+    accepted = _matches_mcp_bearer(auth_header) if custom is None else custom(None, auth_header) is True
+    return None if accepted else McpHttpRejection.UNAUTHORIZED
 
+
+def _check_session_credentials(
+    request: _McpPostRequest, custom: Callable[[str | None, str | None], bool] | None
+) -> McpHttpRejection | None:
+    """Verify CSRF, then ask ``custom`` or the staff check, which reuses the session that CSRF has loaded."""
+    session_key = request.COOKIES.get(session_cookie_name()) or None
+    if session_key is None:
+        return McpHttpRejection.UNAUTHORIZED
+    if request.is_repeated(django_settings.CSRF_HEADER_NAME, *_proxy_ssl_header()):
+        return McpHttpRejection.CSRF
+    port_key = ["HTTP_X_FORWARDED_PORT"] if django_settings.USE_X_FORWARDED_PORT else []
+    if "Origin" not in request.headers and request.is_secure() and request.is_repeated("HTTP_REFERER", *port_key):
+        return McpHttpRejection.CSRF
+    from django.contrib.sessions.backends.db import SessionStore
+
+    use_session_csrf = bool(django_settings.CSRF_USE_SESSIONS)
+    if use_session_csrf:
         request.session = SessionStore(session_key=session_key)
-        if _McpCsrfMiddleware(HttpResponse).process_view(request, HttpResponse, (), {}) is not None:
-            return McpHttpRejection.CSRF
-    return None if auth_verifier(session_key, auth_header) else McpHttpRejection.UNAUTHORIZED
+    if _McpCsrfMiddleware(HttpResponse).process_view(request, HttpResponse, (), {}) is not None:
+        return McpHttpRejection.CSRF
+    if custom is not None:
+        return None if custom(session_key, None) is True else McpHttpRejection.UNAUTHORIZED
+    if not use_session_csrf:
+        request.session = SessionStore(session_key=session_key)
+    return None if _is_staff_request(request) else McpHttpRejection.UNAUTHORIZED
 
 
 __all__ = [

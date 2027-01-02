@@ -1,4 +1,4 @@
-# Consolidated non-blocking (`severity: warn`) audit ratchet rules backing
+# Consolidated audit ratchet rules (`severity: warn` while a finding is open) backing
 # `lint_guard.rules` in `docs/specs/audit/AUD-002-codebase-deep-audit.md`.
 # Merged from the 3-model deep audit (Fable + Carbon + Astra) with overlapping rules
 # deduplicated and calibrated to 0 false positives on live production code.
@@ -408,14 +408,15 @@ rules:
             Console().print(json.dumps({"ok": True}))
 
   - id: AUDIT-DJANGO-NO-UNTYPED-ENVELOPE-OK-BOOL
-    severity: warn
+    severity: error
     kind: ast_pattern
     from:
       paths:
         - "packages/django/src/contextunity/django/tools/**"
+        - "packages/django/src/contextunity/django/management/commands/**"
       languages: ["python"]
     ast_pattern: 'bool($ENV.get("ok"))'
-    message: "Coercing envelope.get('ok') with bool(...) treats missing 'ok' as failure while treating non-empty strings like 'false' as truthy success, diverging from cu_tools CLI"
+    message: "Coercing envelope.get('ok') with bool(...) treats missing 'ok' as failure while treating non-empty strings like 'false' as truthy success, diverging between cu_tools and MCP"
     fix: "Validate tool outcomes through one typed outcome contract with a strict boolean ok field shared by cu_tools and MCP."
     examples:
       fail:
@@ -424,6 +425,12 @@ rules:
           code: |
             def is_error(envelope: dict[str, object]) -> bool:
                 return not bool(envelope.get("ok"))
+        - name: truthy_bool_in_management_command
+          path: packages/django/src/contextunity/django/management/commands/example_tools.py
+          code: |
+            def check(envelope: dict[str, object]) -> None:
+                if not bool(envelope.get("ok")):
+                    raise ValueError("tool failed")
       pass:
         - name: typed_outcome_flag
           path: packages/django/src/contextunity/django/tools/example_mcp.py
@@ -653,7 +660,7 @@ rules:
                     return verify_token_string(token_str, backend)
 
   - id: AUDIT-SEC-NO-RAW-PROJECT-SECRET-ENV
-    severity: warn
+    severity: error
     kind: ast_pattern
     from:
       zones: [core, cli, django, brain, router, shield, worker, forge]
@@ -1200,12 +1207,11 @@ rules:
                 return get_worker_bindings()
 
   - id: AUDIT-DJANGO-NO-DISCARDED-RUNTIME-SHUTDOWN
-    severity: warn
+    severity: error
     kind: ast_pattern
     from:
       paths:
-        - "packages/django/src/contextunity/django/asgi.py"
-        - "packages/django/src/contextunity/django/wsgi.py"
+        - "packages/django/src/contextunity/django/**"
       languages: ["python"]
     ast_pattern:
       any_of:
@@ -1221,6 +1227,12 @@ rules:
             import asyncio
             async def shutdown(close_contextunity_runtimes: object) -> None:
                 _ = await asyncio.to_thread(close_contextunity_runtimes)
+        - name: discarded_client_shutdown
+          path: packages/django/src/contextunity/django/client.py
+          code: |
+            from contextunity.core.sdk.client import close_contextunity_runtimes
+            def close_project_runtimes() -> None:
+                _ = close_contextunity_runtimes()
       pass:
         - name: checked_asgi_shutdown
           path: packages/django/src/contextunity/django/asgi.py
@@ -1235,6 +1247,142 @@ rules:
             import asyncio
             async def cleanup(close_contextunity_runtimes: object) -> None:
                 _ = await asyncio.to_thread(close_contextunity_runtimes)
+
+  - id: AUDIT-DJANGO-NO-UNBOUNDED-READ
+    severity: error
+    kind: ast_pattern
+    from:
+      paths:
+        - "packages/django/src/contextunity/django/**"
+      languages: ["python"]
+    ast_pattern:
+      any_of:
+        - "$STREAM.read()"
+        - "$STREAM.read(-1)"
+        - "$STREAM.readline()"
+        - "$STREAM.readline(-1)"
+        - "$STREAM.readlines()"
+        - "$PATH.read_text($$$ARGS)"
+        - "$PATH.read_bytes()"
+    message: "A read without a size buffers the whole HTTP, stdio, stdin, or file input before any byte limit applies"
+    fix: "Pass a size derived from max_body_bytes or max_bytes, as _read_bounded and _read_bounded_lines do, and refuse the input once it exceeds the limit."
+    examples:
+      fail:
+        - name: whole_argument_file
+          path: packages/django/src/contextunity/django/tools/example_cli.py
+          code: |
+            from pathlib import Path
+            def load(path: Path) -> bytes:
+                with path.open("rb") as file:
+                    return file.read()
+        - name: unbounded_stdio_line
+          path: packages/django/src/contextunity/django/tools/example_mcp.py
+          code: |
+            from typing import TextIO
+            def next_line(stdin: TextIO) -> str:
+                return stdin.readline()
+      pass:
+        - name: read_with_remaining_budget
+          path: packages/django/src/contextunity/django/tools/example_cli.py
+          code: |
+            from typing import BinaryIO
+            def load(file: BinaryIO, max_bytes: int) -> bytes:
+                return file.read(max_bytes + 1)
+      skip:
+        - name: tests_out_of_scope
+          path: packages/django/tests/test_example_cli.py
+          code: |
+            from io import StringIO
+            def check() -> str:
+                return StringIO("{}").read()
+
+  - id: AUDIT-DJANGO-STDIO-COUNTS-RAW-BYTES
+    severity: error
+    kind: ast_pattern
+    from:
+      paths:
+        - "packages/django/src/contextunity/django/tools/**"
+      languages: ["python"]
+    ast_pattern:
+      any_of:
+        - "isinstance($STREAM, BufferedIOBase)"
+        - "isinstance($STREAM, io.BufferedIOBase)"
+        - '$TEXT.encode($ENCODING, "surrogatepass")'
+        - '$TEXT.encode($ENCODING, errors="surrogatepass")'
+        - '$TEXT.encode(errors="surrogatepass")'
+    message: "BufferedIOBase misses an unbuffered FileIO below a text stream, and surrogatepass counts one undecodable input byte as three"
+    fix: "Read the binary buffer through the structural reader protocols (_BinaryLineReader, _BoundedReader) and apply the limit to the raw bytes before decoding."
+    examples:
+      fail:
+        - name: buffered_only_check
+          path: packages/django/src/contextunity/django/tools/example_mcp.py
+          code: |
+            from io import BufferedIOBase
+            def is_binary(buffer: object) -> bool:
+                return isinstance(buffer, BufferedIOBase)
+        - name: surrogatepass_byte_count
+          path: packages/django/src/contextunity/django/tools/example_mcp.py
+          code: |
+            def size(line: str) -> int:
+                return len(line.encode("utf-8", "surrogatepass"))
+      pass:
+        - name: structural_reader_and_strict_encoding
+          path: packages/django/src/contextunity/django/tools/example_mcp.py
+          code: |
+            from io import TextIOBase
+            def size(buffer: object, line: str) -> int:
+                return 0 if isinstance(buffer, TextIOBase) else len(line.encode("utf-8"))
+      skip:
+        - name: tests_out_of_scope
+          path: packages/django/tests/test_example_mcp.py
+          code: |
+            def frame(text: str) -> bytes:
+                return text.encode("utf-8", "surrogatepass")
+
+  - id: AUDIT-DJANGO-MCP-NO-SECOND-TOOL-LOOKUP
+    severity: error
+    kind: ast_pattern
+    from:
+      paths:
+        - "packages/django/src/contextunity/django/tools/mcp_server.py"
+      languages: ["python"]
+    ast_pattern:
+      any_of:
+        - "self._registry.get_entry($$$ARGS)"
+        - "self._registry.get_spec($$$ARGS)"
+        - "$NAME in self._registry"
+        - "$NAME not in self._registry"
+        - "$MODEL.model_validate($$$ARGS)"
+    message: "ToolDispatcher owns tool lookup and argument validation; repeating either in the MCP server runs validators twice and splits the -32602/-32603 classification"
+    fix: "Call ToolDispatcher.prepare_async once and map its ToolCallRejection to -32602."
+    examples:
+      fail:
+        - name: lookup_before_dispatch
+          path: packages/django/src/contextunity/django/tools/mcp_server.py
+          code: |
+            class Server:
+                def call(self, name: str) -> object:
+                    return self._registry.get_entry(name)
+        - name: membership_classifies_error
+          path: packages/django/src/contextunity/django/tools/mcp_server.py
+          code: |
+            class Server:
+                def code(self, name: str) -> int:
+                    return -32603 if name in self._registry else -32602
+      pass:
+        - name: dispatcher_classifies_once
+          path: packages/django/src/contextunity/django/tools/mcp_server.py
+          code: |
+            class Server:
+                def call(self, name: str, context: object) -> object:
+                    return self._dispatcher.prepare_async(name, context=context)
+      skip:
+        - name: cli_schema_lookup_out_of_scope
+          path: packages/django/src/contextunity/django/management/commands/cu_tools.py
+          code: |
+            class Command:
+                def schema(self, name: str) -> object:
+                    return self._registry.get_spec(name)
 
   - id: ARCH-TEST-NO-WALL-CLOCK-UPPER-BOUND
     severity: warn

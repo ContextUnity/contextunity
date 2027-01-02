@@ -335,22 +335,26 @@ def test_gunicorn_post_fork_propagates_manifest_startup_failure(host: _Host) -> 
 
 
 def test_client_loads_the_manifest_once_per_configuration(host: _Host, monkeypatch: pytest.MonkeyPatch) -> None:
-    for change, fails, loads in (
-        (lambda: None, True, 2),  # errors are not cached
-        (lambda: None, False, 3),
-        (lambda: monkeypatch.setattr(settings, "BASE_DIR", "/srv/other"), False, 4),
-        (lambda: monkeypatch.setattr(settings, "BASE_DIR", Path("/srv/sub/../other")), False, 4),
-        (lambda: monkeypatch.setenv("CU_MANIFEST_PATH", "/srv/env.yaml"), False, 5),
-        (lambda: monkeypatch.setenv("CU_MANIFEST_PATH", " /srv/sub/../env.yaml "), False, 6),
-        (lambda: monkeypatch.setattr(get_core_config(), "router_url", "router:1"), False, 7),
-        (client_module.clear_prepared_project_cache, False, 8),
-        (lambda: monkeypatch.setattr(get_core_config(), "router_url", "router:2"), True, 10),
-        (lambda: monkeypatch.setattr(get_core_config(), "router_url", "router:1"), False, 11),
+    unloadable = "manifest unavailable"
+    for change, error, loads in (
+        (lambda: None, unloadable, 2),  # errors are not cached
+        (lambda: None, "", 3),
+        (lambda: monkeypatch.setattr(settings, "BASE_DIR", "/srv/other"), "", 4),
+        (lambda: monkeypatch.setattr(settings, "BASE_DIR", Path("/srv/sub/../other")), "", 4),
+        (lambda: monkeypatch.setenv("CU_MANIFEST_PATH", "/srv/env.yaml"), "", 5),
+        (lambda: monkeypatch.setenv("CU_MANIFEST_PATH", " /srv/sub/../env.yaml "), "", 6),
+        (lambda: monkeypatch.setattr(get_core_config(), "router_url", "router:1"), "", 7),
+        (client_module.clear_prepared_project_cache, "", 8),
+        (lambda: monkeypatch.setattr(get_core_config(), "router_url", "router:2"), unloadable, 10),
+        (lambda: monkeypatch.setattr(get_core_config(), "router_url", "router:1"), "", 11),
+        # A selector that cannot be resolved loads nothing, and still drops the cached project
+        (lambda: monkeypatch.setenv("CU_MANIFEST_PATH", "~no-such-user/env.yaml"), "home directory", 11),
+        (lambda: monkeypatch.setenv("CU_MANIFEST_PATH", " /srv/sub/../env.yaml "), "", 12),
     ):
         change()
-        host.load_error = RuntimeError("manifest unavailable") if fails else None
+        host.load_error = RuntimeError(unloadable) if error == unloadable else None
         for _ in range(2):
-            with pytest.raises(RuntimeError, match="manifest unavailable") if fails else nullcontext():
+            with pytest.raises(RuntimeError, match=error) if error else nullcontext():
                 host.connect()
         assert len(host.log) == loads
     started = {"manifest_path": "/srv/env.yaml", "project_id": "django-project", "router_url": "router:1"}
@@ -360,7 +364,7 @@ def test_client_loads_the_manifest_once_per_configuration(host: _Host, monkeypat
     with ThreadPoolExecutor(2) as pool:
         for call in [pool.submit(host.connect) for _ in range(2)]:
             call.result()
-    assert len(host.log) == 12
+    assert len(host.log) == 13
 
 
 @pytest.mark.parametrize("drift", ["environment", "symlink", "manifest", "router"])

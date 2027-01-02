@@ -75,8 +75,9 @@ Django integration is explicitly separated from the platform core kernel:
   result = await client.execute_agent(graph_name="commerce_universal", payload=payload)
   ```
 - **Lifecycle Integration**:
-  - **ASGI Lifespan**: Integrates with standard ASGI lifespan handlers (`contextunity.django.lifespan`)
-    without overriding the host application's ASGI factory.
+  - **ASGI Lifespan**: Integrates with standard ASGI lifespan handlers (`contextunity.django.asgi`)
+    without overriding the host application's ASGI factory, and forwards lifespan events to a wrapped
+    application that supports them.
   - **WSGI Post-Fork**: Hooks into Gunicorn `post_worker_init` and `worker_exit` without opening threads
     in the master pre-fork process.
   - **Django AppConfig**: `ContextUnityDjangoConfig` in `apps.py` starts the background runtime in
@@ -85,6 +86,10 @@ Django integration is explicitly separated from the platform core kernel:
 - **Request Adaptation**: Adapts incoming `HttpRequest` credentials to bind call-specific authentication
   to the borrower client without cross-request state leakage or channel re-instantiation.
 - **Deprecation**: The procedural `bootstrap_django()` helper is deprecated in favor of `contextunity_client()`.
+
+> [!IMPORTANT]
+> - INV-DJANGO-ASYNC-SAFE-DISPATCH: Async dispatch in [`ToolDispatcher`](../../packages/django/src/contextunity/django/tools/dispatcher.py) runs synchronous tools through thread-sensitive `sync_to_async`, and lifespan hooks run blocking runtime work off the event loop.
+> - INV-DJANGO-HONEST-LIFESPAN-AND-OUTCOMES: [`close_project_runtimes`](../../packages/django/src/contextunity/django/client.py) raises on an unfinished runtime close, which ASGI reports as `lifespan.shutdown.failed` and WSGI raises from `worker_exit`; `cu_tools` and MCP derive tool status from the strict boolean `ok` of one [`ToolOutcome`](../../packages/django/src/contextunity/django/tools/dispatcher.py).
 
 ---
 
