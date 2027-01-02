@@ -11,6 +11,7 @@ depends_on: []
 guidance:
   hitl: pro
 owners:
+  - services/forge/src/contextunity/forge/__main__.py
   - services/forge/src/contextunity/forge/auth/
   - services/forge/src/contextunity/forge/cli/
   - services/forge/src/contextunity/forge/dashboard/context_types.py

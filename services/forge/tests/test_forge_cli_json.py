@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -10,6 +11,7 @@ from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
+import typer
 from contextunity.core.parsing import json_dumps, json_loads
 from contextunity.core.sdk.clients.router.fault_spool_models import (
     FaultSpoolOperatorRecord,
@@ -28,8 +30,11 @@ from contextunity.core.udb import (
     DebugCaseOccurrenceView,
     UdbComparisonKey,
 )
+from typer.core import TyperGroup
+from typer.main import get_command
 from typer.testing import CliRunner
 
+from contextunity.forge import __main__ as forge_main
 from contextunity.forge.cli.app import app
 from contextunity.forge.data import brain_admin_client, router_fault_spool_client
 
@@ -223,7 +228,7 @@ _COLOR = {"FORCE_COLOR": "1", "TERM": "xterm-256color", "NO_COLOR": ""}
 
 @pytest.mark.parametrize("scenario", _SCENARIOS.values(), ids=_SCENARIOS.keys())
 def test_forge_cli_json_round_trips_and_human_output_still_renders(
-    scenario: _Scenario, monkeypatch: pytest.MonkeyPatch
+    scenario: _Scenario, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     client = AsyncMock()
     client.configure_mock(**{f"{k}.return_value": v for k, v in scenario.replies.items()})
@@ -242,3 +247,38 @@ def test_forge_cli_json_round_trips_and_human_output_still_renders(
     assert human.exit_code == 0, human.output
     assert [token for token in scenario.human_expected if token not in human.stdout] == []
     assert [token for token in scenario.human_absent if token in human.stdout] == []
+
+    monkeypatch.setattr(forge_main, "_run_http", lambda: pytest.fail("started the HTTP server"))
+    monkeypatch.setattr(sys, "argv", ["contextunity-forge", *scenario.args, "--json"])
+    with pytest.raises(SystemExit) as stopped:
+        forge_main.main()
+    assert (stopped.value.code, capsys.readouterr().out) == (0, machine.stdout)
+
+
+def test_entrypoint_routes_registered_names_to_the_cli_and_the_rest_to_http(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started: list[str] = []
+    monkeypatch.setattr(forge_main, "_run_cli", lambda: started.append("cli"))
+    monkeypatch.setattr(forge_main, "_run_http", lambda: started.append("http"))
+
+    def route(*args: str) -> str:
+        monkeypatch.setattr(sys, "argv", ["contextunity-forge", *args])
+        forge_main.main()
+        return started.pop()
+
+    group = get_command(app)
+    assert isinstance(group, TyperGroup)
+    assert set(group.commands) == {scenario.args[0] for scenario in _SCENARIOS.values()}
+    assert {route(name) for name in group.commands} == {"cli"}
+    assert route("serve") == "http"
+
+    scratch = typer.Typer()
+    _ = scratch.command()(get_command)  # named after the function
+    scratch.add_typer(typer.Typer(name="named"))
+    scratch.add_typer(typer.Typer(name="old"), name="new")
+    monkeypatch.setattr(sys.modules["contextunity.forge.cli.app"], "app", scratch)
+    assert [route(name) for name in ("get-command", "named", "new")] == ["cli"] * 3
+    assert [route(name) for name in ("get_command", "old", "debug-cases")] == ["http"] * 3
+    monkeypatch.setitem(sys.modules, "contextunity.forge.cli.app", None)
+    assert route() == "http"  # the HTTP server starts without the CLI modules

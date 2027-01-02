@@ -22,6 +22,10 @@ Apply the monorepo writable-UV-cache and direct-heavy-gate rules in [`TESTS.md`]
 - Run the Forge dashboard on its configured HTTP endpoint.
 - Use `ForgeConfig` / `get_config()`, Core exceptions, `contextunity.core.pricing`, and Core token utilities.
 - Forge never mints operator tokens, imports Router modules, or reads Brain SQL directly.
+- Verify HTTP credentials only through `resolve_context_token_from_bearer` or `resolve_browser_session`. Do not fall back from a presented header to a session.
+- Write CLI `--json` output through `emit_json`.
+- Open SQLite connections with `autocommit=True` and write each operation as one statement. Do not add manual commit or rollback recovery.
+- Add an external script to `PINNED_SCRIPTS` with its digest before a template uses it.
 
 ## Routes
 

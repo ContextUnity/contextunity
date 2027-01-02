@@ -120,7 +120,7 @@ Read by `SharedConfig` and by
 | `CU_BRAIN_GRPC_URL` | `localhost:50051` | Services, SDK, CLI, Forge | Brain endpoint. |
 | `CU_WORKER_GRPC_URL` | `localhost:50052` | Services, SDK | Worker endpoint. |
 | `CU_SHIELD_GRPC_URL` | empty | Services, SDK, Forge | Shield endpoint. Empty disables Shield authority; signing falls back to HMAC with `CU_PLATFORM_SECRET`. |
-| `REDIS_ENABLED` | `true` | All services | Redis connectivity for discovery, registration state, and caching. |
+| `REDIS_ENABLED` | `true` | All services | Redis connectivity for token revocation checks, discovery, registration state, and caching. |
 | `REDIS_URL` | `redis://localhost:6379/0` | All services | Redis URL; `rediss://` enables TLS, `unix://` is accepted. |
 | `CU_FEDERATED_DELIVERY_RESUME_WINDOW_SECONDS` | `300` | SDK | Project-side federated tool stream resume window. |
 | `CU_FEDERATED_DELIVERY_MAX_CACHE_ENTRIES` | `1024` | SDK | Project-side delivery cache bound. |

@@ -362,14 +362,17 @@ rules:
                 assert json.dumps({"a": 1})[:1] == "{"
 
   - id: AUDIT-CLI-NO-RICH-CONSOLE-PRINT-JSON-DUMPS
-    severity: warn
+    severity: error
     kind: ast_pattern
     from:
       zones: [forge]
       languages: ["python"]
-    ast_pattern: "console.print(json.dumps($$$ARGS))"
-    message: "Passing json.dumps(...) to Rich console.print(...) interprets Rich markup brackets and wraps long strings with literal newlines, corrupting machine-readable JSON"
-    fix: "Write serialized JSON directly to stdout (sys.stdout.write / typer.echo) or use console.print_json(data=...) without markup or wrapping."
+    ast_pattern:
+      any_of:
+        - "console.print(json.dumps($$$ARGS))"
+        - "console.print(json_dumps($$$ARGS))"
+    message: "Passing serialized JSON to Rich console.print(...) interprets Rich markup brackets and wraps long strings with literal newlines, corrupting machine-readable JSON"
+    fix: "Call emit_json(payload) from contextunity.forge.cli._output."
     examples:
       fail:
         - name: rich_console_print_json_dumps
@@ -380,6 +383,14 @@ rules:
             console = Console()
             def emit(payload: dict[str, object]) -> None:
                 console.print(json.dumps(payload, indent=2))
+        - name: rich_console_print_core_json_dumps
+          path: services/forge/src/contextunity/forge/cli/example_traces.py
+          code: |
+            from contextunity.core.parsing import json_dumps
+            from rich.console import Console
+            console = Console()
+            def emit(payload: dict[str, object]) -> None:
+                console.print(json_dumps(payload, indent=2))
       pass:
         - name: raw_stdout_json_write
           path: services/forge/src/contextunity/forge/cli/example_traces.py
@@ -519,8 +530,56 @@ rules:
             def fmt(ts: datetime) -> str:
                 return ts.strftime("%H:%M")
 
+  # Forge has one SQLite store it writes to: dashboard/host.py. store/agents.py has no production
+  # writer and is deleted by F-001, so it is excluded instead of migrated.
+  - id: ARCH-FORGE-SQLITE-AUTOCOMMIT
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [forge]
+      exclude_paths:
+        - "services/forge/src/contextunity/forge/store/agents.py"
+      languages: ["python"]
+    ast_pattern:
+      any_of:
+        - "sqlite3.connect($$$ARGS)"
+      not:
+        any_of:
+          - "sqlite3.connect($$$ARGS, autocommit=True)"
+          - "sqlite3.connect($$$ARGS, autocommit=True, $$$REST)"
+    message: "A shared SQLite connection in implicit-transaction mode keeps a failed COMMIT open, and the next write commits it"
+    fix: "Open the connection with autocommit=True and write each operation as one statement, as SqlitePrefs does."
+    examples:
+      fail:
+        - name: implicit_transaction_connection
+          path: services/forge/src/contextunity/forge/dashboard/example_store.py
+          code: |
+            import sqlite3
+            def connect(path: str) -> sqlite3.Connection:
+                return sqlite3.connect(path, check_same_thread=False)
+      pass:
+        - name: autocommit_connection
+          path: services/forge/src/contextunity/forge/dashboard/example_store.py
+          code: |
+            import sqlite3
+            def connect(path: str) -> sqlite3.Connection:
+                return sqlite3.connect(path, check_same_thread=False, autocommit=True)
+        - name: autocommit_before_other_arguments
+          path: services/forge/src/contextunity/forge/dashboard/example_store.py
+          code: |
+            import sqlite3
+            def connect(path: str) -> sqlite3.Connection:
+                return sqlite3.connect(path, autocommit=True, check_same_thread=False)
+      skip:
+        - name: test_connections_are_out_of_scope
+          path: services/forge/tests/dashboard/test_example_store.py
+          code: |
+            import sqlite3
+            def reader(path: str) -> sqlite3.Connection:
+                return sqlite3.connect(path, timeout=0)
+
   - id: AUDIT-FORGE-CHART-NO-HARDCODED-ZERO-OUTCOMES
-    severity: warn
+    severity: error
     kind: ast_pattern
     from:
       paths:
@@ -558,7 +617,7 @@ rules:
   # 2. Security & Credential Boundary Ratchets
   # ---------------------------------------------------------------------------
   - id: AUDIT-SEC-FORGE-AUTH-SINGLE-VERIFIER
-    severity: warn
+    severity: error
     kind: ast_pattern
     from:
       zones: [forge]
@@ -567,8 +626,8 @@ rules:
       any_of:
         - "extract_and_verify_token_from_http_request($$$ARGS)"
         - "verify_token_string($$$ARGS)"
-    message: "Forge HTTP auth must not call sync non-revocation token helpers directly; route through one async verifier enforcing is_token_revoked and project binding"
-    fix: "Verify Forge tokens through a single async Forge auth verifier that checks is_token_revoked, project binding, and exact matched token string."
+    message: "Forge HTTP auth must not call sync non-revocation token helpers directly; they skip the revocation and project-binding checks"
+    fix: "Await resolve_context_token_from_bearer, or resolve_browser_session for a browser session, from contextunity.forge.auth.operator_bearer."
     examples:
       fail:
         - name: sync_http_token_helper_in_forge

@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from contextunity.core.config.models import RedisConfig
 from fakeredis import FakeServer
 from fakeredis.aioredis import FakeRedis
 
@@ -70,7 +71,7 @@ def forge_revocation_redis(monkeypatch: pytest.MonkeyPatch) -> FakeServer:
     server = FakeServer()
 
     def from_url(url: str, **_options: object) -> FakeRedis:
-        if not url.startswith("redis://localhost:6379"):
+        if url != RedisConfig().url:
             raise ConnectionError(f"Redis is offline in Forge tests: {url}")
         return FakeRedis(server=server, decode_responses=True)
 

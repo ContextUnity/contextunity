@@ -5,9 +5,14 @@ from __future__ import annotations
 import hmac
 import secrets
 from collections.abc import Mapping
+from html.parser import HTMLParser
 from http.cookies import SimpleCookie
 from types import MappingProxyType
+from typing import override
+from urllib.parse import urlsplit
 
+from contextunity.core.parsing import json_dumps, json_loads
+from contextunity.core.types import is_json_dict
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartException
@@ -36,6 +41,14 @@ PINNED_SCRIPTS: Mapping[str, str] = MappingProxyType(
             "sha384-BQKzmHvQLMCAnL3UtDBA1Al5tFjsCz1wrMlIUA1wkzo14DYkRWjywW+p9pCj0cwd"
         ),
     }
+)
+# GridViewSpec browser code inserts a script tag without a digest for each of these URLs.
+_GRID_SCRIPT_KEYS = (
+    "chartsCdn",
+    "agGridCdn",
+    "chartsPlugin",
+    "agGridPlugin",
+    "filterWorkspacePlugin",
 )
 _CSP_STATIC_DIRECTIVES = (
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
@@ -77,14 +90,58 @@ def _content_security_policy(nonce: str) -> str:
     return f"default-src 'self'; script-src {script_src}; {_CSP_STATIC_DIRECTIVES}"
 
 
+class _ScriptScan(HTMLParser):
+    """Collect the pinned script URLs and the GridViewSpec runtime config of a document."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.pinned: set[str] = set()
+        self.grid_config: str = ""
+        self._in_grid_config: bool = False
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = dict(attrs)
+        self._in_grid_config = tag == "script" and values.get("id") == "grid-view-config"
+        src = values.get("src") or ""
+        pinned = (src, values.get("integrity")) in PINNED_SCRIPTS.items()
+        if tag == "script" and pinned and values.get("crossorigin") == "anonymous":
+            self.pinned.add(src)
+
+    @override
+    def handle_data(self, data: str) -> None:
+        if self._in_grid_config:
+            self.grid_config += data
+
+    @override
+    def handle_endtag(self, tag: str) -> None:
+        self._in_grid_config = False
+
+
 def pin_script_integrity(html: str) -> str:
-    """Add the pinned SRI digest to the bare catalog script tags that grid-view-spec writes."""
+    """Make every external script of a GridViewSpec page load with its pinned SRI digest.
+
+    Bare catalog tags get the digest. The runtime config keeps an external script URL only when
+    a pinned tag on the same page loads it, because the browser code reuses that tag.
+    """
     for url, digest in PINNED_SCRIPTS.items():
         html = html.replace(
             f'<script src="{url}"></script>',
             f'<script src="{url}" integrity="{digest}" crossorigin="anonymous"></script>',
         )
-    return html
+    scan = _ScriptScan()
+    scan.feed(html)
+    config = json_loads(scan.grid_config) if scan.grid_config else None
+    if not is_json_dict(config):  # the browser code then finds no script URL to load
+        return html
+    for key in _GRID_SCRIPT_KEYS:
+        url = config.get(key)
+        if isinstance(url, str) and urlsplit(url).netloc and url not in scan.pinned:
+            config[key] = ""
+    safe = json_dumps(config, ensure_ascii=False)
+    for char, escape in (("&", "\\u0026"), ("<", "\\u003c"), (">", "\\u003e")):
+        safe = safe.replace(char, escape)
+    return html.replace(scan.grid_config, safe)
 
 
 def _csrf_cookie(token: str | None, *, secure: bool) -> str:

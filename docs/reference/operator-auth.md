@@ -197,11 +197,28 @@ non-loopback.
 Forge does **not** read `credentials.json` or mint tokens. In local HMAC mode it
 requires the CLI-owned launcher plus `CU_PLATFORM_SECRET` to verify the
 presented CLI bearer; remote Shield sessions use Shield project keys. The
-dashboard accepts an explicit `/login/` bearer or an `Authorization` header.
-An ambient process bearer never opens or refreshes a browser session.
+dashboard accepts an explicit `/login/` bearer, an `Authorization: Bearer`
+header, or an `X-Context-Token` header. An ambient process bearer never opens or
+refreshes a browser session.
+
+A credential header takes precedence over a browser session. Send exactly one:
+a malformed, repeated, expired, or revoked header credential gets `401`, even
+when the browser session is valid.
+
+Forge rejects a token without a finite `exp_unix`, and checks revocation on
+login and on every authenticated request. A token that needs a
+[revocation check](../architecture/security-model.md#revocation-vs-key-resolution)
+is rejected while Redis is enabled but unreachable, so login fails until Redis
+is back. Local mode skips the check when `REDIS_ENABLED=false` or `REDIS_URL` is
+empty; outside local mode, both settings reject the token.
+
+`GET`, `HEAD`, `OPTIONS`, and `TRACE` requests need `admin:read`. Every other
+method needs `admin:write`, except `/grid/preferences/`, which saves the
+caller's own grid views and needs `admin:read`.
+
 Every unsafe request (including `/login/` and `POST`-only `/logout/`) must carry
 the session CSRF token as the `csrf_token` form field or `X-CSRFToken` header;
-`Authorization` headers do not exempt a request. HTML responses carry a
+credential headers do not exempt a request. HTML responses carry a
 nonce-based `Content-Security-Policy`.
 
 | Variable | Role |

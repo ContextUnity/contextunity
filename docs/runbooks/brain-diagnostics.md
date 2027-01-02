@@ -89,8 +89,9 @@ contextunity-forge debug-case <case-uuid> --tenant <tenant> --history-limit 20 -
 
 List DebugCases with `contextunity debug cases`. The `contextunity-forge`
 entrypoint dispatches only its registered operational subcommands
-(`status`, `traces`, `debug-case`, `fault-spool-status`, `fault-spool-records`,
-`memory`, `conversations`); any other argument starts the Forge HTTP server.
+(`status`, `traces`, `debug-cases`, `debug-case`, `fault-spool-status`,
+`fault-spool-records`, `memory`, `conversations`); any other argument starts the
+Forge HTTP server.
 
 Forge dashboard Trace detail links to the distinct tenant-scoped DebugCase view,
 and DebugCase occurrences link back by typed Trace references. Brain validates

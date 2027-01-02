@@ -75,7 +75,7 @@ ContextUnity distinguishes **three auth paths**. Do not conflate them.
 | Path | Mechanism | Allowed in |
 |------|-----------|------------|
 | **Bootstrap project auth** | `AuthBackend.get_auth_metadata` and `TokenBuilder.mint_root` | SDK clients that bootstrap before making service calls |
-| **Verified caller token** | `extract_and_verify_token_from_http_request` or `extract_and_verify_token_from_grpc_metadata` | Authenticated HTTP and gRPC handlers |
+| **Verified caller token** | `extract_and_verify_token_from_http_request` or `extract_and_verify_token_from_grpc_metadata`; Forge uses [`resolve_context_token_from_bearer`](../../services/forge/src/contextunity/forge/auth/operator_bearer.py), which also checks project binding and revocation | Authenticated HTTP and gRPC handlers |
 | **Platform service identity** | `get_brain_service_token` applies the service permission map | Router, Worker, and Commerce calls to Brain |
 
 ### Token minting boundaries
@@ -159,8 +159,9 @@ helper also rejects an expired `request.context_token`. Only
 distinct `token expired` denial.
 
 These helpers do not check revocation. Revocation is enforced by
-`ServicePermissionInterceptor` through `is_token_revoked`, and by Shield
-`IssueSessionToken` for a renewing parent session token. A handler that verifies
+`ServicePermissionInterceptor` and the Forge HTTP verifier through
+`is_token_revoked`, and by Shield `IssueSessionToken` for a renewing parent
+session token. A handler that verifies
 a token only through a synchronous helper accepts a revoked but unexpired token.
 
 ### Shield policy administration

@@ -126,6 +126,7 @@ with project_auth(project_id="ext-proj", secret="test-secret") as tokens:
 - ❌ **NEVER** leave `duplicates`, `dead_tails`, `phantom_tested` dead code, or `syntax.weakened_assertion` regressions unaddressed before submitting `build` or passing `review`.
 - ❌ **NEVER** mix `@override_settings` decorators with pytest's `settings` fixture in Django tests (use `with override_settings(...):`).
 - ❌ **NEVER** add standalone bug-fix tests during review closure when adding one row to an existing contract matrix covers the missing boundary.
+- ❌ **NEVER** replace an existing expectation in a matrix row to add a new one; assert both.
 
 ## Mutation Proof (Build Self-Check & Review Gate)
 
@@ -134,6 +135,8 @@ A test proves a rule **only when it fails after the rule is broken**. Reading a 
 ### Builder Self-Check (`tasks.build`)
 Before submitting `build`, for every material `AC-*`, security guard, tenant/project check, or fail-closed branch added or modified:
 - Temporarily break the production guard (smallest single-line inversion/removal), run the single narrowest pytest target (`pytest <path>::<test> -q --tb=line`), confirm the named test **fails**, and restore the original file cleanly (copy-aside + `sha256sum` match).
+- For a rule that selects one of several credential or state sources, cross each selected source with every state of the others (absent, valid, revoked, expired), and assert that the unselected source is neither used nor changed.
+- For a write under a lock or transaction, fail or interrupt each step (`execute`, `commit`, `rollback`, `close`) and assert persisted state from an independent connection.
 
 ### Mandatory Reviewer Mutation Proof (`tasks.impl_review`)
 The `impl_reviewer` runs this check directly during `impl_review`:

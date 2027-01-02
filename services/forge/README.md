@@ -25,7 +25,8 @@ contextunity local up    # sets bearer + local HMAC verifier env for Forge backg
 ```
 
 Open `/login/` and paste the operator bearer to start a browser session. The
-process bearer never authenticates an unauthenticated HTTP request.
+process bearer never authenticates an unauthenticated HTTP request. API clients
+send the bearer in one `Authorization: Bearer` or `X-Context-Token` header.
 
 Standalone — see [docs/reference/operator-auth.md](../../docs/reference/operator-auth.md) and
 `services/forge/.env.example`.
@@ -47,8 +48,7 @@ Build context: repo root (`.`). Image copies `packages/core` + `services/forge` 
 
 ```bash
 export CU_PLATFORM_SECRET=...
-export CU_FORGE_BOOTSTRAP_BEARER=...
-docker compose up -d forge
+docker compose --env-file infrastructure/docker/local-dev.env up -d forge
 ```
 
 Dashboard: `http://127.0.0.1:8300/`

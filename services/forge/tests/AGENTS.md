@@ -18,6 +18,9 @@ CLI/process module with `integration`. Mark every PostgreSQL module with
 
 ## Fixtures And Cleanup
 
+- Use the autouse `forge_revocation_redis` fixture to revoke tokens or to take
+  Redis offline. It serves only the default Redis URL. Do not patch
+  `is_token_revoked` or the Forge verifier.
 - Use package-qualified imports for Forge support modules when a test is outside
   `services/forge/tests`.
 - Keep real gRPC servers on `127.0.0.1:0` and stop them in `finally` blocks.

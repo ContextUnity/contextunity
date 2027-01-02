@@ -245,8 +245,9 @@ lint_guard:
 finding_id: U2-008
 category: security
 severity: high
-status: active
+status: completed
 discovered_at: "2026-12-31"
+verified_in: "F-003 (f16624b5): one async verifier covers headers, login and browser sessions with revocation, project binding and exact-token binding, verified by test_forge_auth_hardening.py (0 hits on AUDIT-SEC-FORGE-AUTH-SINGLE-VERIFIER)."
 owner_spec: F-003
 owner_task: forge-http-auth-revocation-and-sri
 affected_paths:
@@ -421,8 +422,9 @@ lint_guard:
 finding_id: U2-014
 category: security
 severity: medium
-status: active
+status: completed
 discovered_at: "2026-12-31"
+verified_in: "F-003 (f16624b5, 25761a1e): every external script tag carries a catalog sha384 digest and pin_script_integrity clears unpinned loader URLs from grid-view-config, verified by the HTML-parser census in test_forge_auth_hardening.py."
 owner_spec: F-003
 owner_task: forge-http-auth-revocation-and-sri
 affected_paths:
@@ -1523,8 +1525,9 @@ lint_guard:
 finding_id: U2-050
 category: correctness
 severity: medium
-status: active
+status: completed
 discovered_at: "2026-12-31"
+verified_in: "F-003 (4f25e7af): SqlitePrefs uses a locked autocommit connection, so a failed save leaves no pending write, verified by the SQLITE_BUSY reopen proof in test_prefs_and_charts_honesty.py (0 hits on ARCH-FORGE-SQLITE-AUTOCOMMIT)."
 owner_spec: F-003
 owner_task: forge-prefs-rollback-and-honest-charts
 affected_paths:
@@ -1540,8 +1543,10 @@ locations:
 summary: "In rollback-journal mode a second connection holding a read transaction can make COMMIT return SQLITE_BUSY. The shared connection keeps the failed write transaction open. A later successful save commits the earlier failed save too."
 remediation: "Rollback failed writes before releasing the lock and reusing the connection."
 lint_guard:
-  kind: not_lintable
-  detail: "SQLite transaction rollback behavior after SQLITE_BUSY commit failure requires an integration test holding a read lock across commit failure and asserting isolation on the next save."
+  kind: rule
+  rules:
+    - ARCH-FORGE-SQLITE-AUTOCOMMIT
+  detail: "Partial coverage: ARCH-FORGE-SQLITE-AUTOCOMMIT rejects implicit-transaction SQLite connections in Forge; services/forge/tests/dashboard/test_prefs_and_charts_honesty.py proves isolation after SQLITE_BUSY."
 ```
 
 ### finding: brain-server-unclosed-postgres-pool-and-unlocked-lazy-pool-init
@@ -2518,8 +2523,9 @@ lint_guard:
 finding_id: U2-077
 category: ux_parity
 severity: medium
-status: active
+status: completed
 discovered_at: "2026-12-31"
+verified_in: "F-003 (bb583c56, 25761a1e): all 8 Forge CLI commands write raw JSON to stdout through the shipped entrypoint, verified byte-exact by test_forge_cli_json.py (0 hits on AUDIT-CLI-NO-RICH-CONSOLE-PRINT-JSON-DUMPS)."
 owner_spec: F-003
 owner_task: forge-cli-raw-json-output
 affected_paths:
@@ -2546,7 +2552,7 @@ lint_guard:
   kind: rule
   rules:
     - AUDIT-CLI-NO-RICH-CONSOLE-PRINT-JSON-DUMPS
-  detail: "Enforced at warn severity by AUDIT-CLI-NO-RICH-CONSOLE-PRINT-JSON-DUMPS in .acdd/lint/rules-audit.yaml."
+  detail: "Enforced at error severity by AUDIT-CLI-NO-RICH-CONSOLE-PRINT-JSON-DUMPS in .acdd/lint/rules-audit.yaml."
 ```
 
 ### finding: postgres-trace-pagination-ties

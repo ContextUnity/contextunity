@@ -3,23 +3,28 @@
 from __future__ import annotations
 
 import base64
-import re
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Generator
 from dataclasses import replace
+from html.parser import HTMLParser
 from pathlib import Path
+from typing import override
+from unittest.mock import AsyncMock
+from urllib.parse import urlsplit
 
 import pytest
 from contextunity.core.config import SharedSecurityConfig, reset_core_config
 from contextunity.core.config.models import RedisConfig
 from contextunity.core.ed25519 import Ed25519Backend
+from contextunity.core.parsing import json_dumps, json_loads
 from contextunity.core.permissions import Permissions
 from contextunity.core.security.backend_resolver import cache_session_verifier
 from contextunity.core.signing import HmacBackend, reset_signing_backend
 from contextunity.core.token_utils import serialize_token
 from contextunity.core.token_utils.identity import TokenKind
 from contextunity.core.tokens import ContextToken, PlatformBound, ProjectBound, TokenBuilder
+from contextunity.core.types import is_json_dict
 from fakeredis import FakeServer, FakeStrictRedis
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -36,7 +41,7 @@ from contextunity.forge.auth.middleware import ForgeAuthMiddleware
 from contextunity.forge.auth.operator_bearer import resolve_operator_bearer_string
 from contextunity.forge.auth.session_keys import SESSION_AUTH_KEY, SESSION_ID_KEY
 from contextunity.forge.auth.session_store import get_forge_session_store, reset_forge_session_store
-from contextunity.forge.auth.web_security import PINNED_SCRIPTS
+from contextunity.forge.auth.web_security import PINNED_SCRIPTS, pin_script_integrity
 from contextunity.forge.config import ForgeConfig, reset_config, set_config
 from contextunity.forge.dashboard.jinja_env import TEMPLATES_DIR
 
@@ -260,6 +265,7 @@ _REVOKED = {_REVOKED_KEY: "1"}
         (_config(local=False), _PLATFORM, {}, True),
         (_config(local=False, redis=""), _PLATFORM, {}, False),
         (_config(redis="redis://revocation.test:6379/0"), _PLATFORM, {}, False),
+        (_config(redis=f"{_REDIS_URL}?db=1"), _PLATFORM, {}, False),
         (_config(shield=True), _PLATFORM, {}, True),
         (_PRODUCTION_SHIELD, _PLATFORM, {}, False),
         (_config(), replace(_PLATFORM, project_binding=None), {}, False),
@@ -408,41 +414,112 @@ def test_explicit_write_path_overrides_the_preference_exception() -> None:
     assert response.status_code == 403
 
 
-_SCRIPT_TAG = re.compile(r"<script\b[^>]*\bsrc=\"((?:https?:)?//[^\"]+)\"[^>]*>")
+class _ScriptCensus(HTMLParser):
+    """Require a catalog pin on every external script of ``html``; keep its runtime config."""
+
+    def __init__(self, html: str) -> None:
+        super().__init__()
+        self.urls: set[str] = set()
+        self.config: str = ""
+        self._element: str | None = None
+        self.feed(html)
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = dict(attrs)
+        self._element = values.get("id")
+        url = values.get("src") or ""
+        if tag == "script" and urlsplit(url).netloc:
+            assert values.get("integrity") == PINNED_SCRIPTS.get(url, "a catalog digest")
+            assert values.get("crossorigin") == "anonymous"
+            self.urls.add(url)
+
+    @override
+    def handle_data(self, data: str) -> None:
+        if self._element == "grid-view-config":
+            self.config += data.strip()
 
 
-def _assert_scripts_pinned(html: str, allowed: set[str]) -> set[str]:
-    """Check every external script tag of ``html`` and return the URLs."""
-    urls: set[str] = set()
-    for tag in _SCRIPT_TAG.finditer(html):
-        url = tag[1]
-        assert url in allowed
-        assert f'integrity="{PINNED_SCRIPTS[url]}"' in tag[0]
-        assert 'crossorigin="anonymous"' in tag[0]
-        urls.add(url)
-    return urls
+_HTMX, _ECHARTS = PINNED_SCRIPTS
+_PIN = f"integrity='{PINNED_SCRIPTS[_ECHARTS]}' crossorigin=anonymous"
+_PINNED_TAG = f"<SCRIPT {_PIN} SRC='{_ECHARTS}'></SCRIPT>"
+_UNPINNED_TAGS = (
+    f"<script src='{_ECHARTS}'></script>",
+    f"<script src={_ECHARTS}></script>",
+    f"<SCRIPT SRC='{_ECHARTS}'></SCRIPT>",
+    f"<script {_PIN} src='{_ECHARTS.removeprefix('https:')}'></script>",
+    f"<script {_PIN} src='{_HTMX}'></script>",
+    f"<script {_PIN} src='//cdn.test/a.js'></script>",
+    _PINNED_TAG.replace("integrity", "data-integrity"),
+    _PINNED_TAG.replace("crossorigin", "data-crossorigin"),
+)
+_BUNDLES = ("chartsCdn", "agGridCdn", "chartsPlugin", "agGridPlugin", "filterWorkspacePlugin")
 
 
+@pytest.mark.parametrize("tag", _UNPINNED_TAGS)
+def test_script_census_rejects_every_unpinned_spelling(tag: str) -> None:
+    assert _ScriptCensus(_PINNED_TAG).urls == {_ECHARTS}
+    with pytest.raises(AssertionError):
+        _ = _ScriptCensus(tag)
+
+
+@pytest.mark.parametrize(
+    ("tag", "kept"),
+    [
+        ("", ""),
+        *((tag, "") for tag in _UNPINNED_TAGS),
+        (_PINNED_TAG.replace("SCRIPT", "img"), ""),
+        (_PINNED_TAG, _ECHARTS),
+        (f'<script src="{_ECHARTS}"></script>', _ECHARTS),  # the package writes this tag
+    ],
+)
+def test_runtime_config_keeps_only_pinned_external_scripts(tag: str, kept: str) -> None:
+    def page(url: str) -> str:
+        other = {"i18n": "<é&>", "css": "//cdn.test/a.css"}
+        config = json_dumps(dict.fromkeys(_BUNDLES, url) | other, ensure_ascii=False)
+        for char in "<>&":
+            config = config.replace(char, f"\\u{ord(char):04x}")
+        return f"<p id='grid-view-config'>a</p><script id='grid-view-config'>{config}</script>{tag}"
+
+    for url, left in ((_ECHARTS, kept), ("//cdn.test/a.js", ""), ("/a.js", "/a.js")):
+        assert pin_script_integrity(page(url)).startswith(page(left).removesuffix(tag))
+    for config in ("", "[]", '{"chartsCdn":1}'):
+        html = f"<script id='grid-view-config'>{config}</script>"
+        assert pin_script_integrity(html) == html
+
+
+@pytest.mark.usefixtures("offline_dashboard_clients")
 def test_external_scripts_are_pinned_in_templates_and_rendered_pages(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def index_context(*, tenant_id: str) -> dict[str, object]:
-        del tenant_id
-        return {"total_agents": 0, "traces_per_hour_json": '[{"hour": "10:00", "count": 1}]'}
-
-    monkeypatch.setattr("contextunity.forge.dashboard.routes.index_context", index_context)
-    catalog = set(PINNED_SCRIPTS)
-    htmx, echarts = PINNED_SCRIPTS
-    sources = "".join(path.read_text() for path in TEMPLATES_DIR.rglob("*.html"))
-    assert _assert_scripts_pinned(sources, catalog) == catalog
+    templates = [_ScriptCensus(path.read_text()).urls for path in TEMPLATES_DIR.rglob("*.html")]
+    assert set().union(*templates) == set(PINNED_SCRIPTS)
 
     client = _client()
     client.headers["X-Context-Token"] = _platform_bearer(Permissions.ADMIN_ALL)
-    for path, expected in (
-        ("/login/", {htmx}),
-        ("/", {htmx, echarts}),  # the package writes this ECharts tag
-        ("/agents/hierarchy/", {htmx, echarts}),
-    ):
+
+    def census(path: str) -> _ScriptCensus:
         page = client.get(path)
+        assert page.status_code == 200
         script_src = page.headers["content-security-policy"].partition("script-src ")[2]
-        assert _assert_scripts_pinned(page.text, set(script_src.split(";")[0].split())) == expected
+        found = _ScriptCensus(page.text)
+        assert found.urls <= set(script_src.partition(";")[0].split())
+        return found
+
+    login = census("/login/")
+    assert (login.urls, login.config) == ({_HTMX}, "")
+    for path, traces, charts in (
+        ("/", '[{"hour": "10:00", "count": 1}]', _ECHARTS),  # the package writes this ECharts tag
+        ("/agents/hierarchy/", "[]", _ECHARTS),
+        ("/", "[]", ""),
+        ("/agents/", "[]", ""),
+    ):
+        index = AsyncMock(return_value={"total_agents": 0, "traces_per_hour_json": traces})
+        monkeypatch.setattr("contextunity.forge.dashboard.routes.index_context", index)
+        found = census(path)
+        assert found.urls == {_HTMX, charts} - {""}
+        config = json_loads(found.config)
+        assert is_json_dict(config)
+        bundles = [str(config[key]) for key in _BUNDLES]
+        assert bundles[0] == charts
+        assert all(url.startswith("/grid/static/") for url in bundles[1:])

@@ -8,17 +8,22 @@ from contextunity.core.exceptions import ConfigurationError
 
 from .config import get_config, resolve_http_posture
 
-_CLI_SUBCOMMANDS = frozenset(
-    {
-        "status",
-        "traces",
-        "debug-case",
-        "fault-spool-status",
-        "fault-spool-records",
-        "memory",
-        "conversations",
+
+def _cli_subcommands() -> set[str | None]:
+    """Return the command and group names registered on the Forge Typer application."""
+    from typer.main import get_command_name
+
+    from contextunity.forge.cli.app import app as cli_app
+
+    commands = {
+        info.name or (info.callback and get_command_name(info.callback.__name__))
+        for info in cli_app.registered_commands
     }
-)
+    groups = {
+        group.name or (group.typer_instance and group.typer_instance.info.name)
+        for group in cli_app.registered_groups
+    }
+    return commands | groups
 
 
 def _run_http() -> None:
@@ -51,11 +56,9 @@ def main() -> None:
     Raises:
         SystemExit: Forge configuration is invalid or refuses the HTTP serving posture.
     """
-    if len(sys.argv) > 1:
-        sub = sys.argv[1]
-        if sub in _CLI_SUBCOMMANDS:
-            _run_cli()
-            return
+    if len(sys.argv) > 1 and sys.argv[1] in _cli_subcommands():
+        _run_cli()
+        return
     _run_http()
 
 
