@@ -61,25 +61,21 @@ agents:
     guidance: "Launch via `(cd <worktree> && agy --model gemini-helium-medium --dangerously-skip-permissions -p='<prompt>')` (fallback `gemini-4-neon-medium`). Empirically verify every task's real footprint before approving `max_net_loc`: run one batched measurement over each task's `scope:` (`acdd lint`, `acdd search`, `code_map_impact` on touched public symbols) instead of trusting prose estimates. Reject and require splitting whenever a task without `subtasks` targets >15-20 files or exceeds a ~400-500 LOC budget."
   builder:
     mode: subagent
-    reuse: on_reject
+    reuse: never
     models:
       - claude-opus-5-6:medium
       - gemini-4-neon-high
-    guidance: "Implement the accepted slice minimally within `admitted_scope` along with focused behavioral seam tests using `claude-opus-5-6` at `medium` effort (via `(cd <worktree> && claude -p --model claude-opus-5-6 --effort medium --dangerously-skip-permissions '<prompt>')` or native Claude subagent); `builder_tier` does not change the model and `gemini-4-neon-high` is an availability fallback only. Follow `TESTS.md` and `test-suite-rules`: enter through real production seams/harnesses, consolidate homogeneous cases into `@pytest.mark.parametrize` matrices, reuse shared `_factories/` / `contextunity.core.testing`, forbid wall-clock upper bounds, and confirm by self-mutation that every new security or fail-closed guard test fails when the guard is broken (restoring cleanly via copy-aside + `sha256sum`, never `git checkout`/`restore`). Never self-approve `max_net_loc` overrides (`BUDGET_OVERRIDE` requires supervisor/coordinator/operator)."
-  arch_reviewer:
-    mode: subagent
-    reuse: never
-    models:
-      - gemini-helium-medium
-      - gemini-4-neon-medium
-    guidance: "Launch via `(cd <worktree> && agy --model gemini-helium-medium --dangerously-skip-permissions -p='<prompt>')` (fallback `gemini-4-neon-medium`). Run FIRST right after build (before impl_review). Delta-only fast-pass: when `arch_review` has already passed earlier on this task (`rev > 1` after an `impl_review` reject), inspect ONLY the diff since the previous accepted `arch_review` tree (`git diff <prev_arch_tree>..HEAD`); if changes stay strictly inside existing modules/seams with no new files/modules, public API shifts, new cross-layer imports, or edits to `pyproject.toml`/`AGENTS.md`/`.acdd/lint/`, verify `lint.lint` is clean and fast-pass without re-auditing the whole task. On rev 1 or any structural diff, audit ONLY architecture quality, domain cohesion, layer boundaries, single-owner seams (`INV-SINGLE-OWNER`), typed contracts (zero `Any`/`cast()`, hardened Pydantic boundary models), ADR compliance, subtree `AGENTS.md` co-evolution, and lint zone preservation. Do NOT duplicate `impl_review`'s line-by-line correctness audit. If architecture is sound and you spot only a tiny local non-architectural polish item, pass `arch_review` and post a concise note on `blackboard` (`topic: notes`) so `impl_review` can bundle it into `minor_defect -> quick_fix -> impl_review -> deliver`."
+    guidance: "Implement the accepted slice minimally within `admitted_scope` along with focused behavioral seam tests using `claude-opus-5-6` at `medium` effort (via `(cd <worktree> && claude -p --model claude-opus-5-6 --effort medium --dangerously-skip-permissions '<prompt>')` or native Claude subagent); `builder_tier` does not change the model and `gemini-4-neon-high` is an availability fallback only. On rejection, start a fresh clean-room builder with `ClaimResp.unresolved_findings`, blackboard history, and the live worktree diff. Follow `TESTS.md` and `test-suite-rules`: enter through real production seams/harnesses, consolidate homogeneous cases into `@pytest.mark.parametrize` matrices, reuse shared `_factories/` / `contextunity.core.testing`, forbid wall-clock upper bounds, and confirm by self-mutation that every new security or fail-closed guard test fails when the guard is broken (restoring cleanly via copy-aside + `sha256sum`, never `git checkout`/`restore`). Never self-approve `max_net_loc` overrides (`BUDGET_OVERRIDE` requires supervisor/coordinator/operator)."
   impl_reviewer:
     mode: subagent
-    reuse: never
+    reuse:
+      policy: on_reject
+      max_reuses: 1
+      max_context_tokens: 80000
     models:
       - openai-codex/gpt-6.2-sol
       - gemini-4-neon-high
-    guidance: "Launch via `omp -p --model openai-codex/gpt-6.2-sol --thinking high --no-session --no-lsp --only-mcp contextunity-acdd --tools read,bash --cwd <worktree>` (read-only; fallback to `gemini-4-neon-high`). Run AFTER `arch_review` has passed (or immediately after `quick_fix` for delta-verify). On re-review immediately after `quick_fix`, fast-verify ONLY the `quick_fix` diff against the prior `impl_review` tree and confirm 1-to-1 closure of cited `minor_defect` findings before passing to `deliver`. On rev 1 or after `build`, inspect diffs via `acdd_read(mode=\"delta\", worktree=...)` and `code_map_impact` rather than re-reading whole files. Check `blackboard` (`topic: notes`) for minor local polish items handed off from `arch_review` and fold verified ones together with your own small local findings into one `minor_defect -> quick_fix -> impl_review` pass ONLY when the combined fix fits within `quick_fix` bounds (`<= 50` changed lines, no new files); otherwise reject with `defect` (`-> build`). Audit implementation correctness contours (`paths`, `claims`, `concurrency`), run `code_map_query` (`duplicates`, `dead_tails`), and run the Mandatory Reviewer Mutation Proof procedure from `TESTS.md` (4-8 targeted single-rule mutations against scoped pytest, copy-aside/restore with `sha256sum` verification, never `git checkout`/`restore`/`stash`; a surviving mutation is a blocking finding)."
+    guidance: "Launch via `omp -p --model openai-codex/gpt-6.2-sol --thinking high --no-session --no-lsp --only-mcp contextunity-acdd --tools read,bash --cwd <worktree>` (read-only; fallback to `gemini-4-neon-high`). Run right after `build` (or immediately after `quick_fix` for delta-verify). On re-review immediately after `quick_fix`, fast-verify ONLY the `quick_fix` diff against the prior `impl_review` tree and confirm 1-to-1 closure of cited `minor_defect` findings before passing to `deliver`. On rev 1 or after `build`, inspect diffs via `acdd_read(mode=\"delta\", worktree=...)` and `code_map_impact` rather than re-reading whole files. Audit all 6 contours in one pass: (1) architecture quality, domain cohesion, layer boundaries, single-owner seams (`INV-SINGLE-OWNER`), typed contracts (zero `Any`/`cast()`, hardened Pydantic boundary models), ADR compliance, subtree `AGENTS.md` co-evolution, and lint zone preservation; (2) correctness, edge cases, 1-to-1 `Default-FAIL` verification of every blueprint `verification_checks` item, and at least one live runtime/CLI/MCP smoke probe when touching runtime surfaces (cleaning up any temp files so `TreeOid` stays immutable); (3) `code_map_query` (`duplicates`, `dead_tails`) and the Mandatory Reviewer Mutation Proof procedure from `TESTS.md` (4-8 targeted single-rule mutations against scoped pytest, copy-aside/restore with `sha256sum` verification, never `git checkout`/`restore`/`stash`; a surviving mutation is a blocking finding). Route structural violations via `architectural_drift` (`-> rearchitect`); route minor local fixes strictly within `<= 50` changed lines and no new files to `minor_defect -> quick_fix -> impl_review`."
   independent_reviewer:
     mode: subagent
     reuse: never
@@ -114,13 +110,13 @@ agents:
     models:
       - claude-opus-5-6:medium
       - gemini-4-neon-xhigh
-    guidance: "Execute inline as the dedicated per-spec coordinator agent (`claude --bg --model claude-opus-5-6 --effort medium` or host coordinator; 1 coordinator session per spec): orchestrate self-claiming workers with thin prompts passing `(run, node_cursor, worker_id, worktree)` and isolated `--db /tmp/acdd-<worktree>.sqlite`, route `builder` slices to `claude-opus-5-6` (`--effort medium`), route `arch_reviewer` and `blueprint_reviewer` to cheap `gemini-helium-medium` (`agy --model gemini-helium-medium`), route `architect` and `supervisor` to `gemini-4-neon-xhigh` (`agy --model gemini-4-neon-xhigh`), route `impl_reviewer` and `integration_reviewer` to `omp -p --model openai-codex/gpt-6.2-sol --thinking high|xhigh`, route `deliverer` to `gemini-helium-low`, escalate routine budget/scope approvals to `supervisor`, and write validated `RETRO-*` retrospectives into `<primary_root>/docs/memories/.retro/<workflow>/<spec_id>.md` before submitting `handoff`."
+    guidance: "Execute inline as the dedicated per-spec coordinator agent (`claude --bg --model claude-opus-5-6 --effort medium` or host coordinator; 1 coordinator session per spec): orchestrate self-claiming workers with thin prompts passing `(run, node_cursor, worker_id, worktree)` and isolated `--db /tmp/acdd-<worktree>.sqlite`, route `builder` slices to fresh clean-room `claude-opus-5-6` (`--effort medium`), route `blueprint_reviewer` to `gemini-helium-medium` (`agy --model gemini-helium-medium`), route `architect` and `supervisor` to `gemini-4-neon-xhigh` (`agy --model gemini-4-neon-xhigh`), route `impl_reviewer` and dual-lens `integration_review.{correctness_security,arch_hygiene_docs}` to `omp -p --model openai-codex/gpt-6.2-sol --thinking high|xhigh`, route `deliverer` to `gemini-helium-low`, escalate routine budget/scope approvals to `supervisor`, and write validated `RETRO-*` retrospectives into `<primary_root>/docs/memories/.retro/<workflow>/<spec_id>.md` before submitting `handoff`."
 
 guidance:
   code.tools:
     description: "ACDD NAVIGATION & HYGIENE PROTOCOL"
     criteria:
-      - "Mandatory ACDD navigation: use MCP (`code_map_*`, `ast_grep_search`, `acdd_read`, `acdd_search`, `get_doc`) with `worktree` whenever available; if MCP is unavailable in your harness, use `acdd` CLI equivalents (`acdd read`, `acdd query search|inspect|impact|tests|overview`, `acdd ast grep`, `acdd docs get`, refreshing worktree index via `acdd delta` after edits)."
+      - "Mandatory ACDD navigation: start clean-room orientation with one `code_map_analyze(mode=\"context\", target=...)` (`acdd query context <query>`) one-shot pack (`<= 10 KiB`), then use MCP (`code_map_*`, `ast_grep_search`, `acdd_read`, `acdd_search`, `get_doc`) with `worktree` whenever available; if MCP is unavailable in your harness, use `acdd` CLI equivalents (`acdd read`, `acdd query context|search|inspect|impact|tests|overview`, `acdd ast grep`, `acdd docs get`, refreshing worktree index via `acdd delta` after edits)."
       - "NEVER bypass ACDD with `read_file`, `cat`, `head`, `tail`, `sed`, or bare `grep`/`rg` on indexed code/docs; reserve `rg -n` strictly for unadmitted/gitignored paths or exact literals when indexed search is insufficient."
       - "Before deleting or changing public symbols, run `code_map_impact`/`tests`/`prove_removal`; before submitting any `build`, `polish`, or `review`, run `code_map_lint` (`acdd lint`) and `code_map_query` (`duplicates`, `dead_tails`)."
       - "When running `acdd lint` or `acdd verify` concurrently across multiple worktrees, pass relative `-C .worktrees/<name>` and an isolated `--db /tmp/acdd-<worktree>.sqlite` consistently across `claim`, `verify`, `lint`, and `submit`."
@@ -204,19 +200,18 @@ gates_patch:
       - code.symbols
       - code.tests
       - code.external_callers
-  - id: tasks.arch_review
-    agent: arch_reviewer
-    guidance: [task.review, core.review, code.principles, code.tools, repo.python, core.terse_reply, hitl.pro]
   - id: tasks.impl_review
     agent: impl_reviewer
     guidance: [task.review, core.review, code.principles, code.tools, repo.python, repo.tests, core.terse_reply, hitl.pro]
     context:
       - paths.instructions
+      - paths.adrs
       - docs.invariants
       - specs.memories
       - code.review_signals
       - code.symbols
       - code.tests
+      - code.external_callers
   - id: tasks.quick_fix
     guidance: [task.quick_fix, core.execution, code.principles, code.tools, repo.python, repo.tests, task.reject_closure, core.terse_reply, hitl.pro]
     context:
@@ -249,17 +244,25 @@ gates_patch:
       - docs.invariants
       - specs.memories
       - specs.audits
-  - id: integration_review
+  - id: integration_review.correctness_security
     agent: integration_reviewer
     guidance: [milestone.review, repo.audit_loop, core.review, code.principles, code.tools, repo.python, repo.tests, core.terse_reply, hitl.pro]
+    context:
+      - paths.instructions
+      - docs.invariants
+      - specs.memories
+      - specs.audits
+      - code.symbols
+      - code.tests
+  - id: integration_review.arch_hygiene_docs
+    agent: integration_reviewer
+    guidance: [milestone.review, repo.audit_loop, core.review, code.principles, code.tools, repo.python, core.terse_reply, hitl.pro]
     context:
       - paths.instructions
       - paths.adrs
       - docs.invariants
       - specs.memories
       - specs.audits
-      - code.symbols
-      - code.tests
       - code.external_callers
   - id: polish
     allow_protected_paths: []
