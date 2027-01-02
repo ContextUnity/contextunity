@@ -8,6 +8,7 @@ import threading
 from collections.abc import Sequence
 from pathlib import Path
 
+from contextunity.core.parsing import json_loads
 from contextunity.core.types import is_object_list
 from grid_view_spec.types.host import GridPrefs
 from grid_view_spec.types.json import JsonObject, JsonScalar, is_json_object
@@ -20,7 +21,7 @@ from contextunity.forge.config import get_config
 def _parse_col_presets(raw: str) -> JsonObject:
     """The stored presets as the browser wrote them; each is a list of columns or an object."""
     try:
-        parsed: object = json.loads(raw)
+        parsed = json_loads(raw)
     except ValueError:
         return {}
     return parsed if is_json_object(parsed) else {}
@@ -28,8 +29,8 @@ def _parse_col_presets(raw: str) -> JsonObject:
 
 def _parse_searches(raw: str) -> tuple[JsonScalar, ...]:
     try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError:
+        parsed = json_loads(raw)
+    except ValueError:
         return ()
     if not is_object_list(parsed):
         return ()
@@ -42,28 +43,36 @@ def _parse_searches(raw: str) -> tuple[JsonScalar, ...]:
 
 
 class SqlitePrefs:
-    """SQLite-backed grid preference storage (replaces in-process MemoryPrefs)."""
+    """SQLite-backed grid preference storage (replaces in-process MemoryPrefs).
 
-    def __init__(self, db_path: Path) -> None:
+    Each operation is one autocommitted statement: SQLite commits it or rolls it back before
+    the call returns, so no failed write stays pending on the shared connection.
+    """
+
+    def __init__(self, db_path: Path, *, timeout: float = 5.0) -> None:
         self._db_path = db_path
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
-        self._init_schema()
+        self._conn = sqlite3.connect(
+            str(db_path), timeout=timeout, check_same_thread=False, autocommit=True
+        )
+        try:
+            self._init_schema()
+        except BaseException:
+            self._conn.close()
+            raise
 
     def _init_schema(self) -> None:
-        with self._lock:
-            self._conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS grid_prefs (
-                    subject_id TEXT NOT NULL,
-                    grid_id TEXT NOT NULL,
-                    col_presets TEXT NOT NULL DEFAULT '{}',
-                    searches TEXT NOT NULL DEFAULT '[]',
-                    PRIMARY KEY (subject_id, grid_id)
-                )
-                """
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS grid_prefs (
+                subject_id TEXT NOT NULL,
+                grid_id TEXT NOT NULL,
+                col_presets TEXT NOT NULL DEFAULT '{}',
+                searches TEXT NOT NULL DEFAULT '[]',
+                PRIMARY KEY (subject_id, grid_id)
             )
-            self._conn.commit()
+            """
+        )
 
     def get(self, subject_id: str, grid_id: str) -> GridPrefs:
         with self._lock:
@@ -102,7 +111,6 @@ class SqlitePrefs:
                 """,
                 (subject_id, grid_id, presets_text, searches_text),
             )
-            self._conn.commit()
 
     def close(self) -> None:
         """Release the preference database connection at host shutdown."""

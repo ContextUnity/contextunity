@@ -137,6 +137,4 @@ class MemoryStatsContext(TypedDict):
 
 class ChartDataPayload(TypedDict):
     labels: list[str]
-    completed: list[int]
-    failed: list[int]
-    running: list[int]
+    total: list[int]

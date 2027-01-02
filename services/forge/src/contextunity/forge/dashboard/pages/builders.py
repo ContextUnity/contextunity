@@ -201,8 +201,8 @@ async def memory_stats_context(
 async def chart_data_payload(
     *, tenant_id: str = "", client: BrainAdminClient | None = None
 ) -> ChartDataPayload:
-    """Build chart-series data from Brain analytics."""
-    payload: ChartDataPayload = {"labels": [], "completed": [], "failed": [], "running": []}
+    """Return the hourly labels and measured trace totals; both are empty when Brain fails."""
+    payload: ChartDataPayload = {"labels": [], "total": []}
     try:
         from contextunity.forge.data.brain_admin_client import BrainAdminClient
 
@@ -212,10 +212,7 @@ async def chart_data_payload(
             analytics = await brain_client.get_analytics_summary(tenant_id=tenant_id or None)
             for item in as_json_dict_list(analytics.get("traces_per_hour")):
                 payload["labels"].append(as_str(item.get("hour")))
-                count = as_int(item.get("count"))
-                payload["completed"].append(count)
-                payload["failed"].append(0)
-                payload["running"].append(0)
+                payload["total"].append(as_int(item.get("count")))
         finally:
             if owns:
                 await brain_client.close()

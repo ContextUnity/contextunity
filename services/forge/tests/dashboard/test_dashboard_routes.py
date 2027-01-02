@@ -659,7 +659,7 @@ def test_dashboard_tenant_scope_defaults_to_single_allowed_tenant(
 
     async def chart_data_payload(*, tenant_id: str = "") -> ChartDataPayload:
         forwarded_tenants.append(tenant_id)
-        return {"labels": ["now"], "completed": [1], "failed": [0], "running": [0]}
+        return {"labels": ["now"], "total": [1]}
 
     monkeypatch.setattr(
         "contextunity.forge.dashboard.routes.chart_data_payload",
@@ -669,7 +669,7 @@ def test_dashboard_tenant_scope_defaults_to_single_allowed_tenant(
     response = scoped_client.get("/api/chart-data/")
 
     assert response.status_code == 200
-    assert response.json() == {"labels": ["now"], "completed": [1], "failed": [0], "running": [0]}
+    assert response.json() == {"labels": ["now"], "total": [1]}
     assert forwarded_tenants == ["acme"]
 
 
