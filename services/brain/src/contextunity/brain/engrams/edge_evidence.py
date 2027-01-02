@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from contextunity.core.cell_edges import CellEdgeRevisionRef, CellRelation
+from contextunity.core.cell_edges import CellEdgeRevisionRef
 from contextunity.core.engrams import (
     EngramDependencyReceipt,
     EngramEvidenceRef,
 )
+from contextunity.core.parsing import json_dumps
 from contextunity.core.search_cells import SearchScope
 
 from contextunity.brain.core.exceptions import BrainValidationError
@@ -18,18 +20,45 @@ from contextunity.brain.engrams.dependency_index import (
     EngramEdgeDependencyReceipt,
     EngramResolvedDependencies,
 )
-from contextunity.brain.engrams.edge_evidence_postgres import postgres_edge_dependency
+from contextunity.brain.engrams.edge_evidence_postgres import postgres_edge_dependencies
 from contextunity.brain.engrams.edge_evidence_receipts import (
     EngramVerifiedSubject,
-    dependency_receipt,
+    dependency_receipt_from_row,
     postgres_owner_receipts,
     provenance_receipt,
     sqlite_owner_receipts,
 )
-from contextunity.brain.engrams.edge_evidence_support import supporting_cell_ids
+from contextunity.brain.engrams.edge_evidence_support import exact_edge_dependencies, row_text
 
 if TYPE_CHECKING:
     from contextunity.brain.storage.postgres.store.helpers import PgConnection
+
+
+_CELL_NOT_CURRENT = "Engram Cell dependency is not current through its source manifest"
+
+
+def _cited_edges(evidence_refs: tuple[EngramEvidenceRef, ...]) -> tuple[CellEdgeRevisionRef, ...]:
+    return tuple(ref for ref in evidence_refs if isinstance(ref, CellEdgeRevisionRef))
+
+
+def _cell_closure(
+    linked_cell_ids: tuple[UUID, ...],
+    evidence_refs: tuple[EngramEvidenceRef, ...],
+    edges: tuple[EngramEdgeDependencyReceipt, ...],
+) -> tuple[set[UUID], set[UUID]]:
+    """Return the Cells provenance records and the wider set that must be current."""
+    cited = {*linked_cell_ids, *(ref.id for ref in evidence_refs if ref.kind == "brain_cell")}
+    endpoints = {cell for edge in edges for cell in (edge.source_cell_id, edge.target_cell_id)}
+    return cited | endpoints, cited.union(*(edge.cell_ids for edge in edges))
+
+
+def _current_cells(
+    rows: Sequence[Mapping[str, object]], *, cell_ids: set[UUID], subject: EngramVerifiedSubject
+) -> tuple[EngramDependencyReceipt, ...]:
+    """Decode one current row per required Cell, rejecting any missing Cell."""
+    if len(rows) != len(cell_ids):
+        raise BrainValidationError(_CELL_NOT_CURRENT)
+    return tuple(dependency_receipt_from_row(row, subject=subject) for row in rows)
 
 
 def sqlite_dependencies(
@@ -42,32 +71,16 @@ def sqlite_dependencies(
     evidence_refs: tuple[EngramEvidenceRef, ...],
     target_scope: SearchScope = SearchScope(mode="tenant"),
 ) -> EngramResolvedDependencies:
+    """Resolve current evidence with one CellEdge read and one Cell read."""
     subject.assert_tenant_owner(tenant_id=tenant_id, user_id=user_id)
-    provenance_cell_ids = set(linked_cell_ids)
-    currentness_cell_ids = set(linked_cell_ids)
-    edge_dependencies: list[EngramEdgeDependencyReceipt] = []
-    for reference in evidence_refs:
-        if reference.kind == "brain_cell":
-            provenance_cell_ids.add(reference.id)
-            currentness_cell_ids.add(reference.id)
-        elif reference.kind == "cell_edge_revision":
-            edge_dependency, supporting_ids = _sqlite_edge_dependency(
-                db, tenant_id=tenant_id, reference=reference
-            )
-            edge_dependencies.append(edge_dependency)
-            provenance_cell_ids.update(
-                (edge_dependency.source_cell_id, edge_dependency.target_cell_id)
-            )
-            currentness_cell_ids.update(
-                (edge_dependency.source_cell_id, edge_dependency.target_cell_id, *supporting_ids)
-            )
-    dependencies = {
-        cell_id: _sqlite_dependency(db, tenant_id=tenant_id, subject=subject, cell_id=cell_id)
-        for cell_id in currentness_cell_ids
-    }
+    edges = _sqlite_edge_dependencies(
+        db, tenant_id=tenant_id, references=_cited_edges(evidence_refs)
+    )
+    provenance_ids, current_ids = _cell_closure(linked_cell_ids, evidence_refs, edges)
+    dependencies = _sqlite_cells(db, tenant_id=tenant_id, subject=subject, cell_ids=current_ids)
     return EngramResolvedDependencies(
         provenance=provenance_receipt(
-            tuple(dependencies[cell_id] for cell_id in sorted(provenance_cell_ids, key=str)),
+            tuple(item for item in dependencies if item.cell_id in provenance_ids),
             evidence_refs,
             sqlite_owner_receipts(
                 db,
@@ -78,17 +91,17 @@ def sqlite_dependencies(
                 evidence_refs=evidence_refs,
             ),
         ),
-        edge_dependencies=tuple(
-            sorted(edge_dependencies, key=lambda item: (str(item.edge_id), str(item.revision_id)))
-        ),
-        current_dependencies=tuple(dependencies.values()),
+        edge_dependencies=edges,
+        current_dependencies=dependencies,
     )
 
 
-def _sqlite_edge_dependency(
-    db: sqlite3.Connection, *, tenant_id: str, reference: CellEdgeRevisionRef
-) -> tuple[EngramEdgeDependencyReceipt, tuple[UUID, ...]]:
-    row = db.execute(
+def _sqlite_edge_dependencies(
+    db: sqlite3.Connection, *, tenant_id: str, references: tuple[CellEdgeRevisionRef, ...]
+) -> tuple[EngramEdgeDependencyReceipt, ...]:
+    if not references:
+        return ()
+    rows = db.execute(
         """
         SELECT revision.edge_id, revision.revision_id, revision.content_hash,
                revision.source_cell_id, revision.target_cell_id, revision.relation, revision.evidence_refs, revision.review
@@ -96,37 +109,20 @@ def _sqlite_edge_dependency(
         JOIN cell_edge_revisions AS revision
           ON revision.tenant_id = edge.tenant_id AND revision.edge_id = edge.edge_id
          AND revision.revision_id = edge.current_revision_id
-        WHERE edge.tenant_id = ? AND edge.edge_id = ? AND revision.revision_id = ?
-          AND revision.content_hash = ?
+        WHERE edge.tenant_id = ? AND edge.edge_id IN (SELECT value FROM json_each(?))
+        ORDER BY edge.edge_id
         """,
-        (tenant_id, str(reference.edge_id), str(reference.revision_id), reference.content_hash),
-    ).fetchone()
-    if row is None:
-        raise BrainValidationError("Engram CellEdge evidence is not an exact current revision")
-    try:
-        supporting_ids = supporting_cell_ids(row["evidence_refs"], row["review"])
-        dependency = EngramEdgeDependencyReceipt(
-            edge_id=UUID(_sqlite_text(row, "edge_id")),
-            revision_id=UUID(_sqlite_text(row, "revision_id")),
-            content_hash=_sqlite_text(row, "content_hash"),
-            source_cell_id=UUID(_sqlite_text(row, "source_cell_id")),
-            target_cell_id=UUID(_sqlite_text(row, "target_cell_id")),
-            relation=CellRelation(_sqlite_text(row, "relation")),
-            supporting_cell_ids=supporting_ids,
-        )
-        return dependency, supporting_ids
-    except ValueError as exc:
-        raise BrainValidationError("Engram CellEdge evidence endpoints are invalid") from exc
+        (tenant_id, json_dumps([str(ref.edge_id) for ref in references])),
+    ).fetchall()
+    return exact_edge_dependencies([dict(row) for row in rows], references)
 
 
-def _sqlite_dependency(
-    db: sqlite3.Connection,
-    *,
-    tenant_id: str,
-    subject: EngramVerifiedSubject,
-    cell_id: UUID,
-) -> EngramDependencyReceipt:
-    row = db.execute(
+def _sqlite_cells(
+    db: sqlite3.Connection, *, tenant_id: str, subject: EngramVerifiedSubject, cell_ids: set[UUID]
+) -> tuple[EngramDependencyReceipt, ...]:
+    if not cell_ids:
+        return ()
+    rows = db.execute(
         """
         SELECT cell.id AS cell_id, cell.content_hash, cell.scope_path, cell.source_type, cell.visibility,
                cell.user_id AS cell_owner_user_id, source.source_id,
@@ -143,37 +139,13 @@ def _sqlite_dependency(
           ON manifest.tenant_id = source.tenant_id AND manifest.source_id = source.source_id
          AND manifest.revision_id = source.current_revision_id AND manifest.cell_id = cell.id
          AND manifest.record_key = cell.source_record_key AND manifest.content_hash = cell.content_hash
-        WHERE cell.tenant_id = ? AND cell.id = ? AND source.state = 'active'
-          AND cell.source_revision_id = source.current_revision_id
+        WHERE cell.tenant_id = ? AND cell.id IN (SELECT value FROM json_each(?))
+          AND source.state = 'active' AND cell.source_revision_id = source.current_revision_id
+        ORDER BY cell.id
         """,
-        (tenant_id, str(cell_id)),
-    ).fetchone()
-    if row is None:
-        raise BrainValidationError(
-            "Engram Cell dependency is not current through its source manifest"
-        )
-    return dependency_receipt(
-        cell_id=_sqlite_text(row, "cell_id"),
-        content_hash=_sqlite_text(row, "content_hash"),
-        source_id=_sqlite_text(row, "source_id"),
-        source_revision_id=_sqlite_text(row, "source_revision_id"),
-        manifest_hash=_sqlite_text(row, "manifest_hash"),
-        scope_path=row["scope_path"],
-        visibility=_sqlite_text(row, "visibility"),
-        source_visibility=_sqlite_text(row, "source_visibility"),
-        redaction_status=_sqlite_text(row, "redaction_status"),
-        source_type=_sqlite_text(row, "source_type"),
-        cell_owner=row["cell_owner_user_id"],
-        source_owner=row["source_owner_user_id"],
-        subject=subject,
-    )
-
-
-def _sqlite_text(row: sqlite3.Row, field: str) -> str:
-    value = row[field]
-    if isinstance(value, str):
-        return value
-    raise BrainValidationError(f"persisted Engram {field} is invalid")
+        (tenant_id, json_dumps(sorted(map(str, cell_ids)))),
+    ).fetchall()
+    return _current_cells([dict(row) for row in rows], cell_ids=cell_ids, subject=subject)
 
 
 async def postgres_dependencies(
@@ -185,62 +157,25 @@ async def postgres_dependencies(
     linked_cell_ids: tuple[UUID, ...],
     evidence_refs: tuple[EngramEvidenceRef, ...],
     target_scope: SearchScope = SearchScope(mode="tenant"),
+    lock: bool = True,
 ) -> EngramResolvedDependencies:
+    """Resolve current evidence set-wise, locking it unless one snapshot already fences the read."""
     subject.assert_tenant_owner(tenant_id=tenant_id, user_id=user_id)
-    provenance_cell_ids = set(linked_cell_ids)
-    currentness_cell_ids = set(linked_cell_ids)
-    edge_refs: dict[tuple[UUID, UUID, str], CellEdgeRevisionRef] = {}
-    for reference in evidence_refs:
-        if reference.kind == "brain_cell":
-            provenance_cell_ids.add(reference.id)
-            currentness_cell_ids.add(reference.id)
-        elif reference.kind == "cell_edge_revision":
-            edge_refs[(reference.edge_id, reference.revision_id, reference.content_hash)] = (
-                reference
-            )
-    resolved_edges = [
-        (
-            reference,
-            *await postgres_edge_dependency(conn, tenant_id=tenant_id, reference=reference),
-        )
-        for _, reference in sorted(edge_refs.items(), key=lambda item: item[0])
-    ]
-    for _, edge_dependency, supporting_ids in resolved_edges:
-        provenance_cell_ids.update((edge_dependency.source_cell_id, edge_dependency.target_cell_id))
-        currentness_cell_ids.update(
-            (edge_dependency.source_cell_id, edge_dependency.target_cell_id, *supporting_ids)
-        )
-    ordered_cell_ids = await _postgres_source_cell_order(
-        conn, tenant_id=tenant_id, cell_ids=currentness_cell_ids
+    references = _cited_edges(evidence_refs)
+    edges = await postgres_edge_dependencies(conn, tenant_id=tenant_id, references=references)
+    provenance_ids, current_ids = _cell_closure(linked_cell_ids, evidence_refs, edges)
+    if lock:
+        await _lock_postgres_sources(conn, tenant_id=tenant_id, cell_ids=current_ids)
+    dependencies = await _postgres_cells(
+        conn, tenant_id=tenant_id, subject=subject, cell_ids=current_ids, lock=lock
     )
-    await _lock_postgres_sources(
-        conn, tenant_id=tenant_id, source_ids={source_id for source_id, _ in ordered_cell_ids}
-    )
-    dependencies: list[EngramDependencyReceipt] = []
-    for _, cell_id in ordered_cell_ids:
-        dependency = await _postgres_dependency(
-            conn, tenant_id=tenant_id, subject=subject, cell_id=cell_id
-        )
-        dependencies.append(dependency)
-    for reference, expected, expected_supporting_ids in resolved_edges:
-        edge_dependency, supporting_ids = await postgres_edge_dependency(
-            conn, tenant_id=tenant_id, reference=reference, lock=True
-        )
-        if edge_dependency != expected or supporting_ids != expected_supporting_ids:
-            raise BrainValidationError(
-                "Engram CellEdge evidence changed before its head was locked"
-            )
-        for cell_id in (
-            edge_dependency.source_cell_id,
-            edge_dependency.target_cell_id,
-            *supporting_ids,
-        ):
-            _ = await _postgres_dependency(
-                conn, tenant_id=tenant_id, subject=subject, cell_id=cell_id
-            )
+    if lock and edges != await postgres_edge_dependencies(
+        conn, tenant_id=tenant_id, references=references, lock=True
+    ):
+        raise BrainValidationError("Engram CellEdge evidence changed before its head was locked")
     return EngramResolvedDependencies(
         provenance=provenance_receipt(
-            tuple(item for item in dependencies if item.cell_id in provenance_cell_ids),
+            tuple(item for item in dependencies if item.cell_id in provenance_ids),
             evidence_refs,
             await postgres_owner_receipts(
                 conn,
@@ -249,48 +184,33 @@ async def postgres_dependencies(
                 user_id=user_id,
                 target_scope=target_scope,
                 evidence_refs=evidence_refs,
+                lock=lock,
             ),
         ),
-        edge_dependencies=tuple(edge_dependency for _, edge_dependency, _ in resolved_edges),
-        current_dependencies=tuple(dependencies),
+        edge_dependencies=edges,
+        current_dependencies=dependencies,
     )
-
-
-async def _postgres_source_cell_order(
-    conn: PgConnection, *, tenant_id: str, cell_ids: set[UUID]
-) -> tuple[tuple[str, UUID], ...]:
-    from contextunity.brain.storage.postgres.store.helpers import fetch_all_normalized
-
-    rows = await fetch_all_normalized(
-        conn,
-        """
-        SELECT id::text AS cell_id, source_id::text AS source_id
-        FROM cells
-        WHERE tenant_id = %(tenant_id)s AND id::text = ANY(%(cell_ids)s)
-        ORDER BY source_id, id
-        """,
-        {"tenant_id": tenant_id, "cell_ids": sorted(map(str, cell_ids))},
-    )
-    if len(rows) != len(cell_ids):
-        raise BrainValidationError(
-            "Engram Cell dependency is not current through its source manifest"
-        )
-    try:
-        return tuple(
-            (_mapping_text(row, "source_id"), UUID(_mapping_text(row, "cell_id"))) for row in rows
-        )
-    except ValueError as exc:
-        raise BrainValidationError(
-            "Engram Cell dependency is not current through its source manifest"
-        ) from exc
 
 
 async def _lock_postgres_sources(
-    conn: PgConnection, *, tenant_id: str, source_ids: set[str]
+    conn: PgConnection, *, tenant_id: str, cell_ids: set[UUID]
 ) -> None:
+    """Lock every Cell's source in identity order before any Cell, so writers never deadlock."""
     from contextunity.brain.storage.postgres.store.helpers import fetch_all_normalized
 
-    ordered_source_ids = sorted(source_ids)
+    if not cell_ids:
+        return
+    cells = await fetch_all_normalized(
+        conn,
+        """
+        SELECT source_id::text AS source_id FROM cells
+        WHERE tenant_id = %(tenant_id)s AND id::text = ANY(%(cell_ids)s)
+        """,
+        {"tenant_id": tenant_id, "cell_ids": sorted(map(str, cell_ids))},
+    )
+    if len(cells) != len(cell_ids):
+        raise BrainValidationError(_CELL_NOT_CURRENT)
+    source_ids = sorted({row_text(row, "source_id") for row in cells})
     rows = await fetch_all_normalized(
         conn,
         """
@@ -298,23 +218,24 @@ async def _lock_postgres_sources(
         WHERE tenant_id = %(tenant_id)s AND source_id::text = ANY(%(source_ids)s)
         ORDER BY source_id FOR SHARE
         """,
-        {"tenant_id": tenant_id, "source_ids": ordered_source_ids},
+        {"tenant_id": tenant_id, "source_ids": source_ids},
     )
-    if [row.get("source_id") for row in rows] != ordered_source_ids:
-        raise BrainValidationError(
-            "Engram Cell dependency is not current through its source manifest"
-        )
+    if [row.get("source_id") for row in rows] != source_ids:
+        raise BrainValidationError(_CELL_NOT_CURRENT)
 
 
-async def _postgres_dependency(
+async def _postgres_cells(
     conn: PgConnection,
     *,
     tenant_id: str,
     subject: EngramVerifiedSubject,
-    cell_id: UUID,
-) -> EngramDependencyReceipt:
+    cell_ids: set[UUID],
+    lock: bool,
+) -> tuple[EngramDependencyReceipt, ...]:
     from contextunity.brain.storage.postgres.store.helpers import fetch_all_normalized
 
+    if not cell_ids:
+        return ()
     rows = await fetch_all_normalized(
         conn,
         """
@@ -333,39 +254,14 @@ async def _postgres_dependency(
           ON manifest.tenant_id = source.tenant_id AND manifest.source_id = source.source_id
          AND manifest.revision_id = source.current_revision_id AND manifest.cell_id::text = cell.id::text
          AND manifest.record_key = cell.source_record_key AND manifest.content_hash = cell.content_hash
-        WHERE cell.tenant_id = %(tenant_id)s AND cell.id::text = %(cell_id)s
+        WHERE cell.tenant_id = %(tenant_id)s AND cell.id::text = ANY(%(cell_ids)s)
           AND source.state = 'active' AND cell.source_revision_id = source.current_revision_id
-        FOR SHARE OF cell
-        """,
-        {"tenant_id": tenant_id, "cell_id": str(cell_id)},
+        ORDER BY source.source_id, cell.id
+        """
+        + (" FOR SHARE OF cell" if lock else ""),
+        {"tenant_id": tenant_id, "cell_ids": sorted(map(str, cell_ids))},
     )
-    if len(rows) != 1:
-        raise BrainValidationError(
-            "Engram Cell dependency is not current through its source manifest"
-        )
-    row = rows[0]
-    return dependency_receipt(
-        cell_id=_mapping_text(row, "cell_id"),
-        content_hash=_mapping_text(row, "content_hash"),
-        source_id=_mapping_text(row, "source_id"),
-        source_revision_id=_mapping_text(row, "source_revision_id"),
-        manifest_hash=_mapping_text(row, "manifest_hash"),
-        scope_path=row.get("scope_path"),
-        visibility=_mapping_text(row, "visibility"),
-        source_visibility=_mapping_text(row, "source_visibility"),
-        redaction_status=_mapping_text(row, "redaction_status"),
-        source_type=_mapping_text(row, "source_type"),
-        cell_owner=row.get("cell_owner_user_id"),
-        source_owner=row.get("source_owner_user_id"),
-        subject=subject,
-    )
-
-
-def _mapping_text(row: dict[str, object], field: str) -> str:
-    value = row.get(field)
-    if isinstance(value, str):
-        return value
-    raise BrainValidationError(f"persisted Engram {field} is invalid")
+    return _current_cells(rows, cell_ids=cell_ids, subject=subject)
 
 
 __all__ = ("postgres_dependencies", "sqlite_dependencies")

@@ -81,9 +81,10 @@ class EngramProposalsMixin(EngramsMixin):
                 ) != self._required_revision(row, "revision"):
                     raise BrainValidationError("accepted Engram replay is unavailable")
                 record = self._record_from_row(db, row)
-                self._validate_record_dependencies(
+                resolved = self._validate_record_dependencies(
                     db, tenant_id=tenant_id, user_id=user_id, subject=subject, record=record
                 )
+                _ = self._verified_edge_rows(db, tenant_id, subject, record, resolved=resolved)
                 return record
             self._reject_redacted_source_content(
                 db, tenant_id=tenant_id, linked_cell_ids=proposal.linked_cell_ids
@@ -190,6 +191,7 @@ class EngramProposalsMixin(EngramsMixin):
                 engram_id=engram_id,
                 revision=1,
                 resolved=resolved,
+                subject=subject,
             )
             db.execute(
                 "INSERT INTO engram_replays (tenant_id, owner_user_id, project_id, operation_id, request_digest, engram_id, revision) VALUES (?, ?, ?, ?, ?, ?, 1)",

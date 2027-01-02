@@ -7,20 +7,22 @@ from uuid import UUID
 
 from contextunity.core.engram_view import EngramViewEvidenceCellEdge
 from contextunity.core.engrams import EngramRecord
-from contextunity.core.types import is_object_dict
 from psycopg.types.json import Jsonb
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.dependency_index import (
-    EngramCellEdgeSubjectReceipt,
     EngramDependencyLookup,
     EngramDependencyTarget,
     EngramResolvedDependencies,
     dependency_rows,
 )
+from contextunity.brain.engrams.edge_evidence import postgres_dependencies
 from contextunity.brain.engrams.edge_evidence_receipts import (
+    ENGRAM_EDGE_RECEIPT_READ_LIMIT,
     EngramVerifiedSubject,
+    decode_subject_receipts,
     materialize_view_edge_rows,
+    owned_receipt_payloads,
     resolved_subject_receipts,
 )
 
@@ -42,29 +44,38 @@ class EngramDependenciesMixin(PostgresStoreBase, ABC):
         resolved: EngramResolvedDependencies,
         subject: EngramVerifiedSubject | None = None,
     ) -> None:
-        for row in dependency_rows(resolved):
+        if subject is None and resolved.edge_dependencies:
+            raise BrainValidationError("Engram CellEdge dependencies require a verified subject")
+        rows = [
+            (
+                engram_id,
+                revision,
+                tenant_id,
+                project_id,
+                row.kind.value,
+                row.dependency_id,
+                row.source_id,
+                row.source_revision_id,
+                row.source_content_hash,
+                row.source_manifest_hash,
+                row.edge_revision_id,
+                row.content_hash,
+                row.source_cell_id,
+                row.target_cell_id,
+            )
+            for row in dependency_rows(resolved)
+        ]
+        if rows:
+            values = ", ".join(
+                ["(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"] * len(rows)
+            )
             _ = await conn.execute(
-                """INSERT INTO engram_dependencies (
+                f"""INSERT INTO engram_dependencies (
                     engram_id, revision, tenant_id, project_id, dependency_kind, dependency_id,
                     source_id, source_revision_id, source_content_hash, source_manifest_hash,
                     edge_revision_id, content_hash, source_cell_id, target_cell_id
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-                (
-                    engram_id,
-                    revision,
-                    tenant_id,
-                    project_id,
-                    row.kind.value,
-                    row.dependency_id,
-                    row.source_id,
-                    row.source_revision_id,
-                    row.source_content_hash,
-                    row.source_manifest_hash,
-                    row.edge_revision_id,
-                    row.content_hash,
-                    row.source_cell_id,
-                    row.target_cell_id,
-                ),
+                ) VALUES {values}""".encode(),
+                [value for row in rows for value in row],
             )
         if subject is not None:
             await EngramDependenciesMixin._persist_engram_subject_receipts(
@@ -93,52 +104,41 @@ class EngramDependenciesMixin(PostgresStoreBase, ABC):
             edges=resolved.edge_dependencies,
             dependencies=resolved.current_dependencies,
         )
+        if not receipts:
+            return
+        values = ", ".join(["(%s, %s, %s, %s, %s)"] * len(receipts))
+        parameters: list[object] = []
         for receipt in receipts:
-            _ = await conn.execute(
-                "INSERT INTO engram_edge_subject_receipts (engram_id, revision, tenant_id, edge_id, receipt_json) VALUES (%s, %s, %s, %s, %s)",
-                (
-                    engram_id,
-                    revision,
-                    tenant_id,
-                    receipt.edge_id,
-                    Jsonb(receipt.model_dump(mode="json")),
-                ),
-            )
+            payload = Jsonb(receipt.model_dump(mode="json"))
+            parameters.extend((engram_id, revision, tenant_id, receipt.edge_id, payload))
+        _ = await conn.execute(
+            f"""INSERT INTO engram_edge_subject_receipts (
+                engram_id, revision, tenant_id, edge_id, receipt_json
+            ) VALUES {values}""".encode(),
+            parameters,
+        )
 
     @staticmethod
-    async def _revalidate_receipts(
-        conn: PgConnection,
-        tenant_id: str,
-        subject: EngramVerifiedSubject,
-        record: EngramRecord,
-        resolved: EngramResolvedDependencies,
-    ) -> None:
-        """Reject replay when persisted CellEdge receipts differ from current exact evidence."""
-        expected = resolved_subject_receipts(
-            subject=subject,
-            provenance=resolved.provenance,
-            edges=resolved.edge_dependencies,
-            dependencies=resolved.current_dependencies,
-        )
+    async def _receipt_payloads(
+        conn: PgConnection, tenant_id: str, subject: EngramVerifiedSubject, record: EngramRecord
+    ) -> tuple[object, ...]:
+        """Read one revision's bounded receipts after matching the subject to its persisted owner."""
         rows = await fetch_all_normalized(
             conn,
-            "SELECT receipt_json FROM engram_edge_subject_receipts WHERE tenant_id = %(tenant_id)s AND engram_id::text = %(engram_id)s AND revision = %(revision)s ORDER BY edge_id",
+            """SELECT engram.owner_user_id, engram.project_id, receipt.edge_id, receipt.receipt_json
+               FROM engrams AS engram LEFT JOIN engram_edge_subject_receipts AS receipt
+                 ON receipt.tenant_id = engram.tenant_id AND receipt.engram_id = engram.engram_id
+                AND receipt.revision = %(revision)s
+               WHERE engram.tenant_id = %(tenant_id)s AND engram.engram_id::text = %(engram_id)s
+               ORDER BY receipt.edge_id LIMIT %(receipt_limit)s""",
             {
                 "tenant_id": tenant_id,
                 "engram_id": str(record.engram_id),
                 "revision": record.revision,
+                "receipt_limit": ENGRAM_EDGE_RECEIPT_READ_LIMIT,
             },
         )
-        try:
-            actual = tuple(
-                EngramCellEdgeSubjectReceipt.model_validate(row.get("receipt_json")) for row in rows
-            )
-        except (TypeError, ValueError) as exc:
-            raise BrainValidationError(
-                "persisted Engram CellEdge subject receipt is invalid"
-            ) from exc
-        if actual != expected:
-            raise BrainValidationError("persisted Engram CellEdge subject receipt is not current")
+        return owned_receipt_payloads(rows, subject=subject, tenant_id=tenant_id)
 
     async def find_engram_dependents(
         self, *, tenant_id: str, lookup: EngramDependencyLookup, limit: int = 100
@@ -203,37 +203,44 @@ class EngramDependenciesMixin(PostgresStoreBase, ABC):
         tenant_id: str,
         record: EngramRecord,
     ) -> tuple[EngramViewEvidenceCellEdge, ...]:
-        """Materialize exact View rows from persisted replay-validated receipts only."""
-        subject_tenant_id, _, _ = subject.row_keys()
-        if tenant_id != subject_tenant_id:
-            raise BrainValidationError("Engram verified subject does not match row keys")
-        async with await self.tenant_connection(tenant_id) as conn:
-            rows = await fetch_all_normalized(
+        """Materialize exact View rows from receipts matching current owner-bound evidence."""
+        async with await self.tenant_connection(
+            tenant_id, subject.owner_user_id, repeatable_read=True
+        ) as conn:
+            payloads = await self._receipt_payloads(conn, tenant_id, subject, record)
+            resolved = await postgres_dependencies(
                 conn,
-                "SELECT receipt_json FROM engram_edge_subject_receipts WHERE tenant_id = %(tenant_id)s AND engram_id::text = %(engram_id)s AND revision = %(revision)s ORDER BY edge_id",
-                {
-                    "tenant_id": tenant_id,
-                    "engram_id": str(record.engram_id),
-                    "revision": record.revision,
-                },
+                subject=subject,
+                tenant_id=tenant_id,
+                user_id=subject.owner_user_id,
+                linked_cell_ids=record.linked_cell_ids,
+                evidence_refs=record.evidence_refs,
+                lock=False,
             )
-        try:
-            receipts = tuple(
-                EngramCellEdgeSubjectReceipt.model_validate(_view_receipt_json(row)) for row in rows
-            )
-        except (TypeError, ValueError) as exc:
-            raise BrainValidationError(
-                "persisted Engram CellEdge subject receipt is invalid"
-            ) from exc
-        return materialize_view_edge_rows(subject=subject, record=record, receipts=receipts)
+        return materialize_view_edge_rows(
+            subject=subject,
+            record=record,
+            resolved=resolved,
+            receipts=decode_subject_receipts(payloads),
+        )
 
-
-def _view_receipt_json(row: dict[str, object]) -> object:
-    """Parse a receipt row and require its CellEdge relation field."""
-    raw = row.get("receipt_json")
-    if not is_object_dict(raw) or not isinstance(raw.get("relation"), str):
-        raise ValueError("relation")
-    return raw
+    @staticmethod
+    async def _verified_edge_rows(
+        conn: PgConnection,
+        tenant_id: str,
+        subject: EngramVerifiedSubject,
+        record: EngramRecord,
+        *,
+        resolved: EngramResolvedDependencies,
+    ) -> tuple[EngramViewEvidenceCellEdge, ...]:
+        """Require persisted receipts to equal those the resolved current evidence produces."""
+        payloads = await EngramDependenciesMixin._receipt_payloads(conn, tenant_id, subject, record)
+        return materialize_view_edge_rows(
+            subject=subject,
+            record=record,
+            resolved=resolved,
+            receipts=decode_subject_receipts(payloads),
+        )
 
 
 def _required_text(row: dict[str, object], field: str) -> str:

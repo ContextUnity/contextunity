@@ -244,6 +244,7 @@ class EngramViewStorageProtocol(Protocol):
         expected_revision: int,
         expected_source_hash: str,
         expected_content_hash: str,
+        subject: EngramVerifiedSubject | None = None,
     ) -> EngramViewIndex | None: ...
 
     async def get_engram_view_batch(

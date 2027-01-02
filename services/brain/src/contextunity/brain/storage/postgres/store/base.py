@@ -113,7 +113,7 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
         logger.debug("Connection configured with schema: %s", self._schema)
 
     async def tenant_connection(
-        self, tenant_id: str, user_id: str | None = None
+        self, tenant_id: str, user_id: str | None = None, *, repeatable_read: bool = False
     ) -> AbstractAsyncContextManager[AsyncConnection[object]]:
         """Async context manager: pool connection with RLS tenant context.
 
@@ -129,11 +129,16 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
         Args:
             tenant_id: Concrete project/tenant ID.
             user_id: Optional user ID for intra-tenant isolation.
+            repeatable_read: Give every statement one read-only snapshot, so a
+                multi-statement read never combines different committed states.
         """
         concrete_tenant_id = require_concrete_tenant_id(tenant_id)
         from .helpers import set_tenant_context
 
         async def establish_context(conn: AsyncConnection[object]) -> None:
+            if repeatable_read:
+                # PostgreSQL accepts this only before the transaction's first query.
+                _ = await conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             await set_tenant_context(
                 conn,
                 concrete_tenant_id,

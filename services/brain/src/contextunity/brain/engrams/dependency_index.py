@@ -239,6 +239,11 @@ class EngramEdgeDependencyReceipt:
     relation: CellRelation
     supporting_cell_ids: tuple[UUID, ...] = ()
 
+    @property
+    def cell_ids(self) -> tuple[UUID, ...]:
+        """Return every endpoint and supporting Cell whose currentness this edge needs."""
+        return self.source_cell_id, self.target_cell_id, *self.supporting_cell_ids
+
 
 @dataclass(frozen=True)
 class EngramResolvedDependencies:

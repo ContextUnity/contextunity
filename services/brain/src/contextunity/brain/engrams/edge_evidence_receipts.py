@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID
@@ -11,6 +12,7 @@ from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.cell_edges import CellEdgeRevisionRef, CellRelation
 from contextunity.core.engram_view import EngramViewEvidenceCellEdge
 from contextunity.core.engrams import (
+    ENGRAM_MAX_EVIDENCE_REFS,
     EngramDependencyReceipt,
     EngramEvidenceOwnerReceipt,
     EngramEvidenceRef,
@@ -19,19 +21,27 @@ from contextunity.core.engrams import (
     requires_engram_owner_receipt,
 )
 from contextunity.core.exceptions import SecurityError
+from contextunity.core.parsing import json_loads
 from contextunity.core.search_cells import CellVisibility, SearchScope
 from contextunity.core.tokens import ProjectBound
+from contextunity.core.types import is_object_dict, is_object_sequence
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.dependency_index import (
     CellEdgeSourcePin,
     EngramCellEdgeSubjectReceipt,
     EngramEdgeDependencyReceipt,
+    EngramResolvedDependencies,
 )
+from contextunity.brain.engrams.edge_evidence_support import row_text
 from contextunity.brain.engrams.provenance import provenance_from_dependencies
 
 if TYPE_CHECKING:
     from contextunity.brain.storage.postgres.store.helpers import PgConnection
+
+ENGRAM_MAX_EDGE_RECEIPTS = ENGRAM_MAX_EVIDENCE_REFS
+ENGRAM_EDGE_RECEIPT_READ_LIMIT = ENGRAM_MAX_EDGE_RECEIPTS + 1
+"""One row past the maximum, so an overflowing revision is rejected and never truncated."""
 
 
 @dataclass(frozen=True)
@@ -136,6 +146,27 @@ def dependency_receipt(
     return receipt
 
 
+def dependency_receipt_from_row(
+    row: Mapping[str, object], *, subject: EngramVerifiedSubject
+) -> EngramDependencyReceipt:
+    """Decode one current Cell source row into its visibility-checked receipt."""
+    return dependency_receipt(
+        cell_id=row_text(row, "cell_id"),
+        content_hash=row_text(row, "content_hash"),
+        source_id=row_text(row, "source_id"),
+        source_revision_id=row_text(row, "source_revision_id"),
+        manifest_hash=row_text(row, "manifest_hash"),
+        scope_path=row.get("scope_path"),
+        visibility=row_text(row, "visibility"),
+        source_visibility=row_text(row, "source_visibility"),
+        redaction_status=row_text(row, "redaction_status"),
+        source_type=row_text(row, "source_type"),
+        cell_owner=row.get("cell_owner_user_id"),
+        source_owner=row.get("source_owner_user_id"),
+        subject=subject,
+    )
+
+
 def provenance_receipt(
     dependencies: tuple[EngramDependencyReceipt, ...],
     evidence_refs: tuple[EngramEvidenceRef, ...],
@@ -146,6 +177,23 @@ def provenance_receipt(
         return provenance_from_dependencies(dependencies, evidence_refs, owner_receipts)
     except ValueError as exc:
         raise BrainValidationError("Engram dependency receipt is invalid") from exc
+
+
+def _required_owner_refs(
+    *,
+    subject: EngramVerifiedSubject,
+    tenant_id: str,
+    user_id: str | None,
+    evidence_refs: tuple[EngramEvidenceRef, ...],
+) -> tuple[str, tuple[EngramEvidenceRef, ...]]:
+    """Return the verified owner and the references only that user can resolve."""
+    subject.assert_tenant_owner(tenant_id=tenant_id, user_id=user_id)
+    required = tuple(filter(requires_engram_owner_receipt, evidence_refs))
+    if subject.owner_user_id is None:
+        if user_id is not None or required:
+            raise BrainValidationError("service-owned Engrams cannot cite user-owned evidence")
+        return "", ()
+    return subject.owner_user_id, required
 
 
 def sqlite_owner_receipts(
@@ -160,24 +208,16 @@ def sqlite_owner_receipts(
     """Re-resolve every non-Cell evidence owner inside the current SQLite transaction."""
     from contextunity.brain.engrams.owner_evidence import resolve_sqlite_owner_evidence
 
-    subject.assert_tenant_owner(tenant_id=tenant_id, user_id=user_id)
-    required = tuple(
-        reference for reference in evidence_refs if requires_engram_owner_receipt(reference)
+    owner_user_id, required = _required_owner_refs(
+        subject=subject, tenant_id=tenant_id, user_id=user_id, evidence_refs=evidence_refs
     )
-    if subject.owner_user_id is None:
-        if user_id is not None or required:
-            raise BrainValidationError("service-owned Engrams cannot cite user-owned evidence")
-        return ()
-    if not isinstance(user_id, str) or not user_id or user_id != subject.owner_user_id:
-        raise BrainValidationError("Engram verified subject does not match row keys")
-    project_id = subject.project.project_id
     return tuple(
         resolve_sqlite_owner_evidence(
             db,
             subject=subject,
             tenant_id=tenant_id,
-            user_id=user_id,
-            project_id=project_id,
+            user_id=owner_user_id,
+            project_id=subject.project.project_id,
             requested_scope=target_scope,
             reference=reference,
         ).receipt
@@ -193,37 +233,28 @@ async def postgres_owner_receipts(
     user_id: str | None,
     target_scope: SearchScope,
     evidence_refs: tuple[EngramEvidenceRef, ...],
+    lock: bool = True,
 ) -> tuple[EngramEvidenceOwnerReceipt, ...]:
     """Re-resolve non-Cell owners under PostgreSQL's existing RLS transaction."""
     from contextunity.brain.engrams.owner_evidence import resolve_postgres_owner_evidence
 
-    subject.assert_tenant_owner(tenant_id=tenant_id, user_id=user_id)
-    required = tuple(
-        reference for reference in evidence_refs if requires_engram_owner_receipt(reference)
+    owner_user_id, required = _required_owner_refs(
+        subject=subject, tenant_id=tenant_id, user_id=user_id, evidence_refs=evidence_refs
     )
-    if subject.owner_user_id is None:
-        if user_id is not None or required:
-            raise BrainValidationError("service-owned Engrams cannot cite user-owned evidence")
-        return ()
-    if not isinstance(user_id, str) or not user_id or user_id != subject.owner_user_id:
-        raise BrainValidationError("Engram verified subject does not match row keys")
-    project_id = subject.project.project_id
-    receipts: list[EngramEvidenceOwnerReceipt] = []
-    for reference in required:
-        receipts.append(
-            (
-                await resolve_postgres_owner_evidence(
-                    conn,
-                    subject=subject,
-                    tenant_id=tenant_id,
-                    user_id=user_id,
-                    project_id=project_id,
-                    requested_scope=target_scope,
-                    reference=reference,
-                )
-            ).receipt
+    resolved = [
+        await resolve_postgres_owner_evidence(
+            conn,
+            subject=subject,
+            tenant_id=tenant_id,
+            user_id=owner_user_id,
+            project_id=subject.project.project_id,
+            requested_scope=target_scope,
+            reference=reference,
+            lock=lock,
         )
-    return tuple(receipts)
+        for reference in required
+    ]
+    return tuple(evidence.receipt for evidence in resolved)
 
 
 def subject_receipt(
@@ -286,50 +317,125 @@ def resolved_subject_receipts(
         raise BrainValidationError("Engram CellEdge subject receipt source is unavailable") from exc
 
 
+def owned_receipt_payloads(
+    rows: Sequence[Mapping[str, object]], *, subject: EngramVerifiedSubject, tenant_id: str
+) -> tuple[object, ...]:
+    """Return one revision's keyed raw receipts only to the subject owning its persisted Engram.
+
+    Each row carries the Engram's ``owner_user_id`` and ``project_id`` beside one receipt;
+    an Engram without CellEdge receipts yields a single row whose ``edge_id`` is null.
+    """
+    if not rows:
+        raise BrainValidationError("Engram CellEdge subject receipt parent is unavailable")
+    owner_user_id, project_id = rows[0].get("owner_user_id"), rows[0].get("project_id")
+    if not isinstance(owner_user_id, str | None) or not isinstance(project_id, str):
+        raise BrainValidationError("persisted Engram owner is invalid")
+    subject.assert_owner(tenant_id=tenant_id, user_id=owner_user_id, project_id=project_id)
+    receipts = tuple({key: row.get(key) for key in ("edge_id", "receipt_json")} for row in rows)
+    return () if receipts == ({"edge_id": None, "receipt_json": None},) else receipts
+
+
+def json_object_items(
+    payloads: object, *, bound: int | None = None
+) -> tuple[dict[str, object], ...]:
+    """Decode a JSON array of objects, rejecting an overflowing one before its items."""
+    items = json_loads(payloads) if isinstance(payloads, str) else payloads
+    if not is_object_sequence(items):
+        raise ValueError("items")
+    if bound is not None and len(items) > bound:
+        raise BrainValidationError("persisted Engram CellEdge subject receipt bound is exceeded")
+    decoded: list[dict[str, object]] = []
+    for item in items:
+        value = json_loads(item) if isinstance(item, str) else item
+        if not is_object_dict(value):
+            raise ValueError("item")
+        decoded.append(value)
+    return tuple(decoded)
+
+
+def decode_subject_receipts(payloads: object) -> tuple[EngramCellEdgeSubjectReceipt, ...]:
+    """Decode bounded receipts, requiring each explicit relation and its own stored edge key."""
+    receipts: list[EngramCellEdgeSubjectReceipt] = []
+    try:
+        for stored in json_object_items(payloads, bound=ENGRAM_MAX_EDGE_RECEIPTS):
+            if stored.keys() != {"edge_id", "receipt_json"}:
+                raise ValueError("stored receipt")
+            (raw,) = json_object_items((stored["receipt_json"],))
+            if not isinstance(raw.get("relation"), str):
+                raise ValueError("relation")
+            receipt = EngramCellEdgeSubjectReceipt.model_validate(raw)
+            if stored["edge_id"] != str(receipt.edge_id):
+                raise ValueError("edge_id")
+            receipts.append(receipt)
+    except (TypeError, ValueError) as exc:
+        raise BrainValidationError("persisted Engram CellEdge subject receipt is invalid") from exc
+    return tuple(receipts)
+
+
+def batch_resolved_dependencies(
+    record: EngramRecord,
+    *,
+    edges: tuple[EngramEdgeDependencyReceipt, ...],
+    live_cells: Mapping[UUID, EngramDependencyReceipt],
+) -> EngramResolvedDependencies:
+    """Bind one dependency-current batch parent to its live edge endpoints and supporting Cells."""
+    persisted = {dependency.cell_id: dependency for dependency in record.provenance.dependencies}
+    for edge in edges:
+        for cell_id in (edge.source_cell_id, edge.target_cell_id):
+            if persisted.get(cell_id) != live_cells.get(cell_id):
+                raise BrainValidationError("Engram dependency provenance is no longer current")
+    cell_ids = {cell_id for edge in edges for cell_id in edge.cell_ids}
+    return EngramResolvedDependencies(
+        provenance=record.provenance,
+        edge_dependencies=edges,
+        current_dependencies=tuple(live_cells[key] for key in cell_ids if key in live_cells),
+    )
+
+
 def materialize_view_edge_rows(
     *,
     subject: EngramVerifiedSubject,
     record: EngramRecord,
+    resolved: EngramResolvedDependencies,
     receipts: tuple[EngramCellEdgeSubjectReceipt, ...],
 ) -> tuple[EngramViewEvidenceCellEdge, ...]:
-    """Build rows only from exact persisted receipts validated during Curator replay."""
-    expected = tuple(
+    """Build rows only from persisted receipts equal to those current evidence produces.
+
+    Equality covers subject, scope, visibility, edge identity, relation, every source pin,
+    order, and cardinality; any difference raises ``BrainValidationError``.
+    """
+    if resolved.provenance != record.provenance:
+        raise BrainValidationError("Engram dependency provenance is no longer current")
+    if receipts != resolved_subject_receipts(
+        subject=subject,
+        provenance=resolved.provenance,
+        edges=resolved.edge_dependencies,
+        dependencies=resolved.current_dependencies,
+    ):
+        raise BrainValidationError("persisted Engram CellEdge subject receipt is not current")
+    references = tuple(
         reference
         for reference in record.evidence_refs
         if isinstance(reference, CellEdgeRevisionRef)
     )
-    if len({(ref.edge_id, ref.revision_id, ref.content_hash) for ref in expected}) != len(expected):
-        raise BrainValidationError("Engram CellEdge view evidence is duplicated")
     by_identity = {
         (receipt.edge_id, receipt.edge_revision_id, receipt.edge_content_hash): receipt
         for receipt in receipts
     }
-    if len(by_identity) != len(receipts) or set(by_identity) != {
-        (ref.edge_id, ref.revision_id, ref.content_hash) for ref in expected
-    }:
+    identities = tuple((ref.edge_id, ref.revision_id, ref.content_hash) for ref in references)
+    if len(identities) != len(receipts) or set(identities) != set(by_identity):
         raise BrainValidationError(
             "persisted Engram CellEdge subject receipt does not match evidence"
         )
-    rows: list[EngramViewEvidenceCellEdge] = []
-    for reference in expected:
-        receipt = by_identity[(reference.edge_id, reference.revision_id, reference.content_hash)]
-        if (
-            receipt.tenant_id != subject.tenant_id
-            or receipt.owner_user_id != subject.owner_user_id
-            or receipt.project != subject.project
-            or receipt.search_scope != record.provenance.scope
-            or receipt.visibility != record.provenance.visibility
-        ):
-            raise BrainValidationError("persisted Engram CellEdge subject receipt is invalid")
-        rows.append(
-            EngramViewEvidenceCellEdge(
-                edge_id=receipt.edge_id,
-                revision_id=receipt.edge_revision_id,
-                content_hash=receipt.edge_content_hash,
-                relation=receipt.relation,
-            )
+    return tuple(
+        EngramViewEvidenceCellEdge(
+            edge_id=receipt.edge_id,
+            revision_id=receipt.edge_revision_id,
+            content_hash=receipt.edge_content_hash,
+            relation=receipt.relation,
         )
-    return tuple(rows)
+        for receipt in map(by_identity.__getitem__, identities)
+    )
 
 
 def _receipt_pins(
@@ -375,9 +481,15 @@ def _source_pin(
 
 
 __all__ = (
+    "ENGRAM_EDGE_RECEIPT_READ_LIMIT",
+    "ENGRAM_MAX_EDGE_RECEIPTS",
     "EngramVerifiedSubject",
-    "dependency_receipt",
+    "batch_resolved_dependencies",
+    "decode_subject_receipts",
+    "dependency_receipt_from_row",
+    "json_object_items",
     "materialize_view_edge_rows",
+    "owned_receipt_payloads",
     "postgres_owner_receipts",
     "provenance_receipt",
     "resolved_subject_receipts",

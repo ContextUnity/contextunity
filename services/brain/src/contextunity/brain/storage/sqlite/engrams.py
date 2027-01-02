@@ -144,6 +144,16 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                         raise BrainValidationError(
                             "committed service Engram replay digest is invalid"
                         )
+                    resolved = self._validate_record_dependencies(
+                        db,
+                        tenant_id=tenant_id,
+                        user_id=owner.owner_user_id,
+                        subject=subject,
+                        record=committed_record,
+                    )
+                    _ = self._verified_edge_rows(
+                        db, tenant_id, subject, committed_record, resolved=resolved
+                    )
                     return committed_record
             replay = (
                 self._operation_replay(
@@ -178,7 +188,7 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                     subject=subject,
                     record=record,
                 )
-                self._revalidate_receipts(db, tenant_id, subject, record, resolved)
+                _ = self._verified_edge_rows(db, tenant_id, subject, record, resolved=resolved)
                 return record
             self._reject_redacted_source_content(
                 db, tenant_id=tenant_id, linked_cell_ids=command.linked_cell_ids

@@ -42,6 +42,7 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
         user_id: str | None,
         subject: EngramVerifiedSubject,
         record: EngramRecord,
+        lock: bool = True,
     ) -> EngramResolvedDependencies:
         await self._reject_redacted_source_content(
             conn, tenant_id=tenant_id, linked_cell_ids=record.linked_cell_ids
@@ -53,6 +54,7 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
             subject=subject,
             linked_cell_ids=record.linked_cell_ids,
             evidence_refs=record.evidence_refs,
+            lock=lock,
         )
         if resolved.provenance != record.provenance:
             raise BrainValidationError("Engram dependency provenance is no longer current")
@@ -195,6 +197,16 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                         raise BrainValidationError(
                             "committed service Engram replay digest is invalid"
                         )
+                    resolved = await self._validate_record(
+                        conn,
+                        tenant_id=tenant_id,
+                        user_id=owner.owner_user_id,
+                        subject=subject,
+                        record=committed_record,
+                    )
+                    _ = await self._verified_edge_rows(
+                        conn, tenant_id, subject, committed_record, resolved=resolved
+                    )
                     return committed_record
             replay = (
                 await self._operation_replay(
@@ -229,7 +241,9 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                     subject=subject,
                     record=record,
                 )
-                await self._revalidate_receipts(conn, tenant_id, subject, record, resolved)
+                _ = await self._verified_edge_rows(
+                    conn, tenant_id, subject, record, resolved=resolved
+                )
                 return record
 
             await self._reject_redacted_source_content(

@@ -30,7 +30,7 @@ owners:
 invariants:
 - 'INV-ENGRAM-EDGE-RECEIPT: Every StructuredCellEdgeRow materialized in Engram View is backed by an immutable subject-bound EngramCellEdgeSubjectReceipt validated across handler, Curator, storage protocol, and SQLite/PostgreSQL adapters.'
 - 'INV-SYNAPSE-Q-AGING-CANONICAL: Synapse Q-value aging updates only q_action, q_hypothesis, and q_relevance via the canonical Synapse API with q_composite strictly derived, excluding infra/upstream/policy/reference faults and _test/_doc by default.'
-- 'INV-LOCAL-EMBEDDING-TRUTHFUL: contextunity local up (packages/cli/src/contextunity/cli/main.py local_up_command, environment from local/runtime_env.py) enables Brain embedding enrichment by default while degrading cleanly to exact/lexical retrieval when optional sqlite-vec or provider packages are absent.'
+- 'INV-LOCAL-EMBEDDING-TRUTHFUL: contextunity local up (packages/cli/src/contextunity/cli/main.py local_up_command, environment from local/runtime_env.py) keeps Brain embedding enrichment off unless the operator sets it explicitly; when explicitly enabled, GetEmbeddingCapability reports missing optional sqlite-vec or provider packages truthfully and retrieval degrades cleanly to exact/lexical.'
 - 'INV-CELLEDGE-CURATION-FAILCLOSED: External CellEdge curation via CLI/MCP validates canonical endpoints, tenant scope, and token permissions through Brain handlers without bypassing revision immutability.'
 ---
 
@@ -42,7 +42,7 @@ Close the remaining Phase 5 Brain tails in `0.6` with zero cross-service blocker
 1. Reconcile and verify the A1–A3 acceptance matrix for `EngramCellEdgeSubjectReceipt` (`CU-380` follow-on) across SQLite and PostgreSQL.
 2. Ship default-off `Synapse Q-value aging` (`CU-388`) through the canonical Synapse API (`brain.yml: synapses.aging_enabled`). Brain owns the aging policy and the idempotent aging cycle; the scheduled Worker `synapse_aging` workflow is registered by [W-001](../worker/W-001-worker-actors-registry-and-dual-runtime-parity.md) in its closed workflow registry.
 3. Ship external `CellEdge` curation CLI/MCP tools over canonical `CreateCellEdges`/`ReviseCellEdges` handlers.
-4. Enable local Brain embedding enrichment by default in `contextunity local up` with truthful capability reporting and graceful lexical fallback when `sqlite-vec` is absent.
+4. Keep local Brain embedding enrichment an explicit opt-in in `contextunity local up`, with truthful capability reporting and lexical fallback when `sqlite-vec` or provider packages are absent. Local runs have no scheduled embedding-job consumer, so default-on activation moves to B-002 (pending caps and readiness guards) with W-001 (Worker schedule) and P-104 (local Brain service).
 
 ---
 
@@ -54,8 +54,7 @@ Close the remaining Phase 5 Brain tails in `0.6` with zero cross-service blocker
 task_ref: engram-celledge-subject-receipt-closure
 target: "Complete and verify A1-A3 subject-bound EngramCellEdgeSubjectReceipt acceptance across SQLite and PostgreSQL"
 contract_revision: 2
-depends_on:
-  - P-001:service-and-runtime-token-identity
+depends_on: []
 tags: [default]
 scope:
   - services/brain/src/contextunity/brain/engrams/
@@ -104,10 +103,9 @@ subtasks:
 
 ```yaml
 task_ref: external-celledge-curation-and-local-embeddings
-target: "Expose bounded CLI/MCP CellEdge curation tools and enable default local Brain embeddings with truthful degradation"
-contract_revision: 2
-depends_on:
-  - P-102:profile-default-alignment
+target: "Expose bounded CLI/MCP CellEdge curation tools and keep local Brain embeddings an explicit opt-in with truthful degradation"
+contract_revision: 3
+depends_on: []
 tags: [default]
 scope:
   - packages/cli/src/contextunity/cli/commands/engrams.py
@@ -122,10 +120,10 @@ invariants:
   - "INV-CELLEDGE-CURATION-FAILCLOSED"
 acceptance_criteria:
   - "GIVEN an operator curating CellEdges via CLI WHEN valid or invalid edge payloads are submitted THEN canonical Brain handlers enforce revision immutability, tenant scope, and token authorization."
-  - "GIVEN contextunity local up starting local Brain WHEN sqlite-vec or embedding providers are present or absent THEN embeddings activate by default when available and degrade cleanly to exact/lexical retrieval with truthful GetEmbeddingCapability status when absent."
+  - "GIVEN contextunity local up starting local Brain WHEN the operator has not set the embedding gate THEN embeddings stay disabled and retrieval is exact/lexical; WHEN the gate is explicitly enabled and sqlite-vec or embedding providers are absent THEN GetEmbeddingCapability reports the missing runtime truthfully and retrieval degrades cleanly to exact/lexical."
 subtasks:
   - subtask_ref: cli-celledge-curation-commands
     title: "Wire bounded CLI CellEdge create/revise/inspect commands over canonical Brain SDK"
   - subtask_ref: local-up-default-embedding-posture
-    title: "Enable local up Brain embedding enrichment by default without leaking global overrides into gate-off unit tests"
+    title: "Prove local up leaves Brain embedding enrichment off by default, honours an explicit opt-in, and degrades truthfully"
 ```

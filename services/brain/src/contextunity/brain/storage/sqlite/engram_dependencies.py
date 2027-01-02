@@ -7,20 +7,21 @@ from uuid import UUID
 
 from contextunity.core.engram_view import EngramViewEvidenceCellEdge
 from contextunity.core.engrams import EngramRecord
-from contextunity.core.parsing import json_loads
-from contextunity.core.types import is_object_dict
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.dependency_index import (
-    EngramCellEdgeSubjectReceipt,
     EngramDependencyLookup,
     EngramDependencyTarget,
     EngramResolvedDependencies,
     dependency_rows,
 )
+from contextunity.brain.engrams.edge_evidence import sqlite_dependencies
 from contextunity.brain.engrams.edge_evidence_receipts import (
+    ENGRAM_EDGE_RECEIPT_READ_LIMIT,
     EngramVerifiedSubject,
+    decode_subject_receipts,
     materialize_view_edge_rows,
+    owned_receipt_payloads,
     resolved_subject_receipts,
 )
 
@@ -41,33 +42,37 @@ class EngramDependenciesMixin(SqliteConnectionMixin):
         resolved: EngramResolvedDependencies,
         subject: EngramVerifiedSubject | None = None,
     ) -> None:
-        rows = dependency_rows(resolved)
-        db.executemany(
-            """INSERT INTO engram_dependencies (
-                engram_id, revision, tenant_id, project_id, dependency_kind, dependency_id,
-                source_id, source_revision_id, source_content_hash, source_manifest_hash,
-                edge_revision_id, content_hash, source_cell_id, target_cell_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            [
-                (
-                    engram_id,
-                    revision,
-                    tenant_id,
-                    project_id,
-                    row.kind.value,
-                    row.dependency_id,
-                    row.source_id,
-                    row.source_revision_id,
-                    row.source_content_hash,
-                    row.source_manifest_hash,
-                    row.edge_revision_id,
-                    row.content_hash,
-                    row.source_cell_id,
-                    row.target_cell_id,
-                )
-                for row in rows
-            ],
-        )
+        if subject is None and resolved.edge_dependencies:
+            raise BrainValidationError("Engram CellEdge dependencies require a verified subject")
+        rows = [
+            (
+                engram_id,
+                revision,
+                tenant_id,
+                project_id,
+                row.kind.value,
+                row.dependency_id,
+                row.source_id,
+                row.source_revision_id,
+                row.source_content_hash,
+                row.source_manifest_hash,
+                row.edge_revision_id,
+                row.content_hash,
+                row.source_cell_id,
+                row.target_cell_id,
+            )
+            for row in dependency_rows(resolved)
+        ]
+        if rows:
+            values = ", ".join(["(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"] * len(rows))
+            db.execute(
+                f"""INSERT INTO engram_dependencies (
+                    engram_id, revision, tenant_id, project_id, dependency_kind, dependency_id,
+                    source_id, source_revision_id, source_content_hash, source_manifest_hash,
+                    edge_revision_id, content_hash, source_cell_id, target_cell_id
+                ) VALUES {values}""",
+                [value for row in rows for value in row],
+            )
         if subject is not None:
             EngramDependenciesMixin._persist_engram_subject_receipts(
                 db,
@@ -95,44 +100,42 @@ class EngramDependenciesMixin(SqliteConnectionMixin):
             edges=resolved.edge_dependencies,
             dependencies=resolved.current_dependencies,
         )
-        db.executemany(
-            "INSERT INTO engram_edge_subject_receipts (engram_id, revision, tenant_id, edge_id, receipt_json) VALUES (?, ?, ?, ?, ?)",
-            [
-                (engram_id, revision, tenant_id, str(receipt.edge_id), receipt.model_dump_json())
-                for receipt in receipts
-            ],
+        if not receipts:
+            return
+        values = ", ".join(["(?, ?, ?, ?, ?)"] * len(receipts))
+        parameters: list[object] = []
+        for receipt in receipts:
+            payload = receipt.model_dump_json()
+            parameters.extend((engram_id, revision, tenant_id, str(receipt.edge_id), payload))
+        db.execute(
+            f"""INSERT INTO engram_edge_subject_receipts (
+                engram_id, revision, tenant_id, edge_id, receipt_json
+            ) VALUES {values}""",
+            parameters,
         )
 
     @staticmethod
-    def _revalidate_receipts(
-        db: sqlite3.Connection,
-        tenant_id: str,
-        subject: EngramVerifiedSubject,
-        record: EngramRecord,
-        resolved: EngramResolvedDependencies,
-    ) -> None:
-        """Reject replay when persisted CellEdge receipts differ from current exact evidence."""
-        expected = resolved_subject_receipts(
-            subject=subject,
-            provenance=resolved.provenance,
-            edges=resolved.edge_dependencies,
-            dependencies=resolved.current_dependencies,
-        )
+    def _receipt_payloads(
+        db: sqlite3.Connection, tenant_id: str, subject: EngramVerifiedSubject, record: EngramRecord
+    ) -> tuple[object, ...]:
+        """Read one revision's bounded receipts after matching the subject to its persisted owner."""
         rows = db.execute(
-            "SELECT receipt_json FROM engram_edge_subject_receipts WHERE tenant_id = ? AND engram_id = ? AND revision = ? ORDER BY edge_id",
-            (tenant_id, str(record.engram_id), record.revision),
+            """SELECT engram.owner_user_id, engram.project_id, receipt.edge_id, receipt.receipt_json
+               FROM engrams AS engram LEFT JOIN engram_edge_subject_receipts AS receipt
+                 ON receipt.tenant_id = engram.tenant_id AND receipt.engram_id = engram.engram_id
+                AND receipt.revision = ?
+               WHERE engram.tenant_id = ? AND engram.engram_id = ?
+               ORDER BY receipt.edge_id LIMIT ?""",
+            (
+                record.revision,
+                tenant_id,
+                str(record.engram_id),
+                ENGRAM_EDGE_RECEIPT_READ_LIMIT,
+            ),
         ).fetchall()
-        try:
-            actual = tuple(
-                EngramCellEdgeSubjectReceipt.model_validate(json_loads(str(row["receipt_json"])))
-                for row in rows
-            )
-        except (TypeError, ValueError) as exc:
-            raise BrainValidationError(
-                "persisted Engram CellEdge subject receipt is invalid"
-            ) from exc
-        if actual != expected:
-            raise BrainValidationError("persisted Engram CellEdge subject receipt is not current")
+        return owned_receipt_payloads(
+            [dict(row) for row in rows], subject=subject, tenant_id=tenant_id
+        )
 
     async def find_engram_dependents(
         self, *, tenant_id: str, lookup: EngramDependencyLookup, limit: int = 100
@@ -183,35 +186,42 @@ class EngramDependenciesMixin(SqliteConnectionMixin):
         tenant_id: str,
         record: EngramRecord,
     ) -> tuple[EngramViewEvidenceCellEdge, ...]:
-        """Materialize exact View rows from persisted replay-validated receipts only."""
-        subject_tenant_id, _, _ = subject.row_keys()
-        if tenant_id != subject_tenant_id:
-            raise BrainValidationError("Engram verified subject does not match row keys")
+        """Materialize exact View rows from receipts matching current owner-bound evidence."""
         with self._get_connection() as db:
-            rows = db.execute(
-                "SELECT receipt_json FROM engram_edge_subject_receipts WHERE tenant_id = ? AND engram_id = ? AND revision = ? ORDER BY edge_id",
-                (tenant_id, str(record.engram_id), record.revision),
-            ).fetchall()
-        try:
-            receipts = tuple(
-                EngramCellEdgeSubjectReceipt.model_validate(
-                    _view_receipt_json(str(row["receipt_json"]))
-                )
-                for row in rows
+            db.execute("BEGIN")
+            payloads = self._receipt_payloads(db, tenant_id, subject, record)
+            resolved = sqlite_dependencies(
+                db,
+                subject=subject,
+                tenant_id=tenant_id,
+                user_id=subject.owner_user_id,
+                linked_cell_ids=record.linked_cell_ids,
+                evidence_refs=record.evidence_refs,
             )
-        except (TypeError, ValueError) as exc:
-            raise BrainValidationError(
-                "persisted Engram CellEdge subject receipt is invalid"
-            ) from exc
-        return materialize_view_edge_rows(subject=subject, record=record, receipts=receipts)
+        return materialize_view_edge_rows(
+            subject=subject,
+            record=record,
+            resolved=resolved,
+            receipts=decode_subject_receipts(payloads),
+        )
 
-
-def _view_receipt_json(receipt_json: str) -> object:
-    """Parse a receipt and require its CellEdge relation field."""
-    raw = json_loads(receipt_json)
-    if not is_object_dict(raw) or not isinstance(raw.get("relation"), str):
-        raise ValueError("relation")
-    return raw
+    @staticmethod
+    def _verified_edge_rows(
+        db: sqlite3.Connection,
+        tenant_id: str,
+        subject: EngramVerifiedSubject,
+        record: EngramRecord,
+        *,
+        resolved: EngramResolvedDependencies,
+    ) -> tuple[EngramViewEvidenceCellEdge, ...]:
+        """Require persisted receipts to equal those the resolved current evidence produces."""
+        payloads = EngramDependenciesMixin._receipt_payloads(db, tenant_id, subject, record)
+        return materialize_view_edge_rows(
+            subject=subject,
+            record=record,
+            resolved=resolved,
+            receipts=decode_subject_receipts(payloads),
+        )
 
 
 __all__ = ("EngramDependenciesMixin",)

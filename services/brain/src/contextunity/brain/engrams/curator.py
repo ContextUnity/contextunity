@@ -273,7 +273,8 @@ class EngramCurator:
         project_id: str,
         request: EngramViewRequest,
     ) -> AuthorizedEngramView | None:
-        """Bind a View read to its current canonical parent and closed reference set."""
+        """Bind a View read to its verified subject, current parent, and persisted receipts."""
+        subject.assert_row_keys(tenant_id=tenant_id, user_id=user_id, project_id=project_id)
         if self._view_settings is None or not self._view_settings.enabled:
             return None
         if not isinstance(self._storage, EngramViewStorageProtocol):
@@ -306,6 +307,7 @@ class EngramCurator:
                 )
             return None
         view = await self._storage.get_engram_view(
+            subject=subject,
             tenant_id=tenant_id,
             parent=record,
             engram_id=str(request.engram_id),

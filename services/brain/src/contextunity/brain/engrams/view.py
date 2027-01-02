@@ -21,9 +21,25 @@ from contextunity.core.engram_view import (
     EngramViewSection,
     EngramViewStatus,
 )
-from contextunity.core.engrams import EngramRecord
+from contextunity.core.engram_view_sections import ENGRAM_VIEW_MAX_SECTION_ROWS
+from contextunity.core.engrams import (
+    CellEdgeRevisionRef,
+    EngramDependencyReceipt,
+    EngramRecord,
+)
 from contextunity.core.parsing import json_dumps
 
+from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.engrams.dependency_index import (
+    EngramEdgeDependencyReceipt,
+    EngramResolvedDependencies,
+)
+from contextunity.brain.engrams.edge_evidence_receipts import (
+    EngramVerifiedSubject,
+    batch_resolved_dependencies,
+    decode_subject_receipts,
+    materialize_view_edge_rows,
+)
 from contextunity.brain.engrams.view_fidelity import EngramViewReductionEligibility
 from contextunity.brain.engrams.view_fidelity import fidelity_canary as markdown_fidelity_canary
 
@@ -163,6 +179,59 @@ def is_servable_engram_view(view: EngramViewIndex, record: EngramRecord) -> bool
     )
 
 
+def is_receipt_bound_view(
+    view: EngramViewIndex,
+    record: EngramRecord,
+    *,
+    subject: EngramVerifiedSubject,
+    resolved: EngramResolvedDependencies,
+    receipt_payloads: object,
+) -> bool:
+    """Admit only a View whose CellEdge rows equal those its persisted receipts produce."""
+    try:
+        edge_rows = materialize_view_edge_rows(
+            subject=subject,
+            record=record,
+            resolved=resolved,
+            receipts=decode_subject_receipts(receipt_payloads),
+        )
+    except BrainValidationError:
+        return False
+    return edge_rows == tuple(
+        row
+        for section in view.decoded_sections()
+        for row in section.rows
+        if isinstance(row, EngramViewEvidenceCellEdge)
+    )
+
+
+def admitted_batch_view(
+    view: EngramViewIndex | None,
+    record: EngramRecord,
+    *,
+    subject: EngramVerifiedSubject,
+    edges: tuple[EngramEdgeDependencyReceipt, ...] | None,
+    live_cells: Mapping[UUID, EngramDependencyReceipt],
+    receipt_payloads: object,
+) -> EngramViewIndex | None:
+    """Return one batch View only when it is servable and bound to its persisted receipts."""
+    if (
+        view is None
+        or edges is None
+        or view.references != record.evidence_refs
+        or not is_servable_engram_view(view, record)
+    ):
+        return None
+    try:
+        resolved = batch_resolved_dependencies(record, edges=edges, live_cells=live_cells)
+    except BrainValidationError:
+        return None
+    bound = is_receipt_bound_view(
+        view, record, subject=subject, resolved=resolved, receipt_payloads=receipt_payloads
+    )
+    return view if bound else None
+
+
 def _source_items(markdown: str) -> tuple[str, ...]:
     """Normalize canonical Markdown into stable, non-offset logical items."""
     return tuple(" ".join(item.split()) for item in markdown.split("\n\n") if item.strip())[
@@ -224,17 +293,14 @@ def _within_reduction_target(reduction_percent: int) -> bool:
 def _evidence_rows(
     record: EngramRecord, edge_rows: tuple[EngramViewEvidenceCellEdge, ...]
 ) -> tuple[EngramViewEvidenceRow, ...]:
-    rows: list[EngramViewEvidenceRow] = []
-    for receipt in record.provenance.dependencies:
-        if len(rows) == 128:
-            break
-        rows.append(
-            EngramViewEvidenceCell(
-                cell_id=receipt.cell_id,
-                content_hash=receipt.content_hash.removeprefix("sha256:"),
-            )
+    cells = (
+        EngramViewEvidenceCell(
+            cell_id=receipt.cell_id,
+            content_hash=receipt.content_hash.removeprefix("sha256:"),
         )
-    return tuple((*rows, *edge_rows))[:128]
+        for receipt in record.provenance.dependencies
+    )
+    return (*cells, *edge_rows)
 
 
 def _json_section(section: EngramViewEvidenceSection) -> EngramViewSection:
@@ -269,7 +335,13 @@ def generate_engram_view(
         not settings.enabled
         or record.redaction_status != "not_redacted"
         or not record.eligibility.eligible
-        or len(record.provenance.dependencies) > 128
+        or len(record.provenance.dependencies) + len(edge_rows) > ENGRAM_VIEW_MAX_SECTION_ROWS
+        or tuple((row.edge_id, row.revision_id, row.content_hash) for row in edge_rows)
+        != tuple(
+            (reference.edge_id, reference.revision_id, reference.content_hash)
+            for reference in record.evidence_refs
+            if isinstance(reference, CellEdgeRevisionRef)
+        )
     ):
         return EngramViewGeneration.unavailable(record)
     sections = _encoded_sections(record, edge_rows)[: settings.max_sections]
@@ -335,4 +407,5 @@ __all__ = (
     "EngramViewPolicySettings",
     "build_engram_view",
     "generate_engram_view",
+    "is_receipt_bound_view",
 )

@@ -85,6 +85,7 @@ async def resolve_postgres_owner_evidence(
     project_id: str,
     requested_scope: SearchScope,
     reference: EngramEvidenceRef,
+    lock: bool = True,
 ) -> ResolvedEngramOwnerEvidence:
     """Resolve one non-Cell reference on the established RLS-bound transaction."""
     from contextunity.brain.storage.postgres.store.helpers import fetch_all_normalized
@@ -106,7 +107,7 @@ async def resolve_postgres_owner_evidence(
     try:
         read = next(source)
         while True:
-            query, params = _query(read, postgres=True)
+            query, params = _query(read, postgres=True, lock=lock)
             read = source.send(await fetch_all_normalized(conn, query, params))
     except StopIteration as result:
         return _owner_result(reference, result.value, user_id)
@@ -280,10 +281,12 @@ def _owner_result(
     return ResolvedEngramOwnerEvidence(receipt=receipt, snapshot_analysis=result.snapshot_analysis)
 
 
-def _query(read: OwnerEvidenceRead, *, postgres: bool) -> tuple[str, dict[str, str]]:
+def _query(
+    read: OwnerEvidenceRead, *, postgres: bool, lock: bool = True
+) -> tuple[str, dict[str, str]]:
     predicates = [f"{key} = %({key})s" if postgres else f"{key} = :{key}" for key in read.keys]
     query = f"SELECT {read.columns} FROM {read.table} WHERE {' AND '.join(predicates)}"
-    return query + (" FOR SHARE" if postgres else ""), read.keys
+    return query + (" FOR SHARE" if postgres and lock else ""), read.keys
 
 
 def _terminal_trace(
