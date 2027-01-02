@@ -1,11 +1,13 @@
 """BrainSynapse handlers — Flat Memory Phase B.
 
-Provides gRPC handlers for RecordSynapse, QuerySynapses, and UpdateSynapseQ.
+Provides gRPC handlers for RecordSynapse, QuerySynapses, and UpdateSynapseQ,
+plus the in-process Q-value aging cycle.
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 
 import grpc
 from contextunity.core import contextunit_pb2, get_contextunit_logger
@@ -30,9 +32,21 @@ from ...payloads import QuerySynapsesPayload, RecordSynapsePayload, UpdateSynaps
 from ...reward_policy import apply_node_execution_reward, is_trainable_tenant
 from ...storage.contracts import BrainStorageProtocol
 from ...storage.synapse_row_contract import (
+    SynapseQIdempotencyLedger,
+    SynapseQUpdateCommand,
+    SynapseQUpdateFence,
     validate_synapse_query_row,
     validate_synapse_record_result,
     validate_synapse_update_result,
+)
+from ...storage.tenant_context import require_concrete_tenant_id
+from ...synapse_aging import (
+    SynapseAgingCycleResult,
+    SynapseAgingDecision,
+    SynapseAgingPolicy,
+    compute_aging_window_key,
+    evaluate_aging_candidate,
+    settle_aging_decision,
 )
 from ..handler_base import BrainHandlerBase
 from ..helpers import (
@@ -319,6 +333,72 @@ class SynapseHandlersMixin(BrainHandlerBase):
             )
 
         return make_response(payload=validate_synapse_update_result(result), parent_unit=unit)
+
+    async def run_synapse_aging_cycle(
+        self, *, tenant_id: str, now: datetime | None = None, limit: int | None = None
+    ) -> SynapseAgingCycleResult:
+        """Decay stale Q-values of one tenant toward the configured neutral target.
+
+        Trusted in-process entry: the caller owns authorization for ``tenant_id``.
+        One transaction writes every eligible row that still matches its snapshot.
+
+        Args:
+            tenant_id: Tenant whose highest-ranked Synapses are evaluated.
+            now: Evaluation time; the current UTC time when omitted.
+            limit: Candidate bound, capped by ``aging_max_candidates_per_cycle``.
+
+        Returns:
+            One decision per candidate; no decisions and no I/O when a gate is off.
+
+        Raises:
+            BrainValidationError: ``tenant_id`` is not one concrete tenant, ``limit``
+                is below 1, or ``now`` has no offset.
+            SynapseDataContractError: a persisted row is malformed.
+        """
+        config = get_core_config().synapses
+        if not (config.enabled and config.aging_enabled):
+            return SynapseAgingCycleResult(tenant_id=tenant_id, enabled=False)
+        _ = require_concrete_tenant_id(tenant_id)
+        if limit is not None and limit < 1:
+            raise BrainValidationError(message="Synapse aging limit must be at least 1")
+
+        policy = SynapseAgingPolicy.from_config(config)
+        cycle_time = now or datetime.now(UTC)
+        window_key = compute_aging_window_key(cycle_time, policy.idempotency_window_seconds)
+        cap = policy.max_candidates_per_cycle
+        async with get_brain_read_bulkhead().acquire(tenant_id):
+            rows = await self.storage.query_synapses(
+                tenant_id=tenant_id, min_q=0.0, limit=cap if limit is None else min(limit, cap)
+            )
+
+        decisions: list[SynapseAgingDecision] = []
+        updates: dict[int, SynapseQUpdateCommand] = {}
+        for index, row in enumerate(map(validate_synapse_query_row, rows)):
+            decision = evaluate_aging_candidate(
+                row, tenant_id=tenant_id, policy=policy, now=cycle_time
+            )
+            decisions.append(decision)
+            if decision.q_after is not None:
+                values = {"synapse_id": decision.synapse_id, **decision.q_after.model_dump()}
+                params = UpdateSynapseQPayload.model_validate({**values, "event_id": window_key})
+                _validate_automatic_q_update(tenant_id, params)
+                updates[index] = SynapseQUpdateCommand.model_validate(
+                    {
+                        **values,
+                        "idempotency_key": window_key,
+                        "idempotency_ledger": SynapseQIdempotencyLedger.AGING,
+                        "fence": SynapseQUpdateFence.from_row(row),
+                    }
+                )
+        receipts = await self.storage.apply_synapse_q_updates(
+            tenant_id=tenant_id, updates=list(updates.values())
+        )
+        for index, receipt in zip(updates, receipts, strict=True):
+            decisions[index] = settle_aging_decision(decisions[index], receipt)
+        logger.info("Synapse aging cycle %s evaluated %d candidates", window_key, len(decisions))
+        return SynapseAgingCycleResult(
+            tenant_id=tenant_id, enabled=True, window_key=window_key, decisions=tuple(decisions)
+        )
 
 
 __all__ = ["SynapseHandlersMixin"]

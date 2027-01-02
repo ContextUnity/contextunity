@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import sqlite3
 import uuid
+from collections.abc import Sequence
 from datetime import datetime, timezone
 
 from contextunity.core.parsing import json_loads
@@ -19,39 +20,26 @@ from contextunity.brain.core.config import get_core_config
 from contextunity.brain.core.exceptions import SynapseDataContractError, SynapseDecayDisabledError
 from contextunity.brain.reward_constants import clamp_q
 from contextunity.brain.reward_constants import q_composite as compute_q_composite
-from contextunity.brain.reward_policy import is_already_processed, mark_processed
 from contextunity.brain.storage.synapse_row_contract import (
+    SYNAPSE_LOCK_FIELDS,
     SYNAPSE_QUERY_FIELDS,
+    SYNAPSE_UPDATE_FIELDS,
+    SynapseQIdempotencyLedger,
+    SynapseQUpdateCommand,
+    SynapseQUpdateReceipt,
+    plan_synapse_q_updates,
+    require_persisted_q_triplet,
+    require_unique_synapse_ids,
+    strip_synapse_ledgers,
+    synapse_q_update_receipts,
     validate_synapse_query_row,
     validate_synapse_record_result,
-    validate_synapse_update_result,
 )
 
-from .codecs import fetchone_row, json_dumps, sqlite_cell
+from .codecs import json_dumps, sqlite_cell
 from .connection import SqliteConnectionMixin
 
 _SYNAPSE_COLUMNS = SYNAPSE_QUERY_FIELDS
-
-
-def _validated_q(row: JsonDict, column: str) -> float:
-    value = row[column]
-    if isinstance(value, bool) or not isinstance(value, float):
-        raise SynapseDataContractError(f"Persisted BrainSynapse {column} must be a finite Q-value")
-    return value
-
-
-def _validated_str(row: JsonDict, column: str) -> str:
-    value = row[column]
-    if not isinstance(value, str):
-        raise SynapseDataContractError(f"Persisted BrainSynapse {column} must be a string")
-    return value
-
-
-def _validated_optional_str(row: JsonDict, column: str) -> str | None:
-    value = row[column]
-    if value is not None and not isinstance(value, str):
-        raise SynapseDataContractError(f"Persisted BrainSynapse {column} must be a string or null")
-    return value
 
 
 def _json_object_cell(row: sqlite3.Row, column: str) -> JsonDict:
@@ -79,6 +67,15 @@ def _row_to_synapse_dict(row: sqlite3.Row) -> JsonDict:
         else:
             out[column] = sqlite_cell(row, column)
     return validate_synapse_query_row(out)
+
+
+def _row_to_lock_dict(row: sqlite3.Row, metadata: JsonDict) -> dict[str, object]:
+    return {
+        **{column: sqlite_cell(row, column) for column in SYNAPSE_LOCK_FIELDS},
+        "metadata_type": "object",
+        **{f"has_{ledger.value}": ledger.value in metadata for ledger in SynapseQIdempotencyLedger},
+        **{ledger.value: metadata.get(ledger.value) for ledger in SynapseQIdempotencyLedger},
+    }
 
 
 class SynapsesMixin(SqliteConnectionMixin):
@@ -110,6 +107,7 @@ class SynapsesMixin(SqliteConnectionMixin):
         metadata: JsonDict | None = None,
     ) -> JsonDict:
         """Insert one BrainSynapse row; returns the generated id/Q-values/timestamp."""
+        metadata = strip_synapse_ledgers(metadata, SynapseQIdempotencyLedger.AGING)
         record_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc).isoformat()
         clamped_action = clamp_q(q_action)
@@ -151,7 +149,7 @@ class SynapsesMixin(SqliteConnectionMixin):
                     clamped_relevance,
                     composite,
                     scope_path,
-                    json_dumps(metadata or {}),
+                    json_dumps(metadata),
                     now,
                     now,
                 ),
@@ -170,7 +168,7 @@ class SynapsesMixin(SqliteConnectionMixin):
                 "q_relevance": clamped_relevance,
                 "q_composite": composite,
                 "scope_path": scope_path,
-                "metadata": metadata or {},
+                "metadata": metadata,
                 "created_at": now,
                 "updated_at": now,
             }
@@ -218,17 +216,23 @@ class SynapsesMixin(SqliteConnectionMixin):
         params.append(limit)
 
         with self._get_connection() as db:
-            cursor = db.execute(
-                f"""
-                SELECT {", ".join(_SYNAPSE_COLUMNS)}
-                FROM synapses
-                WHERE {" AND ".join(clauses)}
-                ORDER BY q_composite DESC, updated_at DESC
-                LIMIT ?
-                """,
-                params,
-            )
-            rows: list[sqlite3.Row] = list(cursor.fetchall())
+            try:
+                rows: list[sqlite3.Row] = db.execute(
+                    f"""
+                    SELECT {", ".join(_SYNAPSE_COLUMNS)}
+                    FROM synapses
+                    WHERE {" AND ".join(clauses)}
+                    ORDER BY q_composite DESC, cu_utc(updated_at) DESC, id ASC
+                    LIMIT ?
+                    """,
+                    params,
+                ).fetchall()
+            except sqlite3.OperationalError as exc:
+                if "user-defined function" not in str(exc):
+                    raise
+                raise SynapseDataContractError(
+                    "Persisted BrainSynapse updated_at must be an offset timestamp"
+                ) from exc
 
         return [_row_to_synapse_dict(row) for row in rows]
 
@@ -256,92 +260,82 @@ class SynapsesMixin(SqliteConnectionMixin):
         ``metadata.processed_reward_events``), the call is a no-op that
         returns the current values from the stored Synapse.
         """
-        now = datetime.now(timezone.utc).isoformat()
-
-        with self._get_connection() as db:
-            db.execute("BEGIN IMMEDIATE")
-            cursor = db.execute(
-                f"SELECT {', '.join(_SYNAPSE_COLUMNS)} FROM synapses WHERE id = ? AND tenant_id = ?",
-                (synapse_id, tenant_id),
-            )
-            existing_row = fetchone_row(cursor)
-            if existing_row is None:
-                return None
-            existing = _row_to_synapse_dict(existing_row)
-
-            existing_metadata = existing["metadata"]
-            current_metadata = dict(existing_metadata) if is_json_dict(existing_metadata) else {}
-
-            if is_already_processed(current_metadata, idempotency_key):
-                return validate_synapse_update_result(
-                    {
-                        "id": synapse_id,
-                        "q_action": existing["q_action"],
-                        "q_hypothesis": existing["q_hypothesis"],
-                        "q_relevance": existing["q_relevance"],
-                        "q_composite": existing["q_composite"],
-                        "updated_at": _validated_str(existing, "updated_at"),
-                    }
+        receipts = await self.apply_synapse_q_updates(
+            tenant_id=tenant_id,
+            updates=[
+                SynapseQUpdateCommand(
+                    synapse_id=synapse_id,
+                    q_action=q_action,
+                    q_hypothesis=q_hypothesis,
+                    q_relevance=q_relevance,
+                    fault_class=fault_class,
+                    status=status,
+                    metadata_patch=metadata_patch,
+                    idempotency_key=idempotency_key,
                 )
-
-            new_action = (
-                clamp_q(q_action) if q_action is not None else _validated_q(existing, "q_action")
-            )
-            new_hypothesis = (
-                clamp_q(q_hypothesis)
-                if q_hypothesis is not None
-                else _validated_q(existing, "q_hypothesis")
-            )
-            new_relevance = (
-                clamp_q(q_relevance)
-                if q_relevance is not None
-                else _validated_q(existing, "q_relevance")
-            )
-            new_composite = compute_q_composite(new_action, new_hypothesis, new_relevance)
-            new_fault_class = (
-                fault_class
-                if fault_class is not None
-                else _validated_optional_str(existing, "fault_class")
-            )
-            new_status = status if status is not None else _validated_str(existing, "status")
-
-            merged_metadata = dict(current_metadata)
-            if metadata_patch:
-                merged_metadata.update(metadata_patch)
-            merged_metadata = mark_processed(merged_metadata, idempotency_key)
-
-            _ = db.execute(
-                """
-                UPDATE synapses SET
-                    q_action = ?, q_hypothesis = ?, q_relevance = ?, q_composite = ?,
-                    fault_class = ?, status = ?, metadata = ?, updated_at = ?
-                WHERE id = ? AND tenant_id = ?
-                """,
-                (
-                    new_action,
-                    new_hypothesis,
-                    new_relevance,
-                    new_composite,
-                    new_fault_class,
-                    new_status,
-                    json_dumps(merged_metadata),
-                    now,
-                    synapse_id,
-                    tenant_id,
-                ),
-            )
-            db.commit()
-
-        return validate_synapse_update_result(
-            {
-                "id": synapse_id,
-                "q_action": new_action,
-                "q_hypothesis": new_hypothesis,
-                "q_relevance": new_relevance,
-                "q_composite": new_composite,
-                "updated_at": now,
-            }
+            ],
         )
+        return receipts[0].row
+
+    async def apply_synapse_q_updates(
+        self, *, tenant_id: str, updates: Sequence[SynapseQUpdateCommand]
+    ) -> list[SynapseQUpdateReceipt]:
+        """Apply fenced updates under one ``BEGIN IMMEDIATE`` write lock."""
+        ids = require_unique_synapse_ids([command.synapse_id for command in updates])
+        if not ids:
+            return []
+        with self._get_connection() as db:
+            _ = db.execute("BEGIN IMMEDIATE")
+            rows: list[sqlite3.Row] = db.execute(
+                f"""
+                SELECT {", ".join(SYNAPSE_LOCK_FIELDS)}, metadata FROM synapses
+                WHERE tenant_id = ? AND id IN (SELECT value FROM json_each(?))
+                """,
+                (tenant_id, json_dumps(ids)),
+            ).fetchall()
+            stored = {sqlite_cell(row, "id"): _json_object_cell(row, "metadata") for row in rows}
+            locked = map(_row_to_lock_dict, rows, stored.values())
+            plans = plan_synapse_q_updates(ids, updates, locked)
+            batch: list[tuple[object, ...]] = []
+            for synapse_id, _, row, intent in plans:
+                if row is None or intent is None:
+                    continue
+                final = {**row, **intent.model_dump(exclude_none=True)}
+                q_values = require_persisted_q_triplet(
+                    final["q_action"], final["q_hypothesis"], final["q_relevance"]
+                )
+                scores = (*q_values.values(), compute_q_composite(**q_values))
+                merged: JsonDict | None = None
+                if intent.metadata_patch is not None or intent.next_ledger is not None:
+                    merged = {**stored[synapse_id], **(intent.metadata_patch or {})}
+                if merged is not None and intent.next_ledger is not None:
+                    merged[intent.idempotency_ledger.value] = [*intent.next_ledger]
+                cells = (intent.fault_class, intent.status, json_dumps(merged))
+                batch.append((synapse_id, *scores, *cells))
+            written: list[sqlite3.Row] = []
+            if batch:
+                written = db.execute(
+                    f"""
+                    WITH batch(id, q_action, q_hypothesis, q_relevance, q_composite,
+                               fault_class, status, metadata)
+                    AS (VALUES {", ".join(["(?, ?, ?, ?, ?, ?, ?, ?)"] * len(batch))})
+                    UPDATE synapses SET
+                        q_action = batch.q_action, q_hypothesis = batch.q_hypothesis,
+                        q_relevance = batch.q_relevance, q_composite = batch.q_composite,
+                        fault_class = COALESCE(batch.fault_class, synapses.fault_class),
+                        status = COALESCE(batch.status, synapses.status),
+                        metadata = COALESCE(batch.metadata, synapses.metadata),
+                        updated_at = ?
+                    FROM batch WHERE synapses.id = batch.id AND synapses.tenant_id = ?
+                    RETURNING {", ".join(SYNAPSE_UPDATE_FIELDS)}
+                    """,
+                    [
+                        *(cell for values in batch for cell in values),
+                        datetime.now(timezone.utc).isoformat(),
+                        tenant_id,
+                    ],
+                ).fetchall()
+            return synapse_q_update_receipts(plans, map(dict, written))
 
     async def decay_synapses(self, *, tenant_id: str, factor: float = 0.99) -> int:
         """Phase 5 Consolidation Cycle Q-decay hook — disabled by default.

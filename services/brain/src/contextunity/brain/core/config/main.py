@@ -30,10 +30,11 @@ from .providers import (
 
 
 class SynapsesConfig(BaseModel):
-    """BrainSynapse rollout flags.
+    """BrainSynapse rollout flags and bounded Q-value aging policy.
 
-    Both default ``False`` until their respective test chains pass; rollback
-    is flag-off — existing ``synapses`` rows stay readable either way.
+    Every flag defaults ``False`` until its test chain passes; rollback is
+    flag-off — existing ``synapses`` rows stay readable either way. Aging runs
+    only when both ``enabled`` and ``aging_enabled`` are set.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
@@ -45,6 +46,12 @@ class SynapsesConfig(BaseModel):
         default="contextunity.outcome-resolution/v1",
         pattern=r"contextunity\.outcome-resolution/v[1-9][0-9]*",
     )
+    aging_enabled: bool = False
+    aging_stale_after_seconds: int = Field(default=2_592_000, ge=60, le=315_360_000)
+    aging_decay_factor: float = Field(default=0.95, gt=0.0, lt=1.0)
+    aging_neutral_q: float = Field(default=0.5, ge=0.0, le=1.0)
+    aging_idempotency_window_seconds: int = Field(default=86_400, ge=60, le=31_536_000)
+    aging_max_candidates_per_cycle: int = Field(default=100, ge=1, le=1_000)
 
 
 class UdbConfig(BaseModel):
@@ -321,6 +328,12 @@ def load_config(config_path: str | None = None) -> BrainConfig:
         "CU_BRAIN_SQLITE_PATH": "sqlite_path",
         "CU_BRAIN_SYNAPSES_ENABLED": "synapses.enabled",
         "CU_BRAIN_SYNAPSES_DECAY_ENABLED": "synapses.decay_enabled",
+        "CU_BRAIN_SYNAPSES_AGING_ENABLED": "synapses.aging_enabled",
+        "CU_BRAIN_SYNAPSES_AGING_STALE_AFTER_SECONDS": "synapses.aging_stale_after_seconds",
+        "CU_BRAIN_SYNAPSES_AGING_DECAY_FACTOR": "synapses.aging_decay_factor",
+        "CU_BRAIN_SYNAPSES_AGING_NEUTRAL_Q": "synapses.aging_neutral_q",
+        "CU_BRAIN_SYNAPSES_AGING_IDEMPOTENCY_WINDOW_SECONDS": "synapses.aging_idempotency_window_seconds",
+        "CU_BRAIN_SYNAPSES_AGING_MAX_CANDIDATES_PER_CYCLE": "synapses.aging_max_candidates_per_cycle",
         "CU_BRAIN_OUTCOME_RESOLVER_ENABLED": "synapses.outcome_resolver_enabled",
         "CU_BRAIN_OUTCOME_POLICY_VERSION": "synapses.outcome_policy_version",
         "CU_BRAIN_UDB_ENABLED": "udb.enabled",

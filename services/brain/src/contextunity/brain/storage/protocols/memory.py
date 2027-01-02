@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime
 from typing import Literal, Protocol
@@ -20,6 +21,10 @@ from contextunity.core.types import JsonDict
 
 from contextunity.brain.payloads.outcomes import OutcomeObservationPayload
 from contextunity.brain.storage.protocols.connection import TenantConnection
+from contextunity.brain.storage.synapse_row_contract import (
+    SynapseQUpdateCommand,
+    SynapseQUpdateReceipt,
+)
 
 
 class MemoryStorageProtocol(Protocol):
@@ -163,7 +168,7 @@ class MemoryStorageProtocol(Protocol):
             limit: Maximum rows to return; always bounded, never a full scan.
 
         Returns:
-            Rows ordered by ``q_composite DESC, updated_at DESC``.
+            Rows ordered by ``q_composite DESC, updated_at DESC, id ASC``.
         """
         ...
 
@@ -202,6 +207,24 @@ class MemoryStorageProtocol(Protocol):
         Returns:
             The updated row (``{id, q_action, q_hypothesis, q_relevance, q_composite, updated_at}``),
             or ``None`` if no row with that ID exists for this tenant.
+        """
+        ...
+
+    async def apply_synapse_q_updates(
+        self, *, tenant_id: str, updates: Sequence[SynapseQUpdateCommand]
+    ) -> list[SynapseQUpdateReceipt]:
+        """Apply a batch of fenced Synapse updates in one transaction.
+
+        Every row is locked before its command is decided, so a receipt states
+        what the write did: applied, replayed, conflicted with its fence, missing, or
+        unreadable aging ledger. Only applied rows change. An empty batch performs no I/O.
+
+        Returns:
+            One receipt per command, in command order.
+
+        Raises:
+            BrainValidationError: two commands address the same Synapse.
+            SynapseDataContractError: a persisted row is malformed; nothing is written.
         """
         ...
 
