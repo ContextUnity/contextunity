@@ -1228,7 +1228,7 @@ category: concurrency
 severity: high
 status: completed
 discovered_at: "2026-12-31"
-verified_in: "S-003 (da75bf3e): SqliteSecretStore put and rotate run in one BEGIN IMMEDIATE transaction on a worker thread, verified by test_secrets_sqlite.py; AUDIT-SHIELD-NO-SYNC-SQLITE-IN-ASYNC has 0 hits."
+verified_in: "S-003 (91de7d7c): SqliteSecretStore put and rotate run in one BEGIN IMMEDIATE transaction on a worker thread, verified by test_secrets_sqlite.py; AUDIT-SHIELD-NO-SYNC-SQLITE-IN-ASYNC has 0 hits."
 owner_spec: S-003
 owner_task: secret-store-atomicity-and-admin-input
 affected_paths:
@@ -3294,7 +3294,7 @@ category: domain_honesty
 severity: high
 status: completed
 discovered_at: "2026-12-31"
-verified_in: "S-003 (fff3cc1a): PII rules load through core.parsing and missing, malformed or dependency-less configurations raise ConfigurationError, verified by services/shield/tests/firewall; AUDIT-PARSING-YAML-SAFE-LOAD-SINGLE-OWNER has 0 hits and syntax.swallowed_error has 0 hits in pii.py."
+verified_in: "S-003 (67a76ae8): PII rules load through core.parsing and missing, malformed or dependency-less configurations raise ConfigurationError, verified by services/shield/tests/firewall; AUDIT-PARSING-YAML-SAFE-LOAD-SINGLE-OWNER has 0 hits and syntax.swallowed_error has 0 hits in pii.py."
 owner_spec: S-003
 owner_task: scan-input-bounds-and-severity-policy
 affected_paths:
@@ -3885,7 +3885,7 @@ category: architecture
 severity: low
 status: completed
 discovered_at: "2026-12-31"
-verified_in: "S-003 (f1785c91): compliance, delegation and policy modules and their package exports are deleted, verified by the retired-module imports in services/shield/tests/test_config.py."
+verified_in: "S-003 (2db0ace3): compliance, delegation and policy modules and their package exports are deleted, verified by the retired-module imports in services/shield/tests/test_config.py."
 owner_spec: S-003
 owner_task: rpc-error-status-and-dead-module-removal
 affected_paths:
