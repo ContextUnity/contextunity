@@ -14,11 +14,13 @@ from contextunity.core.search_cells import SearchScope
 from rich.console import Console
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Awaitable, Callable
 
+    from contextunity.core.cell_edges import CellEdgeBatchResult
     from contextunity.core.engram_view import EngramViewFocusResponse, EngramViewIndex, EngramViewRequest
     from contextunity.core.engrams import EngramCommand, EngramRecord, ProposeEngramInput
     from contextunity.core.sdk import BrainClient
+    from pydantic import BaseModel
 
 
 # This permits the approved 256 KiB Markdown envelope plus reference metadata
@@ -30,14 +32,20 @@ engrams_app = typer.Typer(
     help="Propose, curate, and inspect authorized Brain Engrams.",
     no_args_is_help=True,
 )
+edges_app = typer.Typer(
+    name="edges",
+    help="Create, revise, and inspect canonical CellEdges.",
+    no_args_is_help=True,
+)
+engrams_app.add_typer(edges_app)
 console = Console()
 
 
 def _load_engram_input(input_path: Path) -> str:
-    """Read one bounded UTF-8 Engram envelope before SDK validation."""
-    if not input_path.is_file():
-        raise typer.BadParameter("--input must name a readable file")
+    """Read one bounded UTF-8 JSON envelope before SDK validation."""
     try:
+        if not input_path.is_file():
+            raise typer.BadParameter("--input must name a readable file")
         with input_path.open("rb") as input_file:
             raw_input = input_file.read(_MAX_ENGRAM_INPUT_BYTES + 1)
     except OSError as exc:
@@ -50,26 +58,14 @@ def _load_engram_input(input_path: Path) -> str:
         raise typer.BadParameter("--input must be UTF-8") from exc
 
 
-def _load_engram_command(input_path: Path) -> EngramCommand:
-    """Validate a local curation command with the typed SDK model."""
-    from contextunity.core.engrams import EngramCommand
+def _load_validated[ModelT: BaseModel](input_path: Path, model: type[ModelT], label: str) -> ModelT:
+    """Validate one local JSON envelope with its typed SDK model."""
     from pydantic import ValidationError
 
     try:
-        return EngramCommand.model_validate_json(_load_engram_input(input_path), strict=True)
+        return model.model_validate_json(_load_engram_input(input_path), strict=True)
     except ValidationError as exc:
-        raise typer.BadParameter("--input is not a valid Engram command") from exc
-
-
-def _load_engram_proposal(input_path: Path) -> ProposeEngramInput:
-    """Validate a local draft proposal with the typed SDK model."""
-    from contextunity.core.engrams import ProposeEngramInput
-    from pydantic import ValidationError
-
-    try:
-        return ProposeEngramInput.model_validate_json(_load_engram_input(input_path), strict=True)
-    except ValidationError as exc:
-        raise typer.BadParameter("--input is not a valid Engram proposal") from exc
+        raise typer.BadParameter(f"--input is not a valid {label}") from exc
 
 
 def _print_record(record: EngramRecord, as_json: bool) -> None:
@@ -179,7 +175,9 @@ def engrams_propose(
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Propose one authenticated review-required Engram draft."""
-    proposal = _load_engram_proposal(input_path)
+    from contextunity.core.engrams import ProposeEngramInput
+
+    proposal = _load_validated(input_path, ProposeEngramInput, "Engram proposal")
     record = asyncio.run(_engrams_propose_impl(proposal, profile, url, token))
     _print_proposal_record(record, as_json)
 
@@ -207,7 +205,9 @@ def engrams_curate(
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Curate one authenticated Engram from a local command envelope."""
-    command = _load_engram_command(input_path)
+    from contextunity.core.engrams import EngramCommand
+
+    command = _load_validated(input_path, EngramCommand, "Engram command")
     record = asyncio.run(_engrams_curate_impl(command, profile, url, token))
     _print_record(record, as_json)
 
@@ -385,6 +385,134 @@ async def _engrams_focus_impl(
         return record, response
     finally:
         await brain.close()
+
+
+def _call_edges[ResultT: BaseModel](
+    call: Callable[[BrainClient], Awaitable[ResultT]],
+    *,
+    tenant_id: str,
+    profile: str | None,
+    url: str | None,
+    token: str | None,
+    as_json: bool,
+) -> ResultT:
+    """Run one CellEdge SDK call, close its Brain client, and render the typed result.
+
+    A typed credential, transport, Brain or wire-codec failure is reported on stderr with exit code 1.
+    """
+    from contextunity.core.cell_edges import CellEdgeCodecError
+    from contextunity.core.exceptions import ContextUnityError
+
+    async def run() -> ResultT:
+        client = cli_client.create_cli_client(profile=profile, tenant=tenant_id, url=url, token=token)
+        brain = client.brain()
+        try:
+            return await call(brain)
+        finally:
+            await brain.close()
+
+    try:
+        result = asyncio.run(run())
+    except (ContextUnityError, CellEdgeCodecError) as exc:
+        typer.echo(f"CellEdge request failed: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    if as_json:
+        typer.echo(result.model_dump_json(indent=2))
+    else:
+        console.print(result.model_dump(mode="json"))
+    return result
+
+
+def _exit_on_rejection(result: CellEdgeBatchResult) -> None:
+    """Exit non-zero when Brain rejected the atomic batch."""
+    if result.decision == "rejected":
+        raise typer.Exit(code=1)
+
+
+@edges_app.command("create")
+def edges_create(
+    input_path: Annotated[Path, typer.Option("--input", help="Validated CellEdge create batch JSON file.")],
+    profile: ProfileOption = None,
+    url: Annotated[str | None, typer.Option("--url")] = None,
+    token: TokenOption = None,
+    as_json: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Create one atomic batch of CellEdges; exit 1 when Brain rejects it."""
+    from contextunity.core.cell_edges import CreateCellEdgesInput
+
+    request = _load_validated(input_path, CreateCellEdgesInput, "CellEdge create batch")
+    result = _call_edges(
+        lambda brain: brain.create_cell_edges(request),
+        tenant_id=request.tenant_id,
+        profile=profile,
+        url=url,
+        token=token,
+        as_json=as_json,
+    )
+    _exit_on_rejection(result)
+
+
+@edges_app.command("revise")
+def edges_revise(
+    input_path: Annotated[Path, typer.Option("--input", help="Validated CellEdge revise batch JSON file.")],
+    profile: ProfileOption = None,
+    url: Annotated[str | None, typer.Option("--url")] = None,
+    token: TokenOption = None,
+    as_json: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Append immutable CellEdge revisions by expected head; exit 1 when Brain rejects them."""
+    from contextunity.core.cell_edges import ReviseCellEdgesInput
+
+    request = _load_validated(input_path, ReviseCellEdgesInput, "CellEdge revise batch")
+    result = _call_edges(
+        lambda brain: brain.revise_cell_edges(request),
+        tenant_id=request.tenant_id,
+        profile=profile,
+        url=url,
+        token=token,
+        as_json=as_json,
+    )
+    _exit_on_rejection(result)
+
+
+@edges_app.command("inspect")
+def edges_inspect(
+    tenant_id: Annotated[str, typer.Option("--tenant")],
+    cell_id: Annotated[list[str], typer.Option("--cell-id", help="Entrypoint Cell UUID; repeatable.")],
+    scope_mode: Annotated[str, typer.Option("--scope-mode")] = "tenant",
+    scope_path: Annotated[str | None, typer.Option("--scope-path")] = None,
+    scope_max_depth: Annotated[int | None, typer.Option("--scope-max-depth")] = None,
+    max_hops: Annotated[int, typer.Option("--max-hops")] = 1,
+    limit: Annotated[int, typer.Option("--limit")] = 100,
+    profile: ProfileOption = None,
+    url: Annotated[str | None, typer.Option("--url")] = None,
+    token: TokenOption = None,
+    as_json: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Inspect current authorized CellEdge revisions around the given Cells."""
+    from contextunity.core.cell_edges import TraverseCellGraphInput
+    from pydantic import ValidationError
+
+    try:
+        request = TraverseCellGraphInput.model_validate(
+            {
+                "tenant_id": tenant_id,
+                "entrypoint_ids": cell_id,
+                "scope": {"mode": scope_mode, "path": scope_path, "max_depth": scope_max_depth},
+                "max_hops": max_hops,
+                "limit": limit,
+            }
+        )
+    except ValidationError as exc:
+        raise typer.BadParameter("invalid CellEdge inspection request") from exc
+    _ = _call_edges(
+        lambda brain: brain.traverse_cell_graph(request),
+        tenant_id=request.tenant_id,
+        profile=profile,
+        url=url,
+        token=token,
+        as_json=as_json,
+    )
 
 
 __all__ = ["engrams_app"]
