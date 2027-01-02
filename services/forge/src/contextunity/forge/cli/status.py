@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from typing import Annotated
 
 import typer
 from rich.console import Console
 from rich.table import Table
+
+from ._output import emit_json
 
 console = Console()
 
@@ -29,17 +30,13 @@ async def _status_impl(*, tenant: str | None, hours: int, as_json: bool) -> None
         await service_health_reader.aclose()
 
     if as_json:
-        console.print(
-            json.dumps(
-                {
-                    "tenants": tenants,
-                    "analytics": analytics,
-                    "tenant_filter": tenant,
-                    "service_health": [view.model_dump(mode="json") for view in service_health],
-                },
-                indent=2,
-                default=str,
-            )
+        emit_json(
+            {
+                "tenants": tenants,
+                "analytics": analytics,
+                "tenant_filter": tenant,
+                "service_health": [view.model_dump(mode="json") for view in service_health],
+            }
         )
         return
 

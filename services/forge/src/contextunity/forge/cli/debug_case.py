@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from typing import Annotated
 from uuid import UUID
 
@@ -11,6 +10,8 @@ import typer
 from contextunity.core.udb import DebugCase, DebugCaseQuery, DebugCaseState
 from rich.console import Console
 from rich.table import Table
+
+from ._output import emit_json
 
 console = Console()
 
@@ -61,7 +62,7 @@ async def _debug_case_impl(
         )
     payload = detail.model_dump(mode="json")
     if as_json:
-        console.print(json.dumps(payload, indent=2, default=str))
+        emit_json(payload)
         return
     case = detail.case
     table = Table(title="DebugCase")
@@ -95,7 +96,7 @@ async def _debug_case_impl(
 def _render_cases(cases: list[DebugCase], *, as_json: bool) -> None:
     payload = {"cases": [case.model_dump(mode="json") for case in cases]}
     if as_json:
-        console.print(json.dumps(payload, indent=2, default=str))
+        emit_json(payload)
         return
     table = Table(title="DebugCases")
     table.add_column("Case")

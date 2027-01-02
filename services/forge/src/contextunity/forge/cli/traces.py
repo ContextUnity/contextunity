@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from typing import Annotated
 
 import typer
 from rich.console import Console
 from rich.table import Table
+
+from ._output import emit_json
 
 console = Console()
 
@@ -42,7 +43,7 @@ async def _traces_impl(
             payload = dict(result)
 
     if as_json:
-        console.print(json.dumps(payload, indent=2, default=str))
+        emit_json(payload)
         return
 
     traces = as_json_dict_list(payload.get("traces"))

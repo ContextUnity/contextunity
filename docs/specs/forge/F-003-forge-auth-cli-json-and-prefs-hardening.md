@@ -22,6 +22,7 @@ owners:
   - services/forge/src/contextunity/forge/dashboard/templates/dashboard/grid_templates/agent_hierarchy_body.html
   - services/forge/tests/test_forge_auth_login.py
   - services/forge/tests/test_forge_auth_hardening.py
+  - services/forge/tests/conftest.py
   - services/forge/tests/test_forge_cli_json.py
   - services/forge/tests/test_service_health_status.py
   - services/forge/tests/dashboard/test_dashboard_grid_prefs.py
@@ -79,7 +80,7 @@ aggregates) in a strictly `services/forge/**`-owned, Wave-0-parallel hardening m
 task_ref: forge-http-auth-revocation-and-sri
 target: "Route all Forge HTTP authentication through one async verifier enforcing Redis revocation, project binding, and exact token matching, and add SRI/local asset pinning for dashboard templates (AUD-002 U2-008, U2-014)"
 contract_revision: 1
-max_net_loc: 360
+max_net_loc: 410
 depends_on: []
 tags: [default]
 scope:
@@ -89,6 +90,8 @@ scope:
   - services/forge/src/contextunity/forge/dashboard/templates/dashboard/grid_templates/agent_hierarchy_body.html
   - services/forge/tests/test_forge_auth_login.py
   - services/forge/tests/test_forge_auth_hardening.py
+  - services/forge/tests/conftest.py
+  - services/forge/tests/dashboard/test_dashboard_grid_prefs.py
 status: planned
 invariants:
   - "INV-FORGE-SINGLE-ASYNC-AUTH-VERIFIER"

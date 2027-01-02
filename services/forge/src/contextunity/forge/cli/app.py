@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import typer
 
-from . import conversations, debug_case, fault_spool, memory, status, traces
+from .conversations import register as register_conversations
+from .debug_case import register as register_debug_case
+from .fault_spool import register as register_fault_spool
+from .memory import register as register_memory
+from .status import register as register_status
+from .traces import register as register_traces
 
 app = typer.Typer(
     name="contextunity-forge",
@@ -14,12 +19,12 @@ app = typer.Typer(
 )
 
 _FORGE_COMMANDS = (
-    status.register(app),
-    traces.register(app),
-    debug_case.register(app),
-    fault_spool.register(app),
-    memory.register(app),
-    conversations.register(app),
+    register_status(app),
+    register_traces(app),
+    register_debug_case(app),
+    register_fault_spool(app),
+    register_memory(app),
+    register_conversations(app),
 )
 
 __all__ = ["app"]

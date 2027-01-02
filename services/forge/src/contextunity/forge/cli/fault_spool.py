@@ -9,6 +9,8 @@ from typing import Annotated
 import typer
 from rich.console import Console
 
+from ._output import emit_json
+
 console = Console()
 
 
@@ -30,7 +32,7 @@ async def _records_impl(limit: int, as_json: bool) -> None:
 
 def _print(payload: object, as_json: bool) -> None:
     if as_json:
-        console.print(json.dumps(payload, indent=2, default=str))
+        emit_json(payload)
         return
     console.print_json(json.dumps(payload, default=str))
 

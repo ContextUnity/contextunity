@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from typing import Annotated
 
 import typer
 from rich.console import Console
 from rich.table import Table
+
+from ._output import emit_json
 
 console = Console()
 
@@ -20,7 +21,7 @@ async def _memory_impl(*, tenant: str | None, as_json: bool) -> None:
         stats = await client.admin_get_memory_layer_stats(tenant_id=tenant)
 
     if as_json:
-        console.print(json.dumps({"layer_stats": stats, "tenant": tenant}, indent=2, default=str))
+        emit_json({"layer_stats": stats, "tenant": tenant})
         return
 
     table = Table(title="Memory Layer Stats")

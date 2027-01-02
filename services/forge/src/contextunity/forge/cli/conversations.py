@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from typing import Annotated
 
 import typer
 from rich.console import Console
 from rich.table import Table
+
+from ._output import emit_json
 
 console = Console()
 
@@ -24,7 +25,7 @@ async def _conversations_impl(*, tenant: str, user: str, limit: int, as_json: bo
             limit=limit,
         )
     if as_json:
-        console.print(json.dumps(records, indent=2, default=str))
+        emit_json(records)
         return
     table = Table(title="Conversation History")
     for label in ("Record", "Role", "Kind", "Session", "Created"):
