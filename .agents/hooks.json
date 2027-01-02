@@ -1,0 +1,47 @@
+{
+  "acdd": {
+    "PreToolUse": [
+      {
+        "matcher": "read_file|run_command|edit_file|write_file|ctx_read|ctx_tree|ctx_shell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "acdd hook pre-tool --harness antigravity --surface mcp"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "acdd lint --live-edit --harness antigravity"
+          }
+        ]
+      }
+    ]
+  },
+  "acdd-guard": {
+    "PostToolUse": [
+      {
+        "matcher": "acdd_claim|acdd_state|acdd_blackboard|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./hooks/bind-session.sh",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "./hooks/pre-invocation-guard.sh",
+        "timeout": 5
+      }
+    ]
+  }
+}
