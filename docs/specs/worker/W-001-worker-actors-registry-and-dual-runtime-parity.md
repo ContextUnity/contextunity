@@ -45,7 +45,7 @@ invariants:
 Refactor live Worker internals (`engines/huey_engine.py` volatile `self._tasks` dict and hardcoded 2-branch `workflow_dispatch.py`) into the durable, actor-aware foundation for all subsequent Worker workflows (`0.8+`) (including `R-201` durable `RouterGraphDagWorkflow`):
 
 1. **Durable `WorkflowRunRecord` & `HueyEngine` rework**: replace volatile `HueyEngine._tasks` dict with durable SQLite/PostgreSQL run-record persistence, optimistic version transitions, and honest `PATH L`/`PATH T` status/idempotency/cancellation parity.
-2. **Five-actor C0 role config (`worker.runner.enabled`, `worker.strongman.enabled`, `worker.sandman.enabled`, `worker.testman.enabled`, `worker.auditor.enabled`) & closed workflow registry**: bind existing trusted workflows (`memory_synthesis`, `embedding_enrichment`) and the scheduled `synapse_aging` workflow (which calls the Brain aging cycle delivered by [B-001](../brain/B-001-brain-phase5-receipts-aging-curation-and-local-embeddings.md)) onto the typed registry.
+2. **Five-actor C0 role config (`worker.runner.enabled`, `worker.strongman.enabled`, `worker.sandman.enabled`, `worker.testman.enabled`, `worker.auditor.enabled`) & closed workflow registry**: bind existing trusted workflows (`memory_synthesis`, `embedding_enrichment`) and the scheduled `synapse_aging` workflow (which calls the Brain aging cycle delivered by [B-001](../brain/archive/B-001-brain-phase5-receipts-aging-curation-and-local-embeddings.md)) onto the typed registry.
 
 Runtime correctness fixes for Temporal id reuse, poller health, tenant schedules,
 and tenant-scoped sessions land first in [W-002](archive/W-002-worker-runtime-hardening.md) (`0.6`).
