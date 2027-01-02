@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 import re
 import time
+from collections import Counter
+from contextlib import closing
 
 from contextunity.core import get_contextunit_logger
 from contextunity.shield.exceptions import ShieldNotFoundError, ShieldPKIError, ShieldValidationError
@@ -33,6 +36,30 @@ def _validate_project_id(project_id: str) -> None:
     """
     if not _PROJECT_ID_RE.match(project_id):
         raise ShieldValidationError(f"Invalid project_id '{project_id}': must match [a-z0-9][a-z0-9_-]{{0,62}}")
+
+
+_HMAC_SECRET_MIN_LENGTH = 32
+_HMAC_SECRET_MIN_DISTINCT = 10
+_HMAC_SECRET_MIN_ENTROPY_BITS = 3.0
+
+
+def validate_hmac_secret(secret: str) -> None:
+    """Require a caller-supplied HMAC secret to be long and varied enough to resist guessing.
+
+    Args:
+        secret: Plaintext secret; the raised message never contains it.
+
+    Raises:
+        ShieldValidationError: If the secret is too short, uses too few distinct
+            characters, or has a character distribution below the Shannon entropy floor.
+    """
+    length = len(secret)
+    if length < _HMAC_SECRET_MIN_LENGTH:
+        raise ShieldValidationError(f"HMAC secret must have at least {_HMAC_SECRET_MIN_LENGTH} characters")
+    counts = Counter(secret).values()
+    entropy = -sum(count / length * math.log2(count / length) for count in counts)
+    if len(counts) < _HMAC_SECRET_MIN_DISTINCT or entropy < _HMAC_SECRET_MIN_ENTROPY_BITS:
+        raise ShieldValidationError("HMAC secret is too predictable: use a randomly generated value")
 
 
 class ShieldDBPKIMixin(ShieldDBCore):
@@ -262,24 +289,22 @@ class ShieldDBPKIMixin(ShieldDBCore):
             Replacement secret stored encrypted when a master key is configured.
 
         Raises:
+            ShieldValidationError: If a supplied secret fails ``validate_hmac_secret``.
             ShieldNotFoundError: If the project does not exist.
         """
-        conn = self._conn()
-        if fetch_one(conn, "SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)) is None:
-            conn.close()
-            raise ShieldNotFoundError(f"Project '{project_id}' not found")
+        if hmac_secret:
+            validate_hmac_secret(hmac_secret)
+        with closing(self._conn()) as conn, conn:
+            if fetch_one(conn, "SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)) is None:
+                raise ShieldNotFoundError(f"Project '{project_id}' not found")
 
-        from contextunity.core.cli.mint import generate_hmac_secret
+            from contextunity.core.cli.mint import generate_hmac_secret
 
-        secret = hmac_secret if hmac_secret else generate_hmac_secret(urlsafe=True)
-        encrypted_hmac = self._encrypt_secret(secret)
-
-        _ = conn.execute(
-            "UPDATE project_keys SET hmac_secret_encrypted = ? WHERE project_id = ?",
-            (encrypted_hmac, project_id),
-        )
-        conn.commit()
-        conn.close()
+            secret = hmac_secret if hmac_secret else generate_hmac_secret(urlsafe=True)
+            _ = conn.execute(
+                "UPDATE project_keys SET hmac_secret_encrypted = ? WHERE project_id = ?",
+                (self._encrypt_secret(secret), project_id),
+            )
 
         logger.info("ShieldDB: reset HMAC secret for '%s'", project_id)
         return secret

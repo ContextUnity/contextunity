@@ -5,10 +5,14 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import time
+from collections.abc import Awaitable, Callable
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.shield.db import ShieldDB
+from contextunity.shield.exceptions import ShieldNotFoundError, ShieldValidationError
 from contextunity.shield.secrets.models import SecretValue
 from contextunity.shield.secrets.sqlite_store import SqliteSecretStore
 from cryptography.fernet import Fernet
@@ -92,10 +96,23 @@ async def test_versioning_returns_latest(store: SqliteSecretStore) -> None:
 async def test_list_latest_per_path_and_prefix(store: SqliteSecretStore) -> None:
     await store.put("prod/a", "1", tenant_id="t1")
     await store.put("prod/a", "2", tenant_id="t1")
+    await store.put("prod/b", "4", tenant_id="t1")
     await store.put("staging/b", "3", tenant_id="t1")
+    await store.put("staging/prod/c", "prefix inside the path", tenant_id="t1")
+    await store.put("prod/other-tenant", "5", tenant_id="t2")
+    await store.put("prod/deleted", "6", tenant_id="t1")
+    assert await store.delete("prod/deleted", tenant_id="t1") is True
     metas = await store.list("prod/", tenant_id="t1")
-    paths = {m.path: m.version for m in metas}
-    assert paths == {"prod/a": 2}  # only latest, only prefix match
+    # Only latest, only live, only this tenant, only prefix match, in path order.
+    assert [(m.path, m.version) for m in metas] == [("prod/a", 2), ("prod/b", 1)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("path", "value"), [("", "value"), ("prod/key", "")], ids=["no-path", "no-value"])
+async def test_put_rejects_empty_path_or_value(store: SqliteSecretStore, path: str, value: str) -> None:
+    with pytest.raises(ShieldValidationError, match="non-empty path and value"):
+        await store.put(path, value, tenant_id="t1")
+    assert await store.list(tenant_id="t1") == []
 
 
 @pytest.mark.asyncio
@@ -129,21 +146,147 @@ async def test_tenant_isolation(store: SqliteSecretStore) -> None:
 
 
 @pytest.mark.asyncio
-async def test_rotate_invalidate_previous(store: SqliteSecretStore) -> None:
+@pytest.mark.parametrize(
+    ("latest_expired", "versions"), [(False, (1, 2)), (True, (0, 3))], ids=["live-latest", "expired-latest"]
+)
+async def test_rotate_invalidate_previous(
+    store: SqliteSecretStore, db_path: str, latest_expired: bool, versions: tuple[int, int]
+) -> None:
     await store.put("prod/key", "old", tenant_id="t1")
-    old_v, new_v = await store.rotate("prod/key", "new", tenant_id="t1", invalidate_previous=True)
-    assert (old_v, new_v) == (1, 2)
+    await store.put("prod/key", "other-tenant", tenant_id="t2")
+    # The sibling has both lower and higher versions than the rotated path ever reaches.
+    for version in range(1, 6):
+        await store.put("prod/sibling", f"sibling-{version}", tenant_id="t1")
+    with closing(sqlite3.connect(db_path)) as conn:
+        if latest_expired:
+            expired = await store.put("prod/key", "expired", tenant_id="t1")
+            conn.execute(
+                "UPDATE secrets SET expires_at = ? WHERE path = 'prod/key' AND tenant_id = 't1' AND version = ?",
+                (time.time() - 1, expired.version),
+            )
+            conn.commit()
+
+        assert await store.rotate("prod/key", "new", tenant_id="t1", invalidate_previous=True) == versions
+
+        new_version = versions[1]
+        latest = await _loaded(store, "prod/key", tenant_id="t1")
+        assert (latest.value, latest.version) == ("new", new_version)
+        # Every earlier version is soft-deleted → no longer retrievable.
+        for version in range(1, new_version):
+            assert await store.get("prod/key", version=version, tenant_id="t1") is None
+        rows = conn.execute(
+            "SELECT version, deleted_at IS NOT NULL FROM secrets "
+            "WHERE path = 'prod/key' AND tenant_id = 't1' ORDER BY version"
+        ).fetchall()
+    assert rows == [(version, int(version < new_version)) for version in range(1, new_version + 1)]
+    assert (await _loaded(store, "prod/key", tenant_id="t2")).value == "other-tenant"
+    for version in range(1, 6):
+        sibling = await _loaded(store, "prod/sibling", version=version, tenant_id="t1")
+        assert sibling.value == f"sibling-{version}"
+
+
+@pytest.mark.asyncio
+async def test_rotate_after_soft_delete_advances_past_deleted_versions(store: SqliteSecretStore, db_path: str) -> None:
+    await store.put("prod/key", "old", tenant_id="t1")
+    assert await store.delete("prod/key", version=1, tenant_id="t1") is True
+    with closing(sqlite3.connect(db_path)) as conn:
+        conn.execute("UPDATE secrets SET deleted_at = 1000.0")
+        conn.commit()
+        assert await store.rotate("prod/key", "new", tenant_id="t1", invalidate_previous=True) == (0, 2)
+        # Rotation keeps the time at which the earlier version was deleted.
+        rows = conn.execute("SELECT version, deleted_at FROM secrets ORDER BY version").fetchall()
+    assert rows == [(1, 1000.0), (2, None)]
     assert (await _loaded(store, "prod/key", tenant_id="t1")).value == "new"
-    # Old version soft-deleted → no longer retrievable.
-    assert await store.get("prod/key", version=1, tenant_id="t1") is None
+
+
+@pytest.mark.asyncio
+async def test_rotate_rolls_back_new_version_when_invalidation_fails(store: SqliteSecretStore, db_path: str) -> None:
+    await store.put("prod/key", "old", tenant_id="t1")
+    with closing(sqlite3.connect(db_path)) as conn:
+        conn.execute(
+            "CREATE TRIGGER fail_invalidation BEFORE UPDATE OF deleted_at ON secrets "
+            "BEGIN SELECT RAISE(ABORT, 'injected invalidation failure'); END"
+        )
+
+    with pytest.raises(sqlite3.IntegrityError, match="injected invalidation failure"):
+        await store.rotate("prod/key", "new", tenant_id="t1", invalidate_previous=True)
+
+    with closing(sqlite3.connect(db_path)) as conn:
+        assert conn.execute("SELECT version, deleted_at FROM secrets").fetchall() == [(1, None)]
+    assert (await _loaded(store, "prod/key", tenant_id="t1")).value == "old"
+
+
+@pytest.mark.asyncio
+async def test_concurrent_writers_get_distinct_monotonic_versions(db_path: str, master_key: str) -> None:
+    stores = [SqliteSecretStore(db_path, master_key=master_key) for _ in range(2)]
+    puts = [stores[i % 2].put("prod/key", f"put-{i}", tenant_id="t1") for i in range(12)]
+    rotations = [stores[i % 2].rotate("prod/key", f"rotate-{i}", tenant_id="t1") for i in range(12)]
+    metas, pairs = await asyncio.gather(asyncio.gather(*puts), asyncio.gather(*rotations))
+
+    assert sorted([meta.version for meta in metas] + [new for _, new in pairs]) == list(range(1, 25))
+    # The version a rotation reports as replaced is read under the same lock as its insert.
+    assert all(old == new - 1 for old, new in pairs)
+
+
+_OPERATIONS: dict[str, Callable[[SqliteSecretStore], Awaitable[object]]] = {
+    "get": lambda store: store.get("prod/key", tenant_id="t1"),
+    "put": lambda store: store.put("prod/key", "new", tenant_id="t1"),
+    "list": lambda store: store.list(tenant_id="t1"),
+    "rotate": lambda store: store.rotate("prod/key", "new", tenant_id="t1"),
+    "delete": lambda store: store.delete("prod/key", tenant_id="t1"),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", _OPERATIONS)
+async def test_event_loop_runs_while_an_operation_waits_for_the_sqlite_lock(
+    store: SqliteSecretStore, db_path: str, operation: str
+) -> None:
+    await store.put("prod/key", "old", tenant_id="t1")
+    with closing(sqlite3.connect(db_path)) as writer:
+        writer.execute("BEGIN EXCLUSIVE")
+        pending = asyncio.ensure_future(_OPERATIONS[operation](store))
+        for _ in range(10):
+            await asyncio.sleep(0)
+        # An operation on the loop thread would have held it until the lock wait failed.
+        assert not pending.done()
+        writer.rollback()
+    assert await pending
+
+
+@pytest.mark.asyncio
+async def test_stored_tags_are_narrowed_and_corruption_is_reported(store: SqliteSecretStore, db_path: str) -> None:
+    await store.put("prod/key", "value", tenant_id="t1", tags={"env": "prod"})
+    assert (await _loaded(store, "prod/key", tenant_id="t1")).tags == {"env": "prod"}
+    with closing(sqlite3.connect(db_path)) as conn:
+        for stored, expected in (('{"env": "prod", "n": 1}', {"env": "prod"}), ("[1]", {})):
+            conn.execute("UPDATE secrets SET tags = ?", (stored,))
+            conn.commit()
+            assert (await _loaded(store, "prod/key", tenant_id="t1")).tags == expected
+        conn.execute("UPDATE secrets SET tags = '{broken'")
+        conn.commit()
+    with pytest.raises(ShieldValidationError, match="tags of secret 'prod/key'"):
+        await store.get("prod/key", tenant_id="t1")
 
 
 @pytest.mark.asyncio
 async def test_delete_soft_deletes(store: SqliteSecretStore) -> None:
     await store.put("prod/gone", "bye", tenant_id="t1")
+    for value in ("v2", "v3", "v4"):
+        await store.put("prod/gone", value, tenant_id="t1")
+    await store.put("prod/gone", "other-tenant", tenant_id="t2")
+    await store.put("prod/sibling", "other-path", tenant_id="t1")
+    assert await store.delete("prod/gone", version=1, tenant_id="t1") is True
+    assert await store.delete("prod/gone", version=3, tenant_id="t1") is True
+    assert await store.delete("prod/gone", version=3, tenant_id="t1") is False  # already deleted
+    live = [await store.get("prod/gone", version=version, tenant_id="t1") for version in range(1, 5)]
+    assert [secret and secret.value for secret in live] == [None, "v2", None, "v4"]
+    # Without a version, every remaining live one goes.
     assert await store.delete("prod/gone", tenant_id="t1") is True
     assert await store.get("prod/gone", tenant_id="t1") is None
     assert await store.delete("prod/never", tenant_id="t1") is False
+    assert (await _loaded(store, "prod/gone", tenant_id="t2")).value == "other-tenant"
+    assert (await _loaded(store, "prod/sibling", tenant_id="t1")).value == "other-path"
 
 
 @pytest.mark.asyncio
@@ -172,3 +315,78 @@ async def test_dev_mode_plaintext(db_path: str) -> None:
     assert meta.encryption_backend == "none"
     assert _raw_stored_value(db_path, "dev/x") == "plain"
     assert (await _loaded(store, "dev/x", tenant_id="t1")).value == "plain"
+
+
+def _stored_hmac(db: ShieldDB) -> str | None:
+    blobs = db.fetch_project_key_blobs("proj")
+    assert blobs is not None
+    return db.decrypt_hmac_secret_text(blobs[1])
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        pytest.param("x", id="one-character"),
+        pytest.param("Zk3vQ9xLr7TnB2wYc5HdM8sJf4GpA6e", id="31-characters"),
+        pytest.param(" " * 40, id="whitespace"),
+        pytest.param("a" * 64, id="repeated-character"),
+        pytest.param("abcd" * 8, id="repeated-pattern"),
+        pytest.param("abcdefgh" * 4, id="few-distinct-characters"),
+        pytest.param("a" * 40 + "bcdefghijk", id="skewed-distribution"),
+    ],
+)
+def test_reset_hmac_rejects_weak_secret_without_mutation(db_path: str, master_key: str, secret: str) -> None:
+    db = ShieldDB(db_path, master_key=master_key)
+    db.create_project("proj", hmac_secret="original")
+    with pytest.raises(ShieldValidationError) as rejected:
+        db.reset_hmac("proj", hmac_secret=secret)
+    assert len(secret) == 1 or secret not in str(rejected.value)
+    assert _stored_hmac(db) == "original"
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        pytest.param("Zk3vQ9xLr7TnB2wYc5HdM8sJf4GpA6eU", id="32-characters"),
+        pytest.param("9f86d081884c7d659a2feaa0c55ad015", id="128-bit-hex"),
+        pytest.param(None, id="generated"),
+        pytest.param("", id="generated-for-empty"),
+    ],
+)
+def test_reset_hmac_persists_strong_or_generated_secret(db_path: str, master_key: str, secret: str | None) -> None:
+    db = ShieldDB(db_path, master_key=master_key)
+    db.create_project("proj", hmac_secret="original")
+    stored = db.reset_hmac("proj", hmac_secret=secret)
+    assert _stored_hmac(db) == stored
+    assert stored == secret if secret else len(stored) >= 32
+
+
+def test_reset_hmac_failure_rolls_back_and_closes_the_connection(
+    db_path: str, master_key: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = ShieldDB(db_path, master_key=master_key)
+    db.create_project("proj", hmac_secret="original")
+    with closing(sqlite3.connect(db_path)) as conn:
+        conn.execute(
+            "CREATE TRIGGER fail_reset AFTER UPDATE OF hmac_secret_encrypted ON project_keys "
+            "BEGIN SELECT missing_function(); END"
+        )
+    opened: list[sqlite3.Connection] = []
+    open_connection = db.open_connection
+
+    def _recording_open() -> sqlite3.Connection:
+        opened.append(open_connection())
+        return opened[-1]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "open_connection", _recording_open)
+        with pytest.raises(sqlite3.OperationalError, match="missing_function"):
+            db.reset_hmac("proj")
+        with pytest.raises(ShieldNotFoundError):
+            db.reset_hmac("unknown")
+
+    assert len(opened) == 2
+    for conn in opened:
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            conn.execute("SELECT 1")
+    assert _stored_hmac(db) == "original"

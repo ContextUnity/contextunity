@@ -10,7 +10,7 @@
       private: no
       default: "brain,router"
     - name: hmac_secret
-      prompt: "Enter existing HMAC secret (leave empty to autogenerate a new one)"
+      prompt: "Enter existing HMAC secret (random, at least 32 characters; leave empty to autogenerate a new one)"
       private: yes
       default: ""
 
@@ -113,6 +113,7 @@
     # Runs as the Shield service user in a transient unit. systemd decrypts the
     # Shield unit's credstore file into the unit-private CREDENTIALS_DIRECTORY,
     # which the Shield CLI reads through read_credential('shield_master_key').
+    # A provided HMAC secret travels on stdin: argv is visible to other local users.
     - name: Run contextshield project-create as the Shield service user
       become: true
       command:
@@ -123,7 +124,8 @@
               '--property=LoadCredentialEncrypted=shield_master_key:' ~ cu_credential_store_dir ~ '/shield_master_key',
               '--', cu_install_prefix ~ 'shield/.venv/bin/contextshield', 'project-create', tenant_id,
               '--services', granted_services]
-             + (['--hmac-secret', hmac_secret] if hmac_secret | length > 0 else []) }}
+             + (['--hmac-secret-file', '-'] if hmac_secret | length > 0 else []) }}
+        stdin: "{{ hmac_secret if hmac_secret | length > 0 else omit }}"
       register: project_create_result
       no_log: true
       failed_when:

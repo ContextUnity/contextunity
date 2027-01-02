@@ -11,7 +11,6 @@ import re
 
 from contextunity.core import contextunit_pb2, get_contextunit_logger
 from contextunity.core.exceptions import SecurityError
-from contextunity.core.logging import safe_log_value
 from contextunity.shield.helpers import (
     get_bool,
     get_int,
@@ -158,30 +157,27 @@ class SecretsHandler:
 
         return protobuf_response(response_payload)
 
-    async def put_secret(self, request: ContextUnit) -> ContextUnit:
-        """PutSecret — store or update a secret."""
+    async def put_secret(self, request: ContextUnit, *, tenant_id: str) -> ContextUnit:
+        """PutSecret — store or update a secret under the caller's resolved ``tenant_id``."""
         payload = request_payload(request)
         path = get_str(payload, "path")
         value = get_str(payload, "value")
-        tenant_id = get_str(payload, "tenant_id")
         created_by = get_str(payload, "created_by")
-        tags = require_str_dict(payload, "tags")
         ttl_seconds = get_int(payload, "ttl_seconds", 0)
 
-        if not path:
-            return protobuf_response({"error": "validation", "message": "Missing 'path'"})
-        if not value:
-            return protobuf_response({"error": "validation", "message": "Missing 'value'"})
+        if not path or not value:
+            return protobuf_response({"error": "validation", "message": "Missing 'path' or 'value'"})
 
+        tags = require_str_dict(payload, "tags")
         validate_secret_path(path)
         require_secret_access(path, tenant_id, operation="write")
 
         logger.info(
-            "PutSecret path=%s tenant=%s by=%s value=%s",
+            "PutSecret path=%s tenant=%s by=%s value_len=%d",
             path,
             tenant_id,
             created_by,
-            safe_log_value(value),
+            len(value),
         )
 
         meta = await self._backend.put(

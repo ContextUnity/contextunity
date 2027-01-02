@@ -9,25 +9,35 @@ only working backend was ``EnvSecretStore`` (in-memory, plaintext, lost on resta
 It carries no new dependency (no ``asyncpg``); Postgres remains a future step for
 the multi-instance case.
 
+Each operation runs as one synchronous unit (connection, SQL, Fernet) on a worker
+thread, so a contended SQLite lock never blocks Shield's event loop.
+
 Secret values are encrypted at rest and are NEVER logged.
 """
 
 from __future__ import annotations
 
-import json
+import asyncio
+import sqlite3
 import time
+from collections.abc import Generator
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
-from contextunity.core.types import is_json_dict
+from contextunity.core.introspection import narrow_string_dict
+from contextunity.core.parsing import json_dumps, json_loads
 from contextunity.shield.db.sqlite_access import SqlRow, fetch_all, fetch_one, sql_int, sql_text
 from contextunity.shield.exceptions import ShieldValidationError
 from contextunity.shield.secrets.models import SecretMeta, SecretValue
 from cryptography.fernet import Fernet, InvalidToken
 
 logger = get_contextunit_logger(__name__)
+
+# How long a connection waits for another writer's lock before SQLite fails the call.
+_BUSY_TIMEOUT_SECONDS = 5.0
 
 
 def _build_fernet(master_key: str, *, dev_mode: bool) -> Fernet | None:
@@ -67,15 +77,9 @@ def _opt_dt(ts: object) -> datetime | None:
     return datetime.fromtimestamp(float(ts), tz=timezone.utc) if isinstance(ts, (int, float)) else None
 
 
-def _str_dict(value: object) -> dict[str, str]:
-    """Narrow a parsed-JSON value to ``dict[str, str]``, dropping non-string entries."""
-    if not is_json_dict(value):
-        return {}
-    result: dict[str, str] = {}
-    for key, val in value.items():
-        if isinstance(val, str):
-            result[key] = val
-    return result
+def _is_expired(row: SqlRow) -> bool:
+    expires_at = _opt_dt(row.get("expires_at"))
+    return expires_at is not None and expires_at < datetime.now(timezone.utc)
 
 
 class SqliteSecretStore:
@@ -102,12 +106,17 @@ class SqliteSecretStore:
 
     # ── connection / schema ───────────────────────────────────────────
 
-    def _connect(self):
-        import sqlite3
-
-        conn = sqlite3.connect(self._db_path)
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self._db_path, timeout=_BUSY_TIMEOUT_SECONDS)
         conn.row_factory = sqlite3.Row
         return conn
+
+    @contextmanager
+    def _write_transaction(self) -> Generator[sqlite3.Connection]:
+        """Hold the SQLite write lock for the block: commit on success, roll back on error, always close."""
+        with closing(self._connect()) as conn, conn:
+            _ = conn.execute("BEGIN IMMEDIATE")
+            yield conn
 
     def _init_schema(self) -> None:
         conn = self._connect()
@@ -160,7 +169,10 @@ class SqliteSecretStore:
 
     def _meta_from_row(self, row: SqlRow) -> SecretMeta:
         tags_raw = row.get("tags")
-        tags = _str_dict(json.loads(tags_raw)) if isinstance(tags_raw, str) and tags_raw else {}
+        try:
+            tags = narrow_string_dict(json_loads(tags_raw)) if isinstance(tags_raw, str) and tags_raw else {}
+        except ValueError as exc:
+            raise ShieldValidationError(f"Stored tags of secret '{sql_text(row, 'path')}' are not valid JSON") from exc
         return SecretMeta(
             path=sql_text(row, "path"),
             version=sql_int(row, "version"),
@@ -173,12 +185,10 @@ class SqliteSecretStore:
             expires_at=_opt_dt(row.get("expires_at")),
         )
 
-    # ── SecretBackend Protocol ────────────────────────────────────────
+    # ── synchronous operations (worker thread only) ───────────────────
 
-    async def get(self, path: str, *, version: int = 0, tenant_id: str = "") -> SecretValue | None:
-        """Get the latest (or a specific) non-deleted secret version."""
-        conn = self._connect()
-        try:
+    def _get_sync(self, path: str, *, version: int, tenant_id: str) -> SecretValue | None:
+        with closing(self._connect()) as conn:
             if version > 0:
                 row = fetch_one(
                     conn,
@@ -187,30 +197,129 @@ class SqliteSecretStore:
                     (path, tenant_id, version),
                 )
             else:
-                row = fetch_one(
-                    conn,
-                    f"SELECT {_COLS} FROM secrets "
-                    "WHERE path = ? AND tenant_id = ? AND deleted_at IS NULL "
-                    "ORDER BY version DESC LIMIT 1",
-                    (path, tenant_id),
-                )
-        finally:
-            conn.close()
+                row = self._latest_row(conn, path, tenant_id)
 
         if row is None:
             return None
-
-        expires_at = _opt_dt(row.get("expires_at"))
-        if expires_at is not None and expires_at < datetime.now(timezone.utc):
+        if _is_expired(row):
             logger.warning("Secret '%s' expired", path)
             return None
 
-        meta = self._meta_from_row(row)
         value = self._decrypt(
             sql_text(row, "value_encrypted"),
             sql_text(row, "encryption_backend"),
         )
-        return SecretValue(**meta.model_dump(), value=value)
+        return SecretValue(**self._meta_from_row(row).model_dump(), value=value)
+
+    def _latest_row(self, conn: sqlite3.Connection, path: str, tenant_id: str) -> SqlRow | None:
+        """Return the highest non-deleted version's row, expired or not."""
+        return fetch_one(
+            conn,
+            f"SELECT {_COLS} FROM secrets "
+            "WHERE path = ? AND tenant_id = ? AND deleted_at IS NULL "
+            "ORDER BY version DESC LIMIT 1",
+            (path, tenant_id),
+        )
+
+    def _write_version_sync(
+        self,
+        path: str,
+        value: str,
+        *,
+        tenant_id: str,
+        created_by: str,
+        tags: dict[str, str],
+        ttl_seconds: int = 0,
+        invalidate_previous: bool = False,
+    ) -> tuple[int, SecretMeta]:
+        """Insert the next version and optionally soft-delete earlier ones in one transaction.
+
+        Returns the live version it supersedes (0 without one) and the new version's metadata.
+        """
+        if not path or not value:
+            raise ShieldValidationError("SqliteSecretStore requires non-empty path and value")
+        stored_value, backend = self._encrypt(value)
+        with self._write_transaction() as conn:
+            now = time.time()
+            expires_at = now + ttl_seconds if ttl_seconds > 0 else None
+            current = self._latest_row(conn, path, tenant_id)
+            old_version = sql_int(current, "version") if current is not None and not _is_expired(current) else 0
+            # Deleted rows count too: (path, version, tenant_id) stays unique across soft-deletes.
+            max_row = fetch_one(
+                conn,
+                "SELECT COALESCE(MAX(version), 0) AS max_version FROM secrets WHERE path = ? AND tenant_id = ?",
+                (path, tenant_id),
+            )
+            meta = SecretMeta(
+                path=path,
+                version=(sql_int(max_row, "max_version") if max_row is not None else 0) + 1,
+                tenant_id=tenant_id,
+                created_by=created_by,
+                tags=tags,
+                encryption_backend=backend,
+                created_at=_to_dt(now),
+                updated_at=_to_dt(now),
+                expires_at=_opt_dt(expires_at),
+            )
+            _ = conn.execute(
+                "INSERT INTO secrets (path, version, tenant_id, value_encrypted, encryption_backend, "
+                "created_by, tags, created_at, updated_at, expires_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    path,
+                    meta.version,
+                    tenant_id,
+                    stored_value,
+                    backend,
+                    created_by,
+                    json_dumps(tags),
+                    now,
+                    now,
+                    expires_at,
+                ),
+            )
+            # Not tied to old_version: live versions can sit behind an expired latest one.
+            if invalidate_previous:
+                _ = conn.execute(
+                    "UPDATE secrets SET deleted_at = ? "
+                    "WHERE path = ? AND tenant_id = ? AND version < ? AND deleted_at IS NULL",
+                    (now, path, tenant_id, meta.version),
+                )
+        return old_version, meta
+
+    def _list_sync(self, prefix: str, *, tenant_id: str) -> list[SecretMeta]:
+        with closing(self._connect()) as conn:
+            rows = fetch_all(
+                conn,
+                f"SELECT {_COLS} FROM secrets WHERE tenant_id = ? AND deleted_at IS NULL "
+                "ORDER BY path ASC, version DESC",
+                (tenant_id,),
+            )
+
+        seen: set[str] = set()
+        results: list[SecretMeta] = []
+        for row in rows:
+            path = sql_text(row, "path")
+            if path in seen:  # rows are version-desc, so the first per path is latest
+                continue
+            seen.add(path)
+            if path.startswith(prefix) and not _is_expired(row):
+                results.append(self._meta_from_row(row))
+        return results
+
+    def _delete_sync(self, path: str, *, version: int, tenant_id: str) -> bool:
+        sql = "UPDATE secrets SET deleted_at = ? WHERE path = ? AND tenant_id = ? AND deleted_at IS NULL"
+        params: tuple[object, ...] = (time.time(), path, tenant_id)
+        if version > 0:
+            sql, params = f"{sql} AND version = ?", (*params, version)
+        with self._write_transaction() as conn:
+            return conn.execute(sql, params).rowcount > 0
+
+    # ── SecretBackend Protocol ────────────────────────────────────────
+
+    async def get(self, path: str, *, version: int = 0, tenant_id: str = "") -> SecretValue | None:
+        """Get the latest (or a specific) non-deleted secret version."""
+        return await asyncio.to_thread(self._get_sync, path, version=version, tenant_id=tenant_id)
 
     async def put(
         self,
@@ -223,76 +332,21 @@ class SqliteSecretStore:
         ttl_seconds: int = 0,
     ) -> SecretMeta:
         """Store a new version of a secret. Returns metadata for the new version."""
-        if not path or not value:
-            raise ShieldValidationError("SqliteSecretStore.put requires non-empty path and value")
-
-        now = time.time()
-        expires_at = (now + ttl_seconds) if ttl_seconds > 0 else None
-        stored_value, backend = self._encrypt(value)
-        tags_json = json.dumps(tags or {})
-
-        conn = self._connect()
-        try:
-            max_row = fetch_one(
-                conn,
-                "SELECT MAX(version) AS max_version FROM secrets WHERE path = ? AND tenant_id = ?",
-                (path, tenant_id),
-            )
-            max_value = max_row.get("max_version") if max_row is not None else None
-            current_max = max_value if isinstance(max_value, int) else 0
-            new_version = current_max + 1
-
-            _ = conn.execute(
-                "INSERT INTO secrets (path, version, tenant_id, value_encrypted, encryption_backend, "
-                "created_by, tags, created_at, updated_at, expires_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (path, new_version, tenant_id, stored_value, backend, created_by, tags_json, now, now, expires_at),
-            )
-            conn.commit()
-        finally:
-            conn.close()
-
-        logger.info("Stored secret '%s' v%d (tenant=%s, by=%s)", path, new_version, tenant_id, created_by)
-        return SecretMeta(
-            path=path,
-            version=new_version,
+        _, meta = await asyncio.to_thread(
+            self._write_version_sync,
+            path,
+            value,
             tenant_id=tenant_id,
             created_by=created_by,
             tags=tags or {},
-            encryption_backend=backend,
-            created_at=_to_dt(now),
-            updated_at=_to_dt(now),
-            expires_at=_opt_dt(expires_at),
+            ttl_seconds=ttl_seconds,
         )
+        logger.info("Stored secret '%s' v%d (tenant=%s, by=%s)", path, meta.version, tenant_id, created_by)
+        return meta
 
     async def list(self, prefix: str = "", *, tenant_id: str = "") -> list[SecretMeta]:
         """List latest non-deleted secret versions (metadata only, no values)."""
-        conn = self._connect()
-        try:
-            rows = fetch_all(
-                conn,
-                f"SELECT {_COLS} FROM secrets WHERE tenant_id = ? AND deleted_at IS NULL "
-                "ORDER BY path ASC, version DESC",
-                (tenant_id,),
-            )
-        finally:
-            conn.close()
-
-        seen: set[str] = set()
-        results: list[SecretMeta] = []
-        now = datetime.now(timezone.utc)
-        for row in rows:
-            path = sql_text(row, "path")
-            if path in seen:  # rows are version-desc, so the first per path is latest
-                continue
-            seen.add(path)
-            expires_at = _opt_dt(row.get("expires_at"))
-            if expires_at is not None and expires_at < now:
-                continue
-            if prefix and not path.startswith(prefix):
-                continue
-            results.append(self._meta_from_row(row))
-        return results
+        return await asyncio.to_thread(self._list_sync, prefix, tenant_id=tenant_id)
 
     async def rotate(
         self,
@@ -303,48 +357,25 @@ class SqliteSecretStore:
         created_by: str = "",
         invalidate_previous: bool = False,
     ) -> tuple[int, int]:
-        """Rotate a secret: write a new version. Returns (old_version, new_version)."""
-        current = await self.get(path, tenant_id=tenant_id)
-        old_version = current.version if current else 0
+        """Write a new version and optionally soft-delete the earlier ones in one transaction.
 
-        meta = await self.put(path, new_value, tenant_id=tenant_id, created_by=created_by)
-
-        if invalidate_previous and old_version > 0:
-            now = time.time()
-            conn = self._connect()
-            try:
-                _ = conn.execute(
-                    "UPDATE secrets SET deleted_at = ? "
-                    "WHERE path = ? AND tenant_id = ? AND version < ? AND deleted_at IS NULL",
-                    (now, path, tenant_id, meta.version),
-                )
-                conn.commit()
-            finally:
-                conn.close()
-
+        Returns (old_version, new_version); old_version is 0 without a live current version.
+        """
+        old_version, meta = await asyncio.to_thread(
+            self._write_version_sync,
+            path,
+            new_value,
+            tenant_id=tenant_id,
+            created_by=created_by,
+            tags={},
+            invalidate_previous=invalidate_previous,
+        )
+        logger.info("Rotated secret '%s' to v%d (tenant=%s, by=%s)", path, meta.version, tenant_id, created_by)
         return old_version, meta.version
 
     async def delete(self, path: str, *, version: int = 0, tenant_id: str = "") -> bool:
         """Soft-delete a secret (a specific version, or all versions when version=0)."""
-        now = time.time()
-        conn = self._connect()
-        try:
-            if version > 0:
-                cursor = conn.execute(
-                    "UPDATE secrets SET deleted_at = ? "
-                    "WHERE path = ? AND tenant_id = ? AND version = ? AND deleted_at IS NULL",
-                    (now, path, tenant_id, version),
-                )
-            else:
-                cursor = conn.execute(
-                    "UPDATE secrets SET deleted_at = ? WHERE path = ? AND tenant_id = ? AND deleted_at IS NULL",
-                    (now, path, tenant_id),
-                )
-            conn.commit()
-            deleted = getattr(cursor, "rowcount", 0) > 0
-        finally:
-            conn.close()
-
+        deleted = await asyncio.to_thread(self._delete_sync, path, version=version, tenant_id=tenant_id)
         if deleted:
             logger.info("Soft-deleted secret '%s' (tenant=%s, version=%s)", path, tenant_id, version or "all")
         return deleted

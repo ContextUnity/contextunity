@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import grpc
 import pytest
 from contextunity.core import ShieldClient
@@ -84,6 +86,49 @@ async def test_put_secret_rejects_non_string_tags(shield: ShieldTransport) -> No
             (("authorization", f"Bearer {bearer}"),),
         )
     assert error.value.code() == grpc.StatusCode.INTERNAL
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("present", [{"value": "secret"}, {"path": _PATH}], ids=["missing-path", "missing-value"])
+async def test_put_secret_checks_required_fields_before_tags_validation(
+    shield: ShieldTransport, present: dict[str, str]
+) -> None:
+    bearer = await _session(shield, permissions=(Permissions.SHIELD_SECRETS_READ, Permissions.SHIELD_SECRETS_WRITE))
+    response = await shield.put_secret_raw(
+        {**present, "tenant_id": _TENANT, "tags": {"keep": "yes", "drop": 1}},
+        (("authorization", f"Bearer {bearer}"),),
+    )
+    assert response == {"error": "validation", "message": "Missing 'path' or 'value'"}
+    async with ShieldClient(host=shield.address, token=BearerToken(bearer)) as client:
+        assert (await client.list_secrets(prefix="", tenant_id=_TENANT))["secrets"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "value", ["correct horse battery", "c2VjcmV0LWtleS1tYXRlcmlhbA==", "sk-live-51Hx-9fQ2-aB7c"], ids=str
+)
+async def test_put_secret_logs_value_length_but_no_value_fragment(
+    shield: ShieldTransport, caplog: pytest.LogCaptureFixture, value: str
+) -> None:
+    bearer = await _session(
+        shield,
+        permissions=(
+            Permissions.SHIELD_SECRETS_READ,
+            Permissions.SHIELD_SECRETS_WRITE,
+            f"shield:secrets:read:{_PATH}",
+        ),
+    )
+    metadata = (("authorization", f"Bearer {bearer}"),)
+    with caplog.at_level(logging.DEBUG, logger="contextunity.shield"):
+        await shield.put_secret_raw(
+            {"path": _PATH, "value": value, "tenant_id": _TENANT, "created_by": "ops"}, metadata
+        )
+
+    assert f"PutSecret path={_PATH} tenant={_TENANT} by=ops value_len={len(value)}" in caplog.messages
+    logged = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("contextunity.shield"))
+    assert not [value[i : i + 4] for i in range(len(value) - 3) if value[i : i + 4] in logged]
+    stored = await shield.get_secret_raw({"path": _PATH, "tenant_id": _TENANT}, metadata)
+    assert get_str(stored, "value") == value
 
 
 @pytest.mark.asyncio

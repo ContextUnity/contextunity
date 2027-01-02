@@ -8,12 +8,17 @@ Usage:
     contextshield project-rotate my-project
     contextshield project-policy my-project --ttl 3600 --set brain:read,tools:write
     contextshield project-delete my-project
+
+Admin tokens and HMAC secrets are read from a file or from standard input (``-``),
+never from argv, where other local users could see them in the process list.
 """
 
 from __future__ import annotations
 
 import sys
-from typing import Annotated, TypedDict
+from enum import Enum
+from pathlib import Path
+from typing import Annotated, NoReturn, TypedDict
 
 import typer
 from contextunity.core import get_contextunit_logger
@@ -29,6 +34,78 @@ app = typer.Typer(
 )
 
 
+# ── Credential input ─────────────────────────────────────────────
+
+
+class SecretInputSource(Enum):
+    """Places an admin command may read a credential from."""
+
+    FILE = "file"
+    STDIN = "stdin"
+
+
+_HmacSecretFile = Annotated[
+    str | None, typer.Option("--hmac-secret-file", help="File holding the HMAC secret to use ('-' reads stdin)")
+]
+_AdminTokenFile = Annotated[
+    str | None,
+    typer.Option(
+        "--admin-token-file",
+        help="File holding the project admin token ('-' reads stdin); switches to remote RPC",
+    ),
+]
+
+
+def _fail(message: str) -> NoReturn:
+    print(f"❌ Error: {message}")
+    raise typer.Exit(1)
+
+
+def _input_source(location: str | None) -> SecretInputSource | None:
+    if location is None:
+        return None
+    return SecretInputSource.STDIN if location == "-" else SecretInputSource.FILE
+
+
+def _read_credential(option: str, location: str) -> str:
+    """Read one credential from a regular file or stdin, or exit with code 1.
+
+    Errors name only ``option``: ``location`` may be a secret pasted by mistake.
+    """
+    try:
+        if _input_source(location) is SecretInputSource.STDIN:
+            raw_bytes = sys.stdin.buffer.read()
+        elif Path(location).is_file():
+            raw_bytes = Path(location).read_bytes()
+        else:
+            _fail(f"{option} must name an existing regular file, or '-' for stdin.")
+        raw = raw_bytes.decode("utf-8")
+    except (OSError, UnicodeError):
+        _fail(f"{option} could not be read.")
+    # Bytes keep file and stdin framing equal: drop one LF or CRLF, leave everything else to the checks.
+    credential = raw[:-2] if raw.endswith("\r\n") else raw.removesuffix("\n")
+    if not credential.strip():
+        _fail(f"{option} input is empty.")
+    # gRPC repeats invalid metadata, and so the token, in its error text.
+    if not (credential.isascii() and credential.isprintable()):
+        _fail(f"{option} input must be a single line of printable ASCII.")
+    return credential
+
+
+def _read_hmac_secret(location: str | None) -> str | None:
+    """Read and strength-check an optional operator-supplied HMAC secret."""
+    if location is None:
+        return None
+    from contextunity.shield.db.pki import validate_hmac_secret
+
+    secret = _read_credential("--hmac-secret-file", location)
+    try:
+        validate_hmac_secret(secret)
+    except ContextshieldError as e:
+        _fail(str(e))
+    return secret
+
+
 # ── Project PKI Management (ShieldDB) ────────────────────────────
 
 
@@ -39,8 +116,6 @@ def _get_shield_db():
     automatically picks up SHIELD_MASTER_KEY from the service .env — no manual
     `source .env` required.
     """
-    from pathlib import Path
-
     # Auto-load .env from working directory (where the service .env lives)
     env_file = Path.cwd() / ".env"
     if env_file.is_file():
@@ -76,28 +151,13 @@ class _PolicyUpdateKwargs(TypedDict, total=False):
     only_tenants: list[str]
 
 
-@app.command("project-create")
-def project_create(
-    project_id: str,
-    services: Annotated[
-        str | None, typer.Option(help="Comma-separated list of services (brain,router,worker,shield...)")
-    ] = None,
-    hmac_secret: Annotated[str | None, typer.Option(help="Exact HMAC secret to use")] = None,
-):
-    """Create project and generate PKI keys"""
-    db = _get_shield_db()
-
-    from contextunity.core.cli.mint import generate_hmac_secret
+def _select_permissions(project_id: str, services: str | None) -> set[str]:
+    """Collect session permissions for the listed services, prompting for each service when none are listed."""
     from contextunity.core.permissions import service_session_permissions
 
     SERVICE_PERMISSIONS_MAP: dict[str, list[str]] = {
         service: list(service_session_permissions(service)) for service in ("brain", "router", "worker", "shield")
     }
-
-    if hmac_secret:
-        print("🛡️  Using provided HMAC secret.")
-    else:
-        hmac_secret = generate_hmac_secret(urlsafe=True)
 
     permissions: set[str] = set()
     if services:
@@ -111,8 +171,31 @@ def project_create(
         for service, perms in SERVICE_PERMISSIONS_MAP.items():
             if input(f"  \u27a4 Grant access to {service.upper()}? (y/N): ").strip().lower() == "y":
                 permissions.update(perms)
+    return permissions
 
-    final_permissions = list(permissions)
+
+@app.command("project-create")
+def project_create(
+    project_id: str,
+    services: Annotated[
+        str | None, typer.Option(help="Comma-separated list of services (brain,router,worker,shield...)")
+    ] = None,
+    hmac_secret_file: _HmacSecretFile = None,
+):
+    """Create project and generate PKI keys"""
+    if _input_source(hmac_secret_file) is SecretInputSource.STDIN and not services:
+        _fail("--hmac-secret-file - needs --services: the interactive service prompt also reads stdin.")
+    hmac_secret = _read_hmac_secret(hmac_secret_file)
+    db = _get_shield_db()
+
+    from contextunity.core.cli.mint import generate_hmac_secret
+
+    if hmac_secret:
+        print("🛡️  Using provided HMAC secret.")
+    else:
+        hmac_secret = generate_hmac_secret(urlsafe=True)
+
+    final_permissions = list(_select_permissions(project_id, services))
 
     try:
         record = db.create_project(project_id, hmac_secret=hmac_secret, permissions=final_permissions)
@@ -129,9 +212,8 @@ def project_create(
         if record.admin_token:
             print(f"   Admin Token:     {record.admin_token}  <-- ADD TO PROJECT ANSIBLE VAULT")
 
-    except ValueError as e:
-        print(f"❌ Error: {e}")
-        raise typer.Exit(1)
+    except (ValueError, ContextshieldError) as e:
+        _fail(str(e))
 
 
 @app.command("project-rotate")
@@ -145,26 +227,30 @@ def project_rotate(project_id: str):
         print(f"   New Key ID:      {record.kid}")
         print(f"   Rotation Count:  {record.rotation_count}")
         print(f"   New Public Key:  {record.public_key_b64}")
-    except ValueError as e:
-        print(f"❌ Error: {e}")
-        raise typer.Exit(1)
+    except (ValueError, ContextshieldError) as e:
+        _fail(str(e))
 
 
 @app.command("project-reset-hmac")
 def project_reset_hmac(
     project_id: str,
-    hmac_secret: Annotated[str | None, typer.Option(help="Optional specific HMAC secret to set")] = None,
-    admin_token: Annotated[str | None, typer.Option(help="Use remote RPC authenticated with admin token")] = None,
+    hmac_secret_file: _HmacSecretFile = None,
+    admin_token_file: _AdminTokenFile = None,
 ):
     """Reset (regenerate) the HMAC secret for a project.
 
-    If `--admin-token` is provided, connects via gRPC to the Shield daemon and
+    If `--admin-token-file` is provided, connects via gRPC to the Shield daemon and
     resets remotely without requiring local `SHIELD_MASTER_KEY` — this is the
     counterpart to `project-policy --revoke-token`/`--revoke-all` for the
     "revoke the minter too" step of incident response (see
     docs/runbooks/shield-policy-sync.md).
     """
-    if admin_token:
+    if _input_source(hmac_secret_file) is _input_source(admin_token_file) is SecretInputSource.STDIN:
+        _fail("only one of --hmac-secret-file and --admin-token-file can read stdin.")
+    hmac_secret = _read_hmac_secret(hmac_secret_file)
+
+    if admin_token_file is not None:
+        admin_token = _read_credential("--admin-token-file", admin_token_file)
         from contextunity.shield.admin import AdminClient
 
         try:
@@ -186,9 +272,8 @@ def project_reset_hmac(
         print(f"✅ HMAC secret reset for '{project_id}'.")
         if new_hmac:
             print(f"   New HMAC Secret: {new_hmac}  <-- ADD TO PROJECT .env AS CU_PROJECT_SECRET")
-    except ValueError as e:
-        print(f"❌ Error: {e}")
-        raise typer.Exit(1)
+    except (ValueError, ContextshieldError) as e:
+        _fail(str(e))
 
 
 @app.command("project-delete")
@@ -202,6 +287,100 @@ def project_delete(project_id: str):
     else:
         print(f"❌ Project '{project_id}' not found.")
         raise typer.Exit(1)
+
+
+def _split_csv(raw: str) -> list[str]:
+    return raw.split(",") if raw else []
+
+
+def _display_entries(entries: object, empty: str) -> str:
+    """Join the string entries of a policy payload list, or return the ``empty`` placeholder."""
+    if not is_object_list(entries):
+        return empty
+    return ", ".join(item for item in entries if isinstance(item, str)) or empty
+
+
+def _revoke_sessions(project_id: str, admin_token: str, revoke_token: str | None, ttl_seconds: int | None) -> None:
+    """Denylist one session token, or bump the revoke-all epoch when no token is named."""
+    from contextunity.shield.admin import AdminClient
+
+    try:
+        client = AdminClient(admin_token=admin_token)
+        if revoke_token:
+            result = client.manage_policy(
+                project_id,
+                action="revoke_token",
+                revocation_id=revoke_token,
+                ttl_seconds=ttl_seconds,
+            )
+            print(f"✅ Revoked token '{result.get('revoked')}' for '{project_id}'.")
+        else:
+            result = client.manage_policy(project_id, action="revoke_all")
+            print(f"✅ Revoke-all epoch bumped for '{project_id}': epoch={result.get('epoch')}.")
+            print("   All session tokens issued before this moment are now invalid.")
+    except Exception as e:
+        print(f"❌ Error interacting with remote Shield: {e}")
+        raise typer.Exit(1)
+
+
+def _apply_remote_policy(project_id: str, admin_token: str, kwargs: _PolicyUpdateKwargs) -> None:
+    from contextunity.shield.admin import AdminClient
+
+    try:
+        client = AdminClient(admin_token=admin_token)
+
+        if not kwargs:
+            remote_policy = client.manage_policy(project_id, action="view_policy")
+            print(f"📋 Current policy for '{project_id}' (remote):")
+        else:
+            remote_policy: dict[str, object] = {}
+            if "only_permissions" in kwargs:
+                remote_policy = client.manage_policy(
+                    project_id, action="set_permissions", permissions=kwargs["only_permissions"]
+                )
+            if "only_tenants" in kwargs:
+                tenant_policy = client.manage_policy(
+                    project_id,
+                    action="set_tenants",
+                    allowed_tenants=kwargs["only_tenants"],
+                )
+                remote_policy.update(tenant_policy)
+            unsupported = set(kwargs) - {"only_permissions", "only_tenants"}
+            if unsupported:
+                print(
+                    "❌ Error: Remote management supports --set and --tenants; "
+                    f"unsupported updates: {sorted(unsupported)}."
+                )
+                raise typer.Exit(1)
+            print(f"✅ Policy updated remotely for '{project_id}':")
+
+        print(f"   Max TTL:         {remote_policy.get('max_ttl_seconds', 'unknown')} seconds")
+        print(f"   Allowed:         {_display_entries(remote_policy.get('allowed_permissions'), '(none)')}")
+        print(f"   Tenants:         {_display_entries(remote_policy.get('allowed_tenants'), '(project only)')}")
+    except Exception as e:
+        print(f"❌ Error interacting with remote Shield: {e}")
+        raise typer.Exit(1)
+
+
+def _apply_local_policy(project_id: str, kwargs: _PolicyUpdateKwargs) -> None:
+    db = _get_shield_db()
+
+    try:
+        if not kwargs:
+            local_policy = db.get_policy(project_id)
+            if not local_policy:
+                print(f"❌ Project '{project_id}' not found.")
+                raise typer.Exit(1)
+            print(f"📋 Current policy for '{project_id}':")
+        else:
+            local_policy = db.update_policy(project_id, **kwargs)
+            print(f"✅ Policy updated locally for '{project_id}':")
+
+        print(f"   Max TTL:         {local_policy.max_ttl_seconds} seconds")
+        print(f"   Allowed:         {', '.join(local_policy.allowed_permissions) or '(none)'}")
+        print(f"   Tenants:         {', '.join(local_policy.allowed_tenants) or '(project only)'}")
+    except (ValueError, ContextshieldError) as e:
+        _fail(str(e))
 
 
 @app.command("project-policy")
@@ -220,14 +399,11 @@ def project_policy(
             help="Comma-separated cross-tenant session ceiling (widening requires local platform-operator mode)",
         ),
     ] = None,
-    admin_token: Annotated[
-        str | None,
-        typer.Option(help="Use remote RPC with the project admin token (may only narrow --set/--tenants)"),
-    ] = None,
+    admin_token_file: _AdminTokenFile = None,
     revoke_token: Annotated[
         str | None,
         typer.Option(
-            "--revoke-token", help="Denylist a single session token by its revocation_id (requires --admin-token)"
+            "--revoke-token", help="Denylist a single session token by its revocation_id (requires --admin-token-file)"
         ),
     ] = None,
     revoke_token_ttl: Annotated[
@@ -237,140 +413,51 @@ def project_policy(
         bool,
         typer.Option(
             "--revoke-all",
-            help="Bump the project's revoke-all epoch: invalidates ALL outstanding session tokens (requires --admin-token)",
+            help="Bump the project's revoke-all epoch: invalidates ALL outstanding session tokens (requires --admin-token-file)",
         ),
     ] = False,
 ):
     """Manage project's token policy.
 
-    Without `--admin-token`, runs directly against the local DB (auto-loads .env)
+    Without `--admin-token-file`, runs directly against the local DB (auto-loads .env)
     as the platform operator: the only path that may widen a project's
     permission or tenant ceiling.
 
-    With `--admin-token`, connects via gRPC to the Shield daemon using the
+    With `--admin-token-file`, connects via gRPC to the Shield daemon using the
     project-held admin token, without local `SHIELD_MASTER_KEY`. That token is
     attenuation-only: `--set` and `--tenants` may preserve or narrow the stored
     ceiling, and any added entry is refused.
 
     `--revoke-token`/`--revoke-all` require Redis (the revocation store) and are
-    therefore only available remotely via `--admin-token`. On revocation, also
+    therefore only available remotely via `--admin-token-file`. On revocation, also
     consider `project-reset-hmac` — revoking tokens does not stop a leaked HMAC
     bootstrap secret from minting new ones (see docs/runbooks/shield-policy-sync.md).
     """
-
     if revoke_token or revoke_all:
-        if not admin_token:
-            print(
-                "❌ Error: --revoke-token/--revoke-all require --admin-token (revocation is Redis-backed, remote-only)."
-            )
-            raise typer.Exit(1)
+        if admin_token_file is None:
+            _fail("--revoke-token/--revoke-all require --admin-token-file (revocation is Redis-backed, remote-only).")
         if revoke_token and revoke_all:
-            print("❌ Error: pass either --revoke-token or --revoke-all, not both.")
-            raise typer.Exit(1)
-
-        from contextunity.shield.admin import AdminClient
-
-        try:
-            client = AdminClient(admin_token=admin_token)
-            if revoke_token:
-                result = client.manage_policy(
-                    project_id,
-                    action="revoke_token",
-                    revocation_id=revoke_token,
-                    ttl_seconds=revoke_token_ttl,
-                )
-                print(f"✅ Revoked token '{result.get('revoked')}' for '{project_id}'.")
-            else:
-                result = client.manage_policy(project_id, action="revoke_all")
-                print(f"✅ Revoke-all epoch bumped for '{project_id}': epoch={result.get('epoch')}.")
-                print("   All session tokens issued before this moment are now invalid.")
-        except Exception as e:
-            print(f"❌ Error interacting with remote Shield: {e}")
-            raise typer.Exit(1)
+            _fail("pass either --revoke-token or --revoke-all, not both.")
+        admin_token = _read_credential("--admin-token-file", admin_token_file)
+        _revoke_sessions(project_id, admin_token, revoke_token, revoke_token_ttl)
         return
 
     kwargs: _PolicyUpdateKwargs = {}
     if ttl is not None:
         kwargs["max_ttl_seconds"] = ttl
     if set_permissions is not None:
-        kwargs["only_permissions"] = set_permissions.split(",") if set_permissions else []
+        kwargs["only_permissions"] = _split_csv(set_permissions)
     if allow is not None:
-        kwargs["add_allow"] = allow.split(",") if allow else []
+        kwargs["add_allow"] = _split_csv(allow)
     if deny is not None:
-        kwargs["remove_allow"] = deny.split(",") if deny else []
+        kwargs["remove_allow"] = _split_csv(deny)
     if tenants is not None:
-        kwargs["only_tenants"] = tenants.split(",") if tenants else []
+        kwargs["only_tenants"] = _split_csv(tenants)
 
-    if admin_token:
-        # Remote management via admin Client
-        from contextunity.shield.admin import AdminClient
-
-        try:
-            client = AdminClient(admin_token=admin_token)
-
-            if not kwargs:
-                remote_policy = client.manage_policy(project_id, action="view_policy")
-                print(f"📋 Current policy for '{project_id}' (remote):")
-            else:
-                remote_policy: dict[str, object] = {}
-                if "only_permissions" in kwargs:
-                    remote_policy = client.manage_policy(
-                        project_id, action="set_permissions", permissions=kwargs["only_permissions"]
-                    )
-                if "only_tenants" in kwargs:
-                    tenant_policy = client.manage_policy(
-                        project_id,
-                        action="set_tenants",
-                        allowed_tenants=kwargs["only_tenants"],
-                    )
-                    remote_policy.update(tenant_policy)
-                unsupported = set(kwargs) - {"only_permissions", "only_tenants"}
-                if unsupported:
-                    print(
-                        "❌ Error: Remote management supports --set and --tenants; "
-                        f"unsupported updates: {sorted(unsupported)}."
-                    )
-                    raise typer.Exit(1)
-                print(f"✅ Policy updated remotely for '{project_id}':")
-
-            print(f"   Max TTL:         {remote_policy.get('max_ttl_seconds', 'unknown')} seconds")
-            allowed_permissions = remote_policy.get("allowed_permissions", [])
-            allowed_display = ""
-            if is_object_list(allowed_permissions):
-                allowed_display = ", ".join(str(item) for item in allowed_permissions if isinstance(item, str))
-            print(f"   Allowed:         {allowed_display or '(none)'}")
-            allowed_tenants = remote_policy.get("allowed_tenants", [])
-            tenant_display = ""
-            if is_object_list(allowed_tenants):
-                tenant_display = ", ".join(str(item) for item in allowed_tenants if isinstance(item, str))
-            print(f"   Tenants:         {tenant_display or '(project only)'}")
-
-        except Exception as e:
-            print(f"❌ Error interacting with remote Shield: {e}")
-            raise typer.Exit(1)
-
-        return
-
-    # Local DB Management
-    db = _get_shield_db()
-
-    try:
-        if not kwargs:
-            local_policy = db.get_policy(project_id)
-            if not local_policy:
-                print(f"❌ Project '{project_id}' not found.")
-                raise typer.Exit(1)
-            print(f"📋 Current policy for '{project_id}':")
-        else:
-            local_policy = db.update_policy(project_id, **kwargs)
-            print(f"✅ Policy updated locally for '{project_id}':")
-
-        print(f"   Max TTL:         {local_policy.max_ttl_seconds} seconds")
-        print(f"   Allowed:         {', '.join(local_policy.allowed_permissions) or '(none)'}")
-        print(f"   Tenants:         {', '.join(local_policy.allowed_tenants) or '(project only)'}")
-    except (ValueError, ContextshieldError) as e:
-        print(f"❌ Error: {e}")
-        raise typer.Exit(1)
+    if admin_token_file is not None:
+        _apply_remote_policy(project_id, _read_credential("--admin-token-file", admin_token_file), kwargs)
+    else:
+        _apply_local_policy(project_id, kwargs)
 
 
 @app.command("admin-create")
@@ -383,9 +470,8 @@ def admin_create(project_id: str):
         print(f"🔑 New admin token for '{project_id}':")
         print(f"   {token}  <-- ADD TO ANSIBLE VAULT")
         print("⚠️  Previous admin token is now INVALID.")
-    except ValueError as e:
-        print(f"❌ Error: {e}")
-        raise typer.Exit(1)
+    except (ValueError, ContextshieldError) as e:
+        _fail(str(e))
 
 
 @app.command("admin-delete")
@@ -403,9 +489,10 @@ def admin_delete(project_id: str):
 
 @app.command("create-forge")
 def create_forge(
-    hmac_secret: Annotated[str | None, typer.Option(help="Exact HMAC secret to use")] = None,
+    hmac_secret_file: _HmacSecretFile = None,
 ):
     """Create the 'contextforge' project in Shield with Forge + Lab permissions."""
+    hmac_secret = _read_hmac_secret(hmac_secret_file)
     from contextunity.shield.forge_provisioning import FORGE_DEFAULT_PERMISSIONS, FORGE_PROJECT_ID
 
     db = _get_shield_db()
@@ -431,9 +518,8 @@ def create_forge(
             print(f"   Admin Token:     {record.admin_token}  <-- ADD TO ANSIBLE VAULT (policy RPC)")
         print("   Set CU_SHIELD_GRPC_URL when running Forge against Enterprise Shield.")
 
-    except ValueError as e:
-        print(f"❌ Error: {e}")
-        raise typer.Exit(1)
+    except (ValueError, ContextshieldError) as e:
+        _fail(str(e))
 
 
 @app.command("project-list")

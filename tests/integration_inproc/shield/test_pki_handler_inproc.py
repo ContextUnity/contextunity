@@ -7,6 +7,7 @@ import base64
 import json
 import time
 import uuid
+from pathlib import Path
 from typing import Literal
 
 import pytest
@@ -67,7 +68,7 @@ def _admin_token(record: ProjectKeyRecord) -> str:
     return token
 
 
-async def _invoke_cli(shield: ShieldTransport, args: list[str]) -> tuple[int, str]:
+async def _invoke_cli(shield: ShieldTransport, args: list[str], *, stdin: str = "") -> tuple[int, str]:
     """Run the public CLI (local or remote mode) in a thread while the real grpc.aio server stays live."""
     from contextunity.shield.cli import app
     from contextunity.shield.config import load_shield_config
@@ -76,7 +77,7 @@ async def _invoke_cli(shield: ShieldTransport, args: list[str]) -> tuple[int, st
     original_url = config.shield_url
     config.shield_url = shield.address
     try:
-        result = await asyncio.to_thread(CliRunner().invoke, app, args)
+        result = await asyncio.to_thread(CliRunner().invoke, app, args, input=stdin)
         return result.exit_code, result.stdout
     finally:
         config.shield_url = original_url
@@ -504,8 +505,9 @@ async def test_revoke_all_action_bumps_project_epoch(shield: ShieldTransport, fa
 async def test_reset_hmac_action_accepts_explicit_secret(shield: ShieldTransport) -> None:
     project = "reset-hmac-proj"
     record = shield.create_project(project, hmac_secret="bootstrap-123")
-    response = await _admin(shield, project, _admin_token(record), "reset_hmac", hmac_secret="my-explicit-secret")
-    assert response["status"] == "ok" and response["new_hmac_secret"] == "my-explicit-secret"
+    secret = "my-explicit-secret-4f9Kq2Zx7Lw8Rb"
+    response = await _admin(shield, project, _admin_token(record), "reset_hmac", hmac_secret=secret)
+    assert response["status"] == "ok" and response["new_hmac_secret"] == secret
 
 
 @pytest.mark.asyncio
@@ -533,10 +535,12 @@ async def test_old_bootstrap_hmac_cannot_mint_after_remote_reset(shield: ShieldT
 
 
 @pytest.mark.asyncio
-async def test_cli_reset_hmac_rejects_old_bootstrap_and_accepts_new(shield: ShieldTransport) -> None:
+async def test_cli_reset_hmac_rejects_old_bootstrap_and_accepts_new(shield: ShieldTransport, tmp_path: Path) -> None:
     project = "cli-reset-hmac-proj"
     old_secret = "old-bootstrap-secret"
-    new_secret = "new-bootstrap-secret"
+    new_secret = "new-bootstrap-secret-4f9Kq2Zx7Lw8"
+    secret_file = tmp_path / "hmac-secret"
+    secret_file.write_text(new_secret, encoding="utf-8")
     record = shield.create_project(
         project,
         hmac_secret=old_secret,
@@ -547,11 +551,12 @@ async def test_cli_reset_hmac_rejects_old_bootstrap_and_accepts_new(shield: Shie
         [
             "project-reset-hmac",
             project,
-            "--hmac-secret",
-            new_secret,
-            "--admin-token",
-            _admin_token(record),
+            "--hmac-secret-file",
+            str(secret_file),
+            "--admin-token-file",
+            "-",
         ],
+        stdin=_admin_token(record),
     )
     assert exit_code == 0
     assert get_str(await _issue(shield, project, old_secret), "error") == "unauthenticated"
@@ -568,7 +573,8 @@ async def test_local_cli_tenant_ceiling_bounds_session_grants_and_remote_widenin
     record = shield.create_project(project, hmac_secret=secret, permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE])
     remote_code, _stdout = await _invoke_cli(
         shield,
-        ["project-policy", project, "--tenants", staging, "--admin-token", _admin_token(record)],
+        ["project-policy", project, "--tenants", staging, "--admin-token-file", "-"],
+        stdin=_admin_token(record),
     )
     assert remote_code != 0
     policy = shield.project_policy(project)
@@ -599,11 +605,12 @@ async def test_cli_revoke_token_is_rejected_by_session_consumer(
         [
             "project-policy",
             project,
-            "--admin-token",
-            _admin_token(record),
+            "--admin-token-file",
+            "-",
             "--revoke-token",
             revocation_id,
         ],
+        stdin=_admin_token(record),
     )
     assert exit_code == 0
     assert await fake_redis.exists(f"contextunity:revoked:{revocation_id}")
@@ -620,7 +627,8 @@ async def test_cli_revoke_all_rejects_pre_epoch_session_and_accepts_post_epoch_s
     pre_epoch_bearer = get_str(await _issue(shield, project, secret), "session_token")
     exit_code, _stdout = await _invoke_cli(
         shield,
-        ["project-policy", project, "--admin-token", _admin_token(record), "--revoke-all"],
+        ["project-policy", project, "--admin-token-file", "-", "--revoke-all"],
+        stdin=_admin_token(record),
     )
     assert exit_code == 0
     assert await fake_redis.get(f"contextunity:epoch:{project}") is not None

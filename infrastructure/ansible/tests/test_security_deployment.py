@@ -225,7 +225,7 @@ def test_tenant_registration_hides_secrets_and_writes_private_controller_file(
     marker = tmp_path / "invoked"
     base = registration_harness(
         tmp_path,
-        f"Path({str(marker)!r}).touch()\n"
+        f"Path({str(marker)!r}).write_text(sys.stdin.read() if '-' in sys.argv else '')\n"
         "print('HMAC Secret: generated-hmac-secret')\n"
         "print('Admin Token: generated-admin-token')\n",
     )
@@ -234,7 +234,7 @@ def test_tenant_registration_hides_secrets_and_writes_private_controller_file(
     run = run_registration(tmp_path, {**base, "registration_output_path": str(output)})
 
     assert run.returncode == 0, run.stdout + run.stderr
-    assert marker.exists()
+    assert marker.read_text(encoding="utf-8").strip() == provided_secret
     unit = json.loads((tmp_path / "systemd-run.json").read_text(encoding="utf-8"))
     assert {"--wait", "--pipe", "--uid=contextunity", "--gid=contextunity"} <= set(unit["options"])
     assert (
@@ -247,7 +247,7 @@ def test_tenant_registration_hides_secrets_and_writes_private_controller_file(
         "test-project",
         "--services",
         "brain,router",
-        *(["--hmac-secret", provided_secret] if provided_secret else []),
+        *(["--hmac-secret-file", "-"] if provided_secret else []),
     ]
     assert MASTER_KEY not in json.dumps(unit)
     assert "SHIELD_MASTER_KEY" not in unit["env"]

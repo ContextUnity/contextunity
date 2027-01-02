@@ -23,7 +23,6 @@ from contextunity.shield.helpers import (
     get_int,
     get_str,
     request_payload,
-    require_str_dict,
     struct_to_payload,
 )
 from contextunity.shield.secrets.factory import create_secret_backend
@@ -214,41 +213,9 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
     @grpc_error_handler
     async def PutSecret(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
         """PutSecret RPC."""
-        payload = request_payload(request)
-        path = get_str(payload, "path")
-        value = get_str(payload, "value")
-        payload_tenant = get_str(payload, "tenant_id") or None
-        created_by = get_str(payload, "created_by")
-        ttl_seconds = get_int(payload, "ttl_seconds", 0)
-
+        payload_tenant = get_str(request_payload(request), "tenant_id") or None
         tenant_id = await _resolve_tenant_id(context, payload_tenant)
-
-        if not path or not value:
-            return make_response({"error": "validation", "message": "Missing 'path' or 'value'"})
-
-        tags = require_str_dict(payload, "tags")
-        validate_secret_path(path)
-        require_secret_access(path, tenant_id, operation="write")
-
-        logger.info("PutSecret path=%s tenant=%s by=%s", path, tenant_id, created_by)
-
-        meta = await self.secrets.backend.put(
-            path,
-            value,
-            tenant_id=tenant_id,
-            created_by=created_by,
-            tags=tags,
-            ttl_seconds=ttl_seconds,
-        )
-        resp: ContextUnitPayload = {
-            "path": meta.path,
-            "version": meta.version,
-            "created_at": meta.created_at.isoformat(),
-            "status": "ok",
-        }
-        if meta.expires_at:
-            resp["expires_at"] = meta.expires_at.isoformat()
-        return make_response(resp)
+        return await self.secrets.put_secret(request, tenant_id=tenant_id)
 
     @grpc_error_handler
     async def ListSecrets(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:

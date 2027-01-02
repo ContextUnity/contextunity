@@ -111,6 +111,8 @@ scope:
   - services/shield/src/contextunity/shield/db/sqlite_access.py
   - services/shield/tests/test_pki.py
   - services/shield/src/contextunity/shield/service/handlers/pki_session.py
+  - services/shield/src/contextunity/shield/db/pki.py
+  - services/shield/src/contextunity/shield/db/policy.py
 status: planned
 invariants:
   - "INV-SHIELD-PKI-SAFE-ROUTING"
