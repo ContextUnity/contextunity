@@ -13,8 +13,10 @@ from collections.abc import Generator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeGuard
 
 from contextunity.core.exceptions import ContextUnityError
+from contextunity.core.types import is_object_list
 from contextunity.shield.config import ShieldConfig, load_shield_config
 from contextunity.shield.key_derivation import KeyPurpose, derive_purpose_fernet
 from cryptography.fernet import Fernet, InvalidToken
@@ -156,7 +158,7 @@ def rotate_master_key_db() -> None:
 
     _reencrypt_db(config, _database_ciphers(old_key, config), _database_ciphers(new_key, config))
     print("=====================================================")
-    print("🔑 Update your infrastructure/ansible (vault_shield_master_key) with the NEW key!")
+    print("🔑 Set SHIELD_MASTER_KEY (Ansible: shield_master_key) to the NEW key before you start Shield again.")
 
 
 @_safe_failure()
@@ -191,6 +193,50 @@ def migrate_legacy_master_key_db() -> None:
     config = _load_config()
     new = _database_ciphers(config.shield_master_key, config)
     _reencrypt_db(config, dict.fromkeys(new, Fernet(config.shield_master_key)), new)
+
+
+def _is_str_list(value: object) -> TypeGuard[list[str]]:
+    return is_object_list(value) and all(isinstance(entry, str) for entry in value)
+
+
+def _is_number(value: object) -> TypeGuard[float]:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _confirms_entries(stored: object, requested: object) -> bool:
+    """Return whether the ``stored`` policy entries are the ones the request asked for."""
+    wanted = {entry.strip() for entry in requested} if _is_str_list(requested) else set[str]()
+    return _is_str_list(stored) and set(stored) == wanted - {""}
+
+
+def _confirms_action(sent: Mapping[str, object], reply: Mapping[str, object]) -> bool:
+    """Return whether the reply states the result of the ``sent`` action for its own arguments."""
+    if "error" in reply:
+        return False
+    if sent["action"] == "view_policy":
+        return (
+            reply.get("project_id") == sent["project_id"]
+            and _is_number(reply.get("max_ttl_seconds"))
+            and _is_str_list(reply.get("allowed_permissions"))
+            and _is_str_list(reply.get("allowed_tenants"))
+        )
+    if reply.get("status") != "ok":
+        return False
+    match sent["action"]:
+        case "set_permissions":
+            return _confirms_entries(reply.get("allowed_permissions"), sent.get("permissions"))
+        case "set_tenants":
+            return _confirms_entries(reply.get("allowed_tenants"), sent.get("allowed_tenants"))
+        case "reset_hmac":
+            secret = reply.get("new_hmac_secret")
+            return isinstance(secret, str) and secret != "" and sent.get("hmac_secret", secret) == secret
+        case "revoke_token":
+            return reply.get("revoked") == sent.get("revocation_id")
+        case "revoke_all":
+            epoch = reply.get("epoch")
+            return _is_number(epoch) and epoch > 0
+        case _:
+            return False
 
 
 class AdminClient:
@@ -242,8 +288,8 @@ class AdminClient:
             Parsed response payload from Shield.
 
         Raises:
-            ContextUnityError: If the RPC fails or Shield returns an invalid
-                response payload.
+            ContextUnityError: If the RPC fails, or the reply does not confirm
+                the action. The server state is then unknown to the caller.
         """
         import grpc
         from contextunity.core import contextunit_pb2, shield_pb2_grpc
@@ -289,9 +335,9 @@ class AdminClient:
                 ) from e
 
             resp_raw = MessageToDict(response.payload)
-            if not is_json_dict(resp_raw):
+            if not is_json_dict(resp_raw) or not _confirms_action(payload, resp_raw):
                 raise ContextUnityError(
-                    message="Invalid response payload from Shield",
+                    message=f"Shield did not confirm '{action}' for project '{project_id}'",
                     code="SHIELD_ADMIN_SYNC_FAILED",
                 )
             return dict(resp_raw)

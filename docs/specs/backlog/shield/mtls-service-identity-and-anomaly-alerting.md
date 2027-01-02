@@ -8,12 +8,12 @@ services:
   - core
 kind: deferred
 priority: medium
-problem: "Transport-level mTLS is already implemented in shield/tls.py, but Shield does not yet extract client certificate CNs to enforce per-service RPC allowlists or emit anomaly alerts on suspicious decrypt volume / tenant scanning."
+problem: "Transport-level mTLS is already implemented in Core grpc_utils.py, but Shield does not yet extract client certificate CNs to enforce per-service RPC allowlists or emit anomaly alerts on suspicious decrypt volume / tenant scanning."
 trigger: "Promote for multi-service production hardening after Shield core (S-001..S-201) lands."
 depends_on:
   - S-201
 owners:
-  - services/shield/src/contextunity/shield/tls.py
+  - packages/core/src/contextunity/core/grpc_utils.py
   - services/shield/src/contextunity/shield/service/interceptors.py
   - services/shield/src/contextunity/shield/audit.py
 ---
@@ -22,10 +22,10 @@ owners:
 
 ## Baseline already in code
 
-`services/shield/src/contextunity/shield/tls.py` already implements gRPC TLS and mutual TLS (`TLSConfig.is_mtls`, `create_secure_channel`, `create_server_credentials(require_client_cert=True)`).
+Core owns gRPC TLS and mutual TLS for all services: [`create_server_credentials`](../../../../packages/core/src/contextunity/core/grpc_utils.py) requires a client certificate when `GRPC_TLS_REQUIRE_CLIENT_AUTH=true`, and `create_channel` presents the configured one.
 
 ## Remaining hardening layers
 
 1. **`ServiceIdentityInterceptor`**: extract peer certificate CN/SAN from the mTLS handshake, map to service identity (`router`, `worker`, `forge`, `brain`), and enforce a per-service RPC allowlist stacked on top of `ContextToken` permissions.
-2. **Environment isolation verification**: guarantee `SHIELD_MASTER_KEY` / `SHIELD_ENCRYPTION_KEY` never exist in non-Shield service containers.
+2. **Environment isolation verification**: guarantee `SHIELD_MASTER_KEY` never exists in non-Shield service containers.
 3. **Audit anomaly alerting**: emit high/critical alerts on abnormal decrypt rates, `secret.access_denied` bursts, cross-tenant scanning, and orphan decrypts.

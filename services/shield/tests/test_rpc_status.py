@@ -140,6 +140,11 @@ async def _rejection(
         ("RotateSecret", None, {"path": _PATH, "new_value": "v"}, _UNAUTHENTICATED),
         ("RotateSecret", ("shield:secrets:read",), {"path": _PATH, "new_value": "v"}, _DENIED),
         ("RotateSecret", _SECRETS, {"path": "../a", "new_value": "v"}, _INVALID),
+        *(
+            ("RotateSecret", _SECRETS, {"path": _PATH, "new_value": "v", "invalidate_previous": flag}, _INVALID)
+            for flag in ("true", "", 1, 0, [True])
+        ),
+        ("RotateSecret", None, {"path": _PATH, "new_value": "v", "invalidate_previous": "true"}, _UNAUTHENTICATED),
         ("Encrypt", (), {}, _PRECONDITION),
         ("Decrypt", (), {}, _PRECONDITION),
         ("GetProjectPublicKey", None, {}, _INVALID),
@@ -261,6 +266,16 @@ async def test_bootstrap_token_of_another_tenant_is_denied(service: ShieldServic
             ({"action": "revoke_token", "revocation_id": f"session:{_PROJECT}:1", "ttl_seconds": ttl}, _INVALID)
             for ttl in _NOT_POSITIVE_INTEGERS
         ),
+        *(
+            ({"action": "reset_hmac", "hmac_secret": secret}, _INVALID)
+            for secret in ("", "x", 7, 0, False, ["x"], {"at": "x"})
+        ),
+        *(
+            ({"action": action, field: entries}, _INVALID)
+            for action, field in (("set_permissions", "permissions"), ("set_tenants", "allowed_tenants"))
+            for entries in ("", 7, 0, False, {"0": "x"}, [7], [None])
+        ),
+        ({"action": "set_permissions", "permissions": [Permissions.BRAIN_READ, 7]}, _INVALID),
         ({"action": "widen"}, _INVALID),
         ({}, _INVALID),
         ({"action": "revoke_token", "revocation_id": f"session:{_PROJECT}:1"}, _UNAVAILABLE),
@@ -271,12 +286,12 @@ async def test_rejected_project_admin_action_fails_with_a_status(
     service: ShieldService, db: ShieldDB, fields: dict[str, object], expected: _Expected
 ) -> None:
     context = bearer_context(db.set_admin_token(_PROJECT))
-    policy = db.get_policy(_PROJECT)
+    policy, keys = db.get_policy(_PROJECT), db.fetch_project_key_blobs(_PROJECT)
 
     status, _ = await _rejection(service, "SyncProjectPolicy", {"project_id": _PROJECT, **fields}, context)
 
     assert status == expected
-    assert db.get_policy(_PROJECT) == policy
+    assert (db.get_policy(_PROJECT), db.fetch_project_key_blobs(_PROJECT)) == (policy, keys)
 
 
 @pytest.mark.asyncio

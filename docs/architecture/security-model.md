@@ -53,7 +53,9 @@ For the Compose stack, Shield authority data is stored at
 `/data/shield/shield.db` beside the persisted master key. Run administrative
 commands through `bash infrastructure/docker/shield-cli.sh ...`; the wrapper
 loads the same master key inside the container, so CLI and server cannot open
-the authority database with different encryption contexts.
+the authority database with different encryption contexts. Key migration and
+rotation require a stopped Shield; see
+[Encryption keys](shield-service.md#encryption-keys).
 
 ### Provisioning the No-Shield HMAC Root
 
@@ -160,16 +162,16 @@ distinct `token expired` denial.
 
 These helpers do not check revocation. Revocation is enforced by
 `ServicePermissionInterceptor` and the Forge HTTP verifier through
-`is_token_revoked`, and by Shield `IssueSessionToken` for a renewing parent
-session token. A handler that verifies
+`is_token_revoked`, and by Shield `IssueSessionToken` and `RotateProjectKey`
+for a session bearer. A handler that verifies
 a token only through a synchronous helper accepts a revoked but unexpired token.
 
 ### Shield policy administration
 
 `SyncProjectPolicy` with a `shield-admin:{project}` token is attenuation-only:
 `set_permissions` and `set_tenants` may keep or narrow the stored ceiling (the
-project's own tenant is always allowed), and any added entry returns
-`forbidden`. Widening a permission or tenant ceiling is a platform-operator
+project's own tenant is always allowed), and any added entry fails with
+`PERMISSION_DENIED`. Widening a permission or tenant ceiling is a platform-operator
 action through the local `contextshield project-policy` CLI, which writes the
 Shield database directly. See [Shield service](shield-service.md) and
 [Shield policy sync](../runbooks/shield-policy-sync.md).

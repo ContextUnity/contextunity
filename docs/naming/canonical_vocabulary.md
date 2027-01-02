@@ -94,7 +94,7 @@ expect a sibling `../contextunity` checkout.
 
 | Term | Definition | Status |
 |---|---|---|
-| Shield firewall | Prompt and payload scan for injection and policy violations. | implemented (`services/shield/`) |
+| Shield firewall | Bounded text scan for prompt-injection and jailbreak patterns. | implemented (`services/shield/`) |
 | Trace artifact protection | `ShieldService.Encrypt` / `Decrypt` protect typed execution trace artifacts with tenant and exact project-bound token checks. | implemented (`services/shield/`) |
 | Secret backends | `ShieldConfig.shield_secret_backend` selects the store; the `postgres` and `vault` selectors raise `NotImplementedError` in `services/shield/src/contextunity/shield/secrets/factory.py`. | implemented (env, sqlite) |
 | ShieldVault PG | PostgreSQL-backed secret vault with live secret auth and audit. | planned (`S-001`, 0.7) |

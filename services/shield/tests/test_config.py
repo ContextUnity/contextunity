@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from importlib import import_module
+from pathlib import Path
 
 import contextunity.shield
 import pytest
@@ -41,6 +43,22 @@ def test_scan_settings_come_from_the_environment(monkeypatch: pytest.MonkeyPatch
 def test_config_rejects_invalid_scan_settings_and_removed_fields(name: str, value: object) -> None:
     with pytest.raises(ValidationError, match=name):
         ShieldConfig.model_validate({name: value})
+
+
+def test_every_setting_of_the_example_file_loads(tmp_path: Path) -> None:
+    example = Path(__file__).parents[1] / "shield.yaml.example"
+    config_file = tmp_path / "shield.yml"
+    for text in (
+        example.read_text(encoding="utf-8"),
+        re.sub(r"^# (?=[a-z_]+: )", "", example.read_text(encoding="utf-8"), flags=re.MULTILINE),
+    ):
+        config_file.write_text(text, encoding="utf-8")
+        config = load_config(str(config_file))
+    assert {
+        "shield_db_path",
+        "shield_secret_store_key_version",
+        "shield_scan_block_severity",
+    } <= config.model_fields_set
 
 
 def test_environment_of_removed_fields_does_not_break_loading(monkeypatch: pytest.MonkeyPatch) -> None:

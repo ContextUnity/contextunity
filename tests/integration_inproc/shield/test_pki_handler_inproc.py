@@ -14,6 +14,7 @@ from typing import Literal
 
 import grpc
 import pytest
+from contextunity.core import contextunit_pb2
 from contextunity.core.ed25519 import Ed25519Backend
 from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.payload import get_str
@@ -22,7 +23,9 @@ from contextunity.core.token_utils import verify_token_string
 from contextunity.core.token_utils.serialization import token_to_payload_dict
 from contextunity.core.tokens import ContextToken, PlatformBound, ProjectBound, TokenKind
 from contextunity.shield.db import ProjectKeyRecord, ShieldDB
+from contextunity.shield.helpers import protobuf_response
 from contextunity.shield.service.handlers import pki_bootstrap
+from contextunity.shield.service.handlers.pki import PKIHandler
 from fakeredis import FakeAsyncRedis
 from typer.testing import CliRunner
 
@@ -608,9 +611,13 @@ async def test_reset_hmac_action_accepts_explicit_secret(shield: ShieldTransport
 async def test_reset_hmac_action_generates_secret_when_not_specified(shield: ShieldTransport) -> None:
     project = "reset-hmac-proj2"
     record = shield.create_project(project, hmac_secret="bootstrap-123")
-    response = await _admin(shield, project, _admin_token(record), "reset_hmac")
-    assert response["status"] == "ok"
-    assert get_str(response, "new_hmac_secret") not in ("", "bootstrap-123")
+    generated = {"", "bootstrap-123"}
+    for fields in ({}, {"hmac_secret": None}):
+        response = await _admin(shield, project, _admin_token(record), "reset_hmac", **fields)
+        assert response["status"] == "ok"
+        secret = get_str(response, "new_hmac_secret")
+        assert secret not in generated
+        generated.add(secret)
 
 
 @pytest.mark.asyncio
@@ -731,6 +738,96 @@ async def test_cli_revoke_all_rejects_pre_epoch_session_and_accepts_post_epoch_s
     assert await failure_status(_renew(shield, project, pre_epoch_bearer)) is grpc.StatusCode.UNAUTHENTICATED
     post_epoch_bearer = get_str(await _issue(shield, project, secret), "session_token")
     assert get_str(await _renew(shield, project, post_epoch_bearer), "session_token")
+
+
+_REPLY_PROJECT = "cli-reply-proj"
+_REVOCATION_ID = f"session:{_REPLY_PROJECT}:abc"
+_SUPPLIED_HMAC = "Zk3vQ9xLr7TnB2wYc5HdM8sJf4GpA6eU"
+_VIEW = ("project-policy",)
+_SET = ("project-policy", "--set", "brain:read, brain:write")
+_TENANTS = ("project-policy", "--tenants", "tenant-b")
+_REVOKE = ("project-policy", "--revoke-token", _REVOCATION_ID)
+_REVOKE_ALL = ("project-policy", "--revoke-all")
+_RESET = ("project-reset-hmac",)
+_RESET_SUPPLIED = ("project-reset-hmac", "--hmac-secret-file")
+_CONFIRMED: dict[tuple[str, ...], dict[str, object]] = {
+    _VIEW: {"project_id": _REPLY_PROJECT, "max_ttl_seconds": 0, "allowed_permissions": ["p"], "allowed_tenants": []},
+    _SET: {"status": "ok", "allowed_permissions": ["brain:read", "brain:write"]},
+    _TENANTS: {"status": "ok", "allowed_tenants": ["tenant-b"]},
+    _REVOKE: {"status": "ok", "revoked": _REVOCATION_ID},
+    _REVOKE_ALL: {"status": "ok", "epoch": 1700000000.5},
+    _RESET: {"status": "ok", "new_hmac_secret": "generated-by-shield"},
+    _RESET_SUPPLIED: {"status": "ok", "new_hmac_secret": _SUPPLIED_HMAC},
+}
+
+
+async def _run_against_reply(
+    shield: ShieldTransport,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    command: tuple[str, ...],
+    reply: dict[str, object],
+) -> tuple[int, str]:
+    """Run one remote admin command while the live server answers OK with ``reply``."""
+
+    async def _reply(_self: PKIHandler, _request: object, _context: object) -> contextunit_pb2.ContextUnit:
+        return protobuf_response(reply)
+
+    monkeypatch.setattr(PKIHandler, "sync_project_policy", _reply)
+    secret_file = tmp_path / "hmac-secret"
+    secret_file.write_text(_SUPPLIED_HMAC, encoding="utf-8")
+    options = [*command[1:], str(secret_file)] if command is _RESET_SUPPLIED else list(command[1:])
+    return await _invoke_cli(
+        shield, [command[0], _REPLY_PROJECT, "--admin-token-file", "-", *options], stdin="shield-admin:x:y"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("command", _CONFIRMED, ids=" ".join)
+async def test_cli_fails_when_the_reply_does_not_confirm_the_action(
+    shield: ShieldTransport, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: tuple[str, ...]
+) -> None:
+    confirmed = _CONFIRMED[command]
+    exit_code, output = await _run_against_reply(shield, monkeypatch, tmp_path, command, confirmed)
+    assert exit_code == 0 and "❌" not in output
+
+    unconfirmed: list[dict[str, object]] = [
+        {},
+        {"error": "unauthenticated", "message": "Invalid project admin credentials"},
+        {**confirmed, "error": "unauthenticated"},
+        *({key: value for key, value in confirmed.items() if key != missing} for missing in confirmed),
+        *({**confirmed, key: wrong} for key in confirmed for wrong in (True, "", "other", ["other", 7], {"at": 1})),
+        *({**confirmed, key: ["other"]} for key in confirmed if command is not _VIEW),
+        *({**confirmed, key: number} for key in confirmed for number in (0, -1) if key != "max_ttl_seconds"),
+    ]
+    if command is _RESET:
+        unconfirmed.remove({**confirmed, "new_hmac_secret": "other"})
+    for reply in unconfirmed:
+        exit_code, output = await _run_against_reply(shield, monkeypatch, tmp_path, command, reply)
+        assert exit_code == 1, reply
+        assert "did not confirm" in output and _REPLY_PROJECT in output
+        assert not any(claim in output for claim in ("✅", "📋", "now invalid", "New HMAC Secret")), reply
+
+
+@pytest.mark.asyncio
+async def test_cli_reports_only_the_policy_fields_of_the_reply(
+    shield: ShieldTransport, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for command, allowed, tenants in ((_SET, "brain:read, brain:write", "unknown"), (_TENANTS, "unknown", "tenant-b")):
+        _, output = await _run_against_reply(shield, monkeypatch, tmp_path, command, _CONFIRMED[command])
+        assert [line.split(maxsplit=1)[1] for line in output.splitlines()[-2:]] == [allowed, tenants]
+
+
+@pytest.mark.asyncio
+async def test_cli_rejects_an_empty_revocation_id(shield: ShieldTransport, fake_redis: FakeAsyncRedis) -> None:
+    project = "cli-empty-revocation-proj"
+    record = shield.create_project(project, hmac_secret=f"{project}-bootstrap")
+    command = ["project-policy", project, "--admin-token-file", "-", "--revoke-token", ""]
+    for extra, message in (([], "Missing 'revocation_id'"), (["--revoke-all"], "not both")):
+        exit_code, output = await _invoke_cli(shield, [*command, *extra], stdin=_admin_token(record))
+        assert exit_code == 1
+        assert message in output
+    assert not await fake_redis.exists("contextunity:revoked:", f"contextunity:epoch:{project}")
 
 
 def _project_signed(

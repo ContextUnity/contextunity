@@ -8,22 +8,23 @@ from typing import Protocol
 from contextunity.core import contextunit_pb2
 from contextunity.core.sdk.contextunit import ContextUnit as SdkContextUnit
 from contextunity.core.sdk.payload import (
-    get_bool,
     get_str,
     get_str_list,
     wire_payload_from_message,
 )
-from contextunity.core.types import ContextUnitPayload, is_object_mapping
+from contextunity.core.types import ContextUnitPayload, is_object_list, is_object_mapping
 from contextunity.shield.exceptions import ShieldValidationError
 from google.protobuf.message import Message
 
 __all__ = [
     "ShieldResponseFactory",
-    "get_bool",
+    "get_flag",
     "get_positive_int",
     "get_str",
     "require_str_dict",
     "get_str_list",
+    "get_supplied_str",
+    "payload_str_list",
     "request_payload",
     "struct_to_payload",
 ]
@@ -72,6 +73,32 @@ def get_positive_int(payload: Mapping[str, object], key: str) -> int | None:
     return int(value)
 
 
+def get_flag(payload: Mapping[str, object], key: str) -> bool:
+    """Return the optional boolean ``payload[key]``, or ``False`` when it is absent or null.
+
+    Raises:
+        ShieldValidationError: If the value is not a boolean.
+    """
+    value = payload.get(key)
+    if value is not None and not isinstance(value, bool):
+        raise ShieldValidationError(f"{key} must be true or false")
+    return value is True
+
+
+def get_supplied_str(payload: Mapping[str, object], key: str) -> str | None:
+    """Return the optional string ``payload[key]``, or ``None`` when it is absent or null.
+
+    An empty string is returned as supplied, so the owner of the value can reject it.
+
+    Raises:
+        ShieldValidationError: If the value is not a string.
+    """
+    value = payload.get(key)
+    if value is not None and not isinstance(value, str):
+        raise ShieldValidationError(f"{key} must be a string")
+    return value
+
+
 def require_str_dict(payload: Mapping[str, object], key: str) -> dict[str, str]:
     """Return ``payload[key]`` as ``dict[str, str]`` or reject invalid entries."""
     value = payload.get(key)
@@ -89,11 +116,22 @@ def require_str_dict(payload: Mapping[str, object], key: str) -> dict[str, str]:
 
 
 def payload_str_list(payload: ContextUnitPayload, key: str) -> list[str]:
-    """Return a list of strings from payload, accepting either list or scalar string."""
+    """Return the optional strings ``payload[key]``; one non-empty string counts as a list.
+
+    An absent or null value is an empty list.
+
+    Raises:
+        ShieldValidationError: If the value is an empty string, or not a list of strings.
+    """
     value = payload.get(key)
+    if value is None:
+        return []
     if isinstance(value, str) and value:
         return [value]
-    return get_str_list(payload, key)
+    entries = get_str_list(payload, key)
+    if not is_object_list(value) or len(entries) != len(value):
+        raise ShieldValidationError(f"{key} must be a list of strings")
+    return entries
 
 
 class ShieldResponseFactory(Protocol):

@@ -341,7 +341,7 @@ class SqliteSecretStore:
             tags=tags or {},
             ttl_seconds=ttl_seconds,
         )
-        logger.info("Stored secret '%s' v%d (tenant=%s, by=%s)", path, meta.version, tenant_id, created_by)
+        logger.info("Stored secret '%s' v%d (tenant=%s)", path, meta.version, tenant_id)
         return meta
 
     async def list(self, prefix: str = "", *, tenant_id: str = "") -> list[SecretMeta]:
@@ -370,7 +370,7 @@ class SqliteSecretStore:
             tags={},
             invalidate_previous=invalidate_previous,
         )
-        logger.info("Rotated secret '%s' to v%d (tenant=%s, by=%s)", path, meta.version, tenant_id, created_by)
+        logger.info("Rotated secret '%s' to v%d (tenant=%s)", path, meta.version, tenant_id)
         return old_version, meta.version
 
     async def delete(self, path: str, *, version: int = 0, tenant_id: str = "") -> bool:

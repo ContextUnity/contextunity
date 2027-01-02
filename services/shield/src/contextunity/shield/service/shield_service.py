@@ -24,7 +24,7 @@ from contextunity.shield.db.sqlite_access import run_blocking
 from contextunity.shield.exceptions import ShieldNotFoundError, ShieldUnauthenticatedError, ShieldValidationError
 from contextunity.shield.firewall import Severity, Shield
 from contextunity.shield.helpers import (
-    get_bool,
+    get_flag,
     get_positive_int,
     get_str,
     request_payload,
@@ -255,11 +255,11 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         path = get_str(payload, "path")
         new_value = get_str(payload, "new_value")
         created_by = get_str(payload, "created_by")
-        invalidate_previous = get_bool(payload, "invalidate_previous", False)
 
         tenant_id = _resolve_tenant_id(get_str(payload, "tenant_id"))
         if not path or not new_value:
             raise ShieldValidationError("Missing 'path' or 'new_value'")
+        invalidate_previous = get_flag(payload, "invalidate_previous")
 
         validate_secret_path(path)
         require_secret_access(path, tenant_id, operation="write")

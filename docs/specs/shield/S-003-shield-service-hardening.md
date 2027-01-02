@@ -38,6 +38,10 @@ owners:
 - packages/core/src/contextunity/core/shield_pb2_grpc.py
 - packages/core/src/contextunity/core/shield_pb2_grpc.pyi
 - services/shield/.mise.toml
+- services/shield/README.md
+- services/shield/.env.example
+- services/shield/shield.yaml.example
+- infrastructure/.env.services.example
 - tests/integration_inproc/test_shield_public_rpc_inproc.py
 - services/router/src/contextunity/router/service/shield_client.py
 - tests/integration/shield/test_telemetry_process.py

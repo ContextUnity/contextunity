@@ -125,13 +125,7 @@ class EnvSecretStore:
         )
 
         self._store[key] = sv
-        logger.info(
-            "Stored secret '%s' v%d (tenant=%s, by=%s)",
-            path,
-            new_version,
-            tenant_id,
-            created_by,
-        )
+        logger.info("Stored secret '%s' v%d (tenant=%s)", path, new_version, tenant_id)
 
         return _secret_meta_from_value(sv)
 

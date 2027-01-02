@@ -36,6 +36,7 @@ from contextunity.shield.exceptions import (
     ShieldNotFoundError,
     ShieldPolicyError,
     ShieldUnauthenticatedError,
+    ShieldValidationError,
 )
 from contextunity.shield.helpers import protobuf_response, request_payload
 from contextunity.shield.service.handlers import pki_policy
@@ -184,6 +185,11 @@ class TestShieldDB:
         """Reject malformed project identifiers through the public database API."""
         with pytest.raises(ContextshieldError, match="Invalid project_id"):
             db.create_project(project_id)
+
+    def test_create_project_rejects_an_empty_hmac_secret(self, db: ShieldDB) -> None:
+        with pytest.raises(ShieldValidationError, match="must not be empty"):
+            db.create_project("empty-secret", hmac_secret="")
+        assert db.list_projects() == []
 
     def test_create_duplicate_project_raises(self, db: ShieldDB) -> None:
         """Test that creating a duplicate project raises ValueError."""

@@ -16,6 +16,7 @@ from contextunity.shield.helpers import (
     ShieldResponseFactory,
     get_positive_int,
     get_str,
+    get_supplied_str,
     payload_str_list,
     request_payload,
 )
@@ -117,9 +118,8 @@ async def sync_project_policy(
             tenants = payload_str_list(payload, "allowed_tenants")
             return await _set_ceiling(db, respond, project_id, PolicyCeilingField.TENANTS, tenants)
         case "reset_hmac":
-            new_secret = await run_exclusive(
-                db.reset_hmac, project_id, hmac_secret=get_str(payload, "hmac_secret") or None
-            )
+            supplied = get_supplied_str(payload, "hmac_secret")
+            new_secret = await run_exclusive(db.reset_hmac, project_id, hmac_secret=supplied)
             return respond({"status": "ok", "new_hmac_secret": new_secret})
         case "revoke_token":
             revocation_id = get_str(payload, "revocation_id")

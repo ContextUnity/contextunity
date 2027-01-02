@@ -272,7 +272,7 @@ ContextRouter enforces multi-layer security:
 - **Shield-backed prompts** — enterprise prompts are fetched from Shield with `node:{project_id}:{node_name}` identity and checked against `prompt_version`
 - **Config Immutability** — frozen Pydantic schemas block runtime injection
 - **Three-Layer Registration** — tenant binding → permission check → Redis ownership verification
-- **Shield Pre-LLM Guard** — input scanning for prompt injection (Enterprise)
+- **Shield scan tool** — the `shield_scan` platform tool checks `final_output` for prompt injection and jailbreak patterns; the node fails when the text exceeds the [Shield scan limit](../../docs/architecture/shield-service.md#firewall-scans) (Enterprise)
 
 ---
 

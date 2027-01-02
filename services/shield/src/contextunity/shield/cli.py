@@ -297,9 +297,9 @@ def _split_csv(raw: str) -> list[str]:
 
 
 def _display_entries(entries: object, empty: str) -> str:
-    """Join the string entries of a policy payload list, or return the ``empty`` placeholder."""
+    """Join the string entries of a policy payload list, ``empty`` for none, or ``unknown`` without a list."""
     if not is_object_list(entries):
-        return empty
+        return "unknown"
     return ", ".join(item for item in entries if isinstance(item, str)) or empty
 
 
@@ -309,7 +309,7 @@ def _revoke_sessions(project_id: str, admin_token: str, revoke_token: str | None
 
     try:
         client = AdminClient(admin_token=admin_token)
-        if revoke_token:
+        if revoke_token is not None:
             result = client.manage_policy(
                 project_id,
                 action="revoke_token",
@@ -436,10 +436,10 @@ def project_policy(
     consider `project-reset-hmac` — revoking tokens does not stop a leaked HMAC
     bootstrap secret from minting new ones (see docs/runbooks/shield-policy-sync.md).
     """
-    if revoke_token or revoke_all:
+    if revoke_token is not None or revoke_all:
         if admin_token_file is None:
             _fail("--revoke-token/--revoke-all require --admin-token-file (revocation is Redis-backed, remote-only).")
-        if revoke_token and revoke_all:
+        if revoke_token is not None and revoke_all:
             _fail("pass either --revoke-token or --revoke-all, not both.")
         admin_token = _read_credential("--admin-token-file", admin_token_file)
         _revoke_sessions(project_id, admin_token, revoke_token, revoke_token_ttl)

@@ -122,8 +122,9 @@ database. Bootstrap and project-policy endpoints that already own their
 DB-backed HMAC/admin-token checks continue to bypass the generic interceptor.
 Shield does not use `SHIELD_MASTER_KEY` as a generic bearer-token verifier.
 
-`SHIELD_MASTER_KEY` itself remains Shield's encryption-at-rest key for private
-keys, secrets, and policy records. It is not a generic bearer-signing secret.
+`SHIELD_MASTER_KEY` is the root key from which Shield derives the keys that
+encrypt project keys, secrets, and trace artifacts. It is not a generic
+bearer-signing secret.
 
 ### Service-to-Shield token propagation
 

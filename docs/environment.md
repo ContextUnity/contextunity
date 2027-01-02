@@ -233,15 +233,15 @@ See [Shield service](architecture/shield-service.md) for behaviour.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `SHIELD_HOST`, `SHIELD_PORT` | `0.0.0.0`, `50054` | gRPC bind address. |
-| `SHIELD_MASTER_KEY` | empty | Fernet key that encrypts private keys and secrets at rest. Validated at config load. |
+| `SHIELD_MASTER_KEY` | empty | Root Fernet key from which Shield derives one key per encryption purpose. Validated at config load; required outside dev mode. |
+| `SHIELD_SECRET_STORE_KEY_VERSION`, `SHIELD_SESSION_MATERIAL_KEY_VERSION` | `1` | Key versions of stored secrets and of project keys. Change them only with [`contextshield rotate-purpose-key`](architecture/shield-service.md#rotate-one-purpose-key). |
+| `SHIELD_TRACE_ARTIFACT_KEY_VERSION` | `1` | Key version of trace artifacts. Artifacts of another version are unreadable. |
+| `SHIELD_SCAN_MAX_CHARS` | `100000` | Largest accepted combined length of scanned text and context. A longer input fails with `INVALID_ARGUMENT`. |
+| `SHIELD_SCAN_BLOCK_SEVERITY` | `HIGH` | Lowest finding severity that blocks a scanned request: `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
 | `SHIELD_MASTER_KEY_FILE` | `/data/shield/master.key` (container) | Read only by the Docker entrypoint (`infrastructure/docker/shield/entrypoint.sh`): loads the key from this file, or generates and stores one when `SHIELD_MASTER_KEY` is unset. The Python service does not read it. |
-| `SHIELD_DB_PATH` | `data/shield.db` | SQLite PKI database path (relative to the working directory). |
-| `SHIELD_SECRET_BACKEND` | see `ShieldConfig.shield_secret_backend` | Secret store selector: `env`, `sqlite`, `postgres`, or `vault`. |
-| `SHIELD_SECRET_DSN` | empty | PostgreSQL DSN for the `postgres` secret backend. |
-| `SHIELD_ENCRYPTION_BACKEND` | `fernet` | Encryption selector for secrets at rest. |
-| `SHIELD_ENCRYPTION_KEY` | empty | Secret store encryption key. |
-| `SHIELD_SECRET_ACL_PATH` | empty | YAML ACL rules file. |
-| `SHIELD_AUDIT_LOG_PATH` | empty | Audit log directory. |
+| `SHIELD_DB_PATH` | `data/shield.db` | SQLite path of the project key and secret database (relative to the working directory). |
+| `SHIELD_SECRET_BACKEND` | `sqlite` | Secret store selector: `sqlite`, or `env` in dev mode only. `postgres` and `vault` are not implemented and stop the service at startup. |
+| `SHIELD_SECRET_DSN` | empty | Reserved for the unimplemented `postgres` secret backend. |
 
 ## Forge
 

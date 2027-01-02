@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import sqlite3
 import time
 from collections.abc import Awaitable, Callable
@@ -13,6 +14,7 @@ import pytest
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.shield.db import ShieldDB
 from contextunity.shield.exceptions import ShieldNotFoundError, ShieldValidationError
+from contextunity.shield.secrets.factory import create_secret_backend
 from contextunity.shield.secrets.models import SecretValue
 from contextunity.shield.secrets.sqlite_store import SqliteSecretStore
 from cryptography.fernet import Fernet
@@ -62,6 +64,20 @@ async def test_put_get_round_trip(store: SqliteSecretStore) -> None:
     assert got.version == 1
     assert got.tenant_id == "t1"
     assert got.encryption_backend == "fernet"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["sqlite", "env"])
+async def test_supplied_actor_is_stored_but_not_logged(
+    db_path: str, caplog: pytest.LogCaptureFixture, backend: str
+) -> None:
+    store = create_secret_backend(backend, db_path=db_path, dev_mode=True)
+    with caplog.at_level(logging.DEBUG, logger="contextunity.shield"):
+        meta = await store.put("prod/key", "first", tenant_id="t1", created_by="supplied-actor")
+        await store.rotate("prod/key", "second", tenant_id="t1", created_by="supplied-actor")
+    assert meta.created_by == "supplied-actor"
+    assert "Stored secret 'prod/key' v1 (tenant=t1)" in caplog.messages
+    assert "supplied-actor" not in caplog.text
 
 
 @pytest.mark.asyncio
@@ -349,6 +365,7 @@ def _stored_hmac(db: ShieldDB) -> str | None:
 @pytest.mark.parametrize(
     "secret",
     [
+        pytest.param("", id="empty"),
         pytest.param("x", id="one-character"),
         pytest.param("Zk3vQ9xLr7TnB2wYc5HdM8sJf4GpA6e", id="31-characters"),
         pytest.param(" " * 40, id="whitespace"),
@@ -363,7 +380,7 @@ def test_reset_hmac_rejects_weak_secret_without_mutation(db_path: str, master_ke
     db.create_project("proj", hmac_secret="original")
     with pytest.raises(ShieldValidationError) as rejected:
         db.reset_hmac("proj", hmac_secret=secret)
-    assert len(secret) == 1 or secret not in str(rejected.value)
+    assert len(secret) <= 1 or secret not in str(rejected.value)
     assert _stored_hmac(db) == "original"
 
 
@@ -373,7 +390,6 @@ def test_reset_hmac_rejects_weak_secret_without_mutation(db_path: str, master_ke
         pytest.param("Zk3vQ9xLr7TnB2wYc5HdM8sJf4GpA6eU", id="32-characters"),
         pytest.param("9f86d081884c7d659a2feaa0c55ad015", id="128-bit-hex"),
         pytest.param(None, id="generated"),
-        pytest.param("", id="generated-for-empty"),
     ],
 )
 def test_reset_hmac_persists_strong_or_generated_secret(db_path: str, master_key: str, secret: str | None) -> None:

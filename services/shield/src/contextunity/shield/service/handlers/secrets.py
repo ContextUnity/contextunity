@@ -139,10 +139,9 @@ class SecretsHandler:
         require_secret_access(path, tenant_id, operation="write")
 
         logger.info(
-            "PutSecret path=%s tenant=%s by=%s value_len=%d",
+            "PutSecret path=%s tenant=%s value_len=%d",
             path,
             tenant_id,
-            created_by,
             len(value),
         )
 

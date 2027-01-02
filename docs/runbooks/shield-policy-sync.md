@@ -16,6 +16,21 @@ Policies enforced by `contextunity.shield` are stored inside the Shield database
 
 ---
 
+## Credential Input
+
+`--admin-token-file` and `--hmac-secret-file` take a file path, or `-` to read
+standard input. The CLI has no option that takes the value itself, because other
+local users can read process arguments. Keep the file at mode `0600`. Only one
+of the two options can read standard input in the same command.
+
+An HMAC secret that you supply must be random, with at least 32 characters and
+at least 10 distinct characters. Without `--hmac-secret-file`, Shield generates one.
+
+In the commands below, `<admin_token_file>` is the path of the file that holds
+the project admin token.
+
+---
+
 ## How to Synchronize a Project Policy
 
 If you modified the permissions or `tools` in a project's `contextunity.project.yaml`, you must push these changes to Shield's database.
@@ -39,21 +54,23 @@ uv run contextshield project-policy <project_id> --set brain:read,tools:write,me
 #### Option B: Remote Mode (requires Admin Token, narrow only)
 Remote mode sends `SyncProjectPolicy` over gRPC with the project admin token.
 That token is attenuation-only: `--set` and `--tenants` may keep or remove
-entries from the stored ceiling, and Shield returns `forbidden` (CLI exit code
-`1`) for any added permission or tenant. Use Option A to widen.
+entries from the stored ceiling, and Shield returns `PERMISSION_DENIED` (CLI
+exit code `1`) for any added permission or tenant. Use Option A to widen.
 ```bash
 # 1. Point to the contextunity.shield gRPC service
 export CU_SHIELD_GRPC_URL=localhost:50054
 
 # 2. Narrow permissions remotely using an admin token
-uv run contextshield project-policy <project_id> --set brain:read,memory:read --admin-token <admin_token>
+uv run contextshield project-policy <project_id> --set brain:read,memory:read \
+  --admin-token-file <admin_token_file>
 ```
 
-**Expected output:**
+**Expected output of Option A:**
 ```
-✅ Policy updated locally/remotely for '<project_id>':
+✅ Policy updated locally for '<project_id>':
    Max TTL:         3600 seconds
    Allowed:         brain:read, tools:write, memory:read
+   Tenants:         (project only)
 ```
 
 ### 2. Syncing/Registering via Ansible
@@ -68,8 +85,10 @@ ansible-playbook -i infrastructure/ansible/inventory/hosts.yml \
   -e "registration_output_path=$HOME/.contextunity/registrations/<project-id>.json"
 ```
 The playbook prompts for the Tenant ID (Project ID), services (for example,
-`brain,router`), and bootstrap secret. It rejects an existing output file or
-a directory that is not owned by the controller user with mode `0700`.
+`brain,router`), and bootstrap secret. Leave the secret empty to generate one,
+or supply one that meets the [HMAC secret rules](#credential-input). The playbook
+rejects an existing output file or a directory that is not owned by the
+controller user with mode `0700`.
 
 
 ### 3. Applying the New Policy
@@ -112,7 +131,7 @@ revoking only the leaked token leaves the minter in the attacker's hands. Always
 do **both** steps below.
 
 Both `--revoke-token` and `--revoke-all` are Redis-backed and therefore only
-available remotely (`--admin-token`), not against the local DB.
+available remotely (`--admin-token-file`), not against the local DB.
 
 ### 1. Denylist the specific token (if you have its `revocation_id`)
 
@@ -121,13 +140,14 @@ available remotely (`--admin-token`), not against the local DB.
 
 ```bash
 uv run contextshield project-policy <project_id> \
-  --admin-token <admin_token> \
+  --admin-token-file <admin_token_file> \
   --revoke-token "session:<project_id>:<opaque-suffix>"
 ```
 
 This adds the id to the Redis denylist; the interceptor rejects it fail-closed
-on the next request, self-expiring with the token's remaining TTL (override
-with `--revoke-token-ttl <seconds>` if it should outlive the server default).
+on the next request. The entry expires after 24 hours. If the token lives
+longer, set `--revoke-token-ttl <seconds>` to a whole number of `1` or more that
+covers its remaining lifetime.
 
 ### 2. If you do NOT have the `revocation_id` (or must assume multiple leaked tokens)
 
@@ -136,7 +156,7 @@ session token for the project in O(1) — no enumeration, no key rotation:
 
 ```bash
 uv run contextshield project-policy <project_id> \
-  --admin-token <admin_token> \
+  --admin-token-file <admin_token_file> \
   --revoke-all
 ```
 
@@ -151,11 +171,11 @@ incident — remotely, with the same admin token used above (no local
 `SHIELD_MASTER_KEY` access required):
 
 ```bash
-uv run contextshield project-reset-hmac <project_id> --admin-token <admin_token>
+uv run contextshield project-reset-hmac <project_id> --admin-token-file <admin_token_file>
 ```
 
-(If you do have local DB access instead, omit `--admin-token` to reset against
-the local `shield.db` directly.)
+(If you do have local DB access instead, omit `--admin-token-file` to reset
+against the local `shield.db` directly.)
 
 Any service instance relying on the old HMAC secret for bootstrap auth must be
 updated with the new one (it is returned in the response — treat it as a
@@ -175,15 +195,25 @@ secret, do not log it).
   (Option A; adding a permission is a widening) and obtain a fresh session token
   (restart the application if it retains the old token).
 
-### "Project admin token may only preserve or narrow ..."
-- **Symptom**: `contextshield project-policy ... --admin-token` exits with `forbidden`.
-- **Cause**: The request adds a permission or tenant to the stored ceiling; project admin tokens are attenuation-only.
-- **Fix**: Run the same `--set`/`--tenants` change without `--admin-token` on the Shield host (Option A).
+### "[SECURITY_ERROR] Security request denied"
+- **Symptom**: `contextshield project-policy ... --admin-token-file` exits with code `1` and this message (`PERMISSION_DENIED`).
+- **Cause**: The request adds a permission or tenant to the stored ceiling, or names another project; project admin tokens are attenuation-only. The Shield log holds the exact reason.
+- **Fix**: To widen, run the same `--set`/`--tenants` change without `--admin-token-file` on the Shield host (Option A).
 
-### "Shield: SyncProjectPolicy denied — invalid token"
-- **Symptom**: `contextshield project-policy` fails with a cryptographic verification error.
-- **Cause**: The `SHIELD_MASTER_KEY` does not match the key that `contextunity.shield` was started with, or Shield is in an inconsistent PKI state.
-- **Fix**: Verify `SHIELD_MASTER_KEY` matches the Shield environment configuration.
+### "[SHIELD_UNAUTHENTICATED] Invalid project admin credentials"
+- **Symptom**: A command with `--admin-token-file` exits with code `1` and this message.
+- **Cause**: The project is unknown, or the admin token is malformed, replaced, or deleted. Shield gives the same error for each.
+- **Fix**: Check the project with `contextshield project-list` on the Shield host. Create a new admin token with `contextshield admin-create <project_id>`; the previous one stops working.
+
+### "Shield did not confirm '<action>'"
+- **Symptom**: A command with `--admin-token-file` exits with code `1` and this message.
+- **Cause**: Shield answered, but the reply does not state the result of the action. The server can be a version that reports errors inside an OK reply.
+- **Fix**: Treat the action as not done. Check that `CU_SHIELD_GRPC_URL` names the intended Shield and that the server and CLI versions match. Then run the command again.
+
+### "ShieldDB Decryption Failed"
+- **Symptom**: A `contextshield` command or a Shield RPC (`FAILED_PRECONDITION`) reports that a stored value cannot be decrypted.
+- **Cause**: `SHIELD_MASTER_KEY` or a key version variable does not match the stored values, or the database is not migrated to purpose keys.
+- **Fix**: Use the same key and key versions as the Shield service. If the database is encrypted directly with the master key, [migrate it](../architecture/shield-service.md#migrate-a-database-encrypted-with-the-master-key).
 
 ### "sqlite3.OperationalError: attempt to write a readonly database"
 - **Symptom**: `contextshield project-policy` fails on the Shield host.

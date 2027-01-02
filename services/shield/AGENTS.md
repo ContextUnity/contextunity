@@ -12,7 +12,7 @@ Run from monorepo root (`contextunity/`) unless noted.
 | Task | Command |
 |------|---------|
 | Workspace | `services/shield/` |
-| Run | `uv run python -m contextunity.shield` |
+| Run | `uv run contextshield serve` |
 | Tests | [`TESTS.md`](../../TESTS.md) |
 | Lint | `cd services/shield && uv run ruff check src tests` |
 | Types (shield scope) | `uv run basedpyright services/shield/src/contextunity/shield --warnings` |
@@ -67,6 +67,6 @@ Follow `packages/core/AGENTS.md` for proto and exception rules. In this service:
 3. **Encryption at Rest**: Outside `DEV_MODE`, private signing keys and secrets MUST be encrypted with their purpose key derived from `SHIELD_MASTER_KEY`.
 4. **Secret Management Boundaries**: Shield acts as the vault manager. API keys, DB credentials, and external tokens are stored encrypted and only retrieved by authorized services via token validation.
 5. **Prompt Namespace Contract**: `{project}/prompts/{node}` reads require coarse `shield:secrets:read`, tenant scope, verified `project_id`, and `agent_id=node:{project}:{node}`. Do not require per-prompt read/write scopes.
-6. **Jailbreak and PII Detection**: Shield intercepts prompts to scan for prompt injections, jailbreaks, and PII. Shield detects and flags PII, while Router handles PII masking.
+6. **Firewall Scope**: The `Scan` RPC checks for prompt injections and jailbreaks. `PIIValidator` is a library validator that `Scan` does not run. Router handles PII masking.
 7. **Event Loop**: Run scans, key derivation, and SQLite work on worker threads. Keep scan patterns linear-time and scan input bounded by `SHIELD_SCAN_MAX_CHARS`.
 8. **Project ID Format**: Project IDs must follow the pattern `[a-z0-9][a-z0-9_-]{0,62}`. Delimiters (like colons) are strictly forbidden to prevent token spoofing.

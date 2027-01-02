@@ -97,10 +97,12 @@ class ShieldDBPKIMixin(ShieldDBCore):
             New public key metadata and the one-time admin token.
 
         Raises:
-            ShieldValidationError: If the project identifier is invalid.
+            ShieldValidationError: If the project identifier is invalid or the HMAC secret is empty.
             ShieldPKIError: If the project already exists.
         """
         _validate_project_id(project_id)
+        if hmac_secret == "":
+            raise ShieldValidationError("HMAC secret must not be empty")
         conn = self._conn()
         if fetch_one(conn, "SELECT project_id FROM project_keys WHERE project_id = ?", (project_id,)) is not None:
             conn.close()
@@ -307,8 +309,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
 
         Args:
             project_id (str): The identifier of the project.
-            hmac_secret: Replacement secret; a fresh URL-safe secret is generated
-                when this value is absent or empty.
+            hmac_secret: Replacement secret; ``None`` generates a fresh URL-safe secret.
 
         Returns:
             Replacement secret stored encrypted when a master key is configured.
@@ -317,7 +318,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
             ShieldValidationError: If a supplied secret fails ``validate_hmac_secret``.
             ShieldNotFoundError: If the project does not exist.
         """
-        if hmac_secret:
+        if hmac_secret is not None:
             validate_hmac_secret(hmac_secret)
         with closing(self._conn()) as conn, conn:
             if fetch_one(conn, "SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)) is None:
@@ -325,7 +326,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
 
             from contextunity.core.cli.mint import generate_hmac_secret
 
-            secret = hmac_secret if hmac_secret else generate_hmac_secret(urlsafe=True)
+            secret = hmac_secret if hmac_secret is not None else generate_hmac_secret(urlsafe=True)
             _ = conn.execute(
                 "UPDATE project_keys SET hmac_secret_encrypted = ? WHERE project_id = ?",
                 (self._encrypt_secret(secret), project_id),

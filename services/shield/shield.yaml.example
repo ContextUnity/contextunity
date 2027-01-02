@@ -1,28 +1,47 @@
 # =============================================================================
 # ContextShield - shield.yaml.example
 # =============================================================================
-# Place in .contextunity/shield.yml (project) or /etc/contextunity/shield.yml (system).
-# Values here OVERRIDE .env for non-secret settings.
-# SECRETS (master keys, encryption keys) MUST stay in .env or systemd-creds.
-# See: packages/core/src/contextunity/core/config/loader.py
+# Save as shield.yml. Shield loads the first file it finds:
+#   1. the path in CU_SHIELD_CONFIG_FILE
+#   2. shield.yml in the directory CU_CONFIG_DIR
+#      (in the working directory when CU_CONFIG_DIR is not set)
+#   3. /etc/contextunity/shield.yml
+# Environment variables and .env OVERRIDE the values in this file.
+# Shield does not start when this file has a setting that it does not know.
+# SECRETS (SHIELD_MASTER_KEY) MUST stay in .env or systemd-creds: Shield ignores
+# secret keys in this file.
 # =============================================================================
 
 # -- Logging ------------------------------------------------------------------
 log_level: INFO
+# log_json: false
 
 # -- gRPC Server --------------------------------------------------------------
+# host: 0.0.0.0
 # port: 50054
 # grpc_reuse_port: false
 
-# -- Shield-Specific ----------------------------------------------------------
-# db_path: data/shield.db
-# audit_log_path: /var/log/shield/audit.jsonl
+# -- Storage ------------------------------------------------------------------
+# shield_db_path: data/shield.db
+# sqlite (encrypted, persistent), or env (in memory, DEV_MODE only)
+# shield_secret_backend: sqlite
+
+# -- Encryption key versions --------------------------------------------------
+# Change the first two only after `contextshield rotate-purpose-key`.
+# shield_secret_store_key_version: 1
+# shield_session_material_key_version: 1
+# shield_trace_artifact_key_version: 1
 
 # -- AI Firewall --------------------------------------------------------------
-# firewall_enabled: true
-
-# -- Token Revocation ---------------------------------------------------------
-# revocation_key_prefix: "contextunity:revoked"
+# shield_scan_max_chars: 100000
+# LOW, MEDIUM, HIGH, or CRITICAL
+# shield_scan_block_severity: HIGH
 
 # -- TLS ----------------------------------------------------------------------
 # tls_enabled: false
+# tls_require_client_auth: true
+# tls_ca_cert: /path/to/ca.pem
+# tls_server_cert: /path/to/server.pem
+# tls_server_key: /path/to/server.key
+# tls_client_cert: /path/to/client.pem
+# tls_client_key: /path/to/client.key

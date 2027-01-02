@@ -122,12 +122,13 @@ async def test_put_secret_logs_value_length_but_no_value_fragment(
     )
     metadata = (("authorization", f"Bearer {bearer}"),)
     with caplog.at_level(logging.DEBUG, logger="contextunity.shield"):
-        await shield.put_secret_raw(
-            {"path": _PATH, "value": value, "tenant_id": _TENANT, "created_by": "ops"}, metadata
-        )
+        for call, field in ((shield.put_secret_raw, "value"), (shield.rotate_secret_raw, "new_value")):
+            await call({"path": _PATH, field: value, "tenant_id": _TENANT, "created_by": "supplied-actor"}, metadata)
 
-    assert f"PutSecret path={_PATH} tenant={_TENANT} by=ops value_len={len(value)}" in caplog.messages
+    assert f"PutSecret path={_PATH} tenant={_TENANT} value_len={len(value)}" in caplog.messages
     logged = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("contextunity.shield"))
+    assert f"Rotated secret '{_PATH}' to v2 (tenant={_TENANT})" in logged
+    assert "supplied-actor" not in logged
     assert not [value[i : i + 4] for i in range(len(value) - 3) if value[i : i + 4] in logged]
     stored = await shield.get_secret_raw({"path": _PATH, "tenant_id": _TENANT}, metadata)
     assert get_str(stored, "value") == value
