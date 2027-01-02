@@ -10,6 +10,8 @@ from contextunity.core.config import (
     ServiceConfigRegistry,
     load_service_config,
 )
+from contextunity.shield.exceptions import ShieldValidationError
+from contextunity.shield.key_derivation import KeyPurpose, validate_canonical_master_key
 from pydantic import ConfigDict, Field, ValidationInfo, field_validator
 
 
@@ -73,7 +75,22 @@ class ShieldConfig(ServiceConfig):
     )
     shield_master_key: str = Field(
         default="",
-        description="Fernet key for encrypting private keys at rest",
+        description="Root key from which every purpose key is derived; never used to encrypt directly",
+    )
+    shield_secret_store_key_version: int = Field(
+        default=1,
+        ge=1,
+        description="Key version of stored secret values; change it only with 'contextshield rotate-purpose-key'",
+    )
+    shield_session_material_key_version: int = Field(
+        default=1,
+        ge=1,
+        description="Key version of project signing keys and HMAC secrets; change it only with 'contextshield rotate-purpose-key'",
+    )
+    shield_trace_artifact_key_version: int = Field(
+        default=1,
+        ge=1,
+        description="Key version of trace artifacts; artifacts of another version are unreadable",
     )
     shield_audit_log_path: str = Field(
         default="",
@@ -97,15 +114,23 @@ class ShieldConfig(ServiceConfig):
     @field_validator("shield_master_key")
     @classmethod
     def validate_shield_master_key(cls, v: str, _info: ValidationInfo) -> str:
-        """Validate the Fernet master key during configuration loading."""
+        """Validate the master key during configuration loading."""
         if v:
-            from cryptography.fernet import Fernet
-
             try:
-                _ = Fernet(v.encode())
-            except (ValueError, TypeError) as exc:
-                raise ValueError(f"SHIELD_MASTER_KEY must be a urlsafe base64 32-byte Fernet key: {exc}") from exc
+                _ = validate_canonical_master_key(v)
+            except ShieldValidationError as exc:
+                raise ValueError(str(exc)) from exc
         return v
+
+    def key_version(self, purpose: KeyPurpose) -> int:
+        """Return the configured key version of an encryption purpose."""
+        match purpose:
+            case KeyPurpose.SECRET_STORE:
+                return self.shield_secret_store_key_version
+            case KeyPurpose.SESSION_MATERIAL:
+                return self.shield_session_material_key_version
+            case KeyPurpose.TRACE_ARTIFACT:
+                return self.shield_trace_artifact_key_version
 
 
 def load_config(config_path: str | None = None) -> ShieldConfig:
@@ -125,6 +150,9 @@ def load_config(config_path: str | None = None) -> ShieldConfig:
         "SHIELD_SECRET_ACL_PATH": "shield_secret_acl_path",
         "SHIELD_DB_PATH": "shield_db_path",
         "SHIELD_MASTER_KEY": "shield_master_key",
+        "SHIELD_SECRET_STORE_KEY_VERSION": "shield_secret_store_key_version",
+        "SHIELD_SESSION_MATERIAL_KEY_VERSION": "shield_session_material_key_version",
+        "SHIELD_TRACE_ARTIFACT_KEY_VERSION": "shield_trace_artifact_key_version",
         "SHIELD_AUDIT_LOG_PATH": "shield_audit_log_path",
     }
 

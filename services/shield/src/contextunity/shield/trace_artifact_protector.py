@@ -14,27 +14,31 @@ from contextunity.core.sdk.execution_trace_artifacts import (
 )
 from contextunity.core.signing.hmac import HmacBackend
 from contextunity.core.types import is_object_dict
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import InvalidToken
 
 from .exceptions import ShieldValidationError
-
-_KEY_EPOCH = "shield-master-v1"
+from .key_derivation import KeyPurpose, derive_purpose_digest_key, derive_purpose_fernet
 
 
 class TraceArtifactProtector:
     """Keep artifact encryption and keyed-digest authority inside Shield."""
 
-    def __init__(self, master_key: str) -> None:
+    def __init__(self, master_key: str, key_version: int = 1) -> None:
+        """Derive the trace-artifact cipher and digest keys of ``key_version``.
+
+        Raises:
+            ShieldValidationError: If the master key is empty or invalid, or the
+                key version is not positive.
+        """
         if not master_key:
             raise ShieldValidationError("trace artifact protection key is unavailable")
-        try:
-            self._fernet = Fernet(master_key.encode("ascii"))
-        except (TypeError, ValueError) as exc:
-            raise ShieldValidationError("trace artifact protection key is invalid") from exc
+        purpose = KeyPurpose.TRACE_ARTIFACT
+        self._key_epoch = f"shield-{purpose}-v{key_version}"
+        self._fernet = derive_purpose_fernet(master_key, purpose, key_version=key_version)
         self._digest_signer = HmacBackend(
             project_id="trace-artifact",
-            project_secret=master_key,
-            kid=_KEY_EPOCH,
+            project_secret=derive_purpose_digest_key(master_key, purpose, key_version=key_version),
+            kid=self._key_epoch,
         )
 
     def _digest(self, canonical: bytes) -> str:
@@ -62,7 +66,7 @@ class TraceArtifactProtector:
             ciphertext_b64=self._fernet.encrypt(canonical).decode("ascii"),
             content_digest=self._digest(canonical),
             algorithm="fernet-v1",
-            key_epoch=_KEY_EPOCH,
+            key_epoch=self._key_epoch,
         )
 
     def unprotect(
@@ -77,7 +81,7 @@ class TraceArtifactProtector:
             raise ShieldValidationError("trace artifact ciphertext is invalid") from exc
         if self._digest(canonical) != envelope.content_digest:
             raise ShieldValidationError("trace artifact content digest mismatch")
-        if envelope.key_epoch != _KEY_EPOCH:
+        if envelope.key_epoch != self._key_epoch:
             raise ShieldValidationError("trace artifact protection key epoch mismatch")
         decoded = json_loads(canonical)
         if not is_object_dict(decoded):

@@ -18,15 +18,17 @@ def create_secret_backend(
     db_path: str = "",
     master_key: str = "",
     dev_mode: bool = False,
+    secret_store_key_version: int = 1,
 ) -> SecretBackend:
     """Create a secret backend instance.
 
     Args:
         backend_type: SecretBackendType or string ("env", "sqlite", "postgres", "vault").
         db_path: SQLite database path (required for the "sqlite" backend).
-        master_key: Fernet master key for encrypting secrets at rest ("sqlite" backend).
+        master_key: Root key for encrypting secrets at rest ("sqlite" backend).
         dev_mode: Admits the in-memory "env" backend and plaintext "sqlite"
             storage for local development only.
+        secret_store_key_version: Secret-store key version ("sqlite" backend).
 
     Returns:
         SecretBackend instance
@@ -56,6 +58,7 @@ def create_secret_backend(
                 db_path or "data/shield.db",
                 master_key=master_key,
                 dev_mode=dev_mode,
+                key_version=secret_store_key_version,
             )
         case SecretBackendType.POSTGRES:
             raise NotImplementedError(

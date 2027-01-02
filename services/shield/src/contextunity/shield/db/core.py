@@ -9,6 +9,7 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.shield.db.sqlite_access import fetch_one, sql_bytes, sql_optional_text, sql_text
 from contextunity.shield.exceptions import ShieldValidationError
+from contextunity.shield.key_derivation import KeyPurpose, derive_purpose_fernet, validate_key_version
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, load_pem_private_key
@@ -22,28 +23,24 @@ class ShieldDBCore:
     _db_path: str
     _fernet: Fernet | None
 
-    def __init__(self, db_path: str, *, master_key: str = "", dev_mode: bool = False) -> None:
+    def __init__(self, db_path: str, *, master_key: str = "", dev_mode: bool = False, key_version: int = 1) -> None:
         """Open Shield PKI storage with a master key or explicit development mode.
 
         Args:
             db_path: SQLite database path; parent directories are created.
-            master_key: Fernet key for private-key encryption at rest.
+            master_key: Root key; rows are encrypted with its session-material key.
             dev_mode: Permit plaintext storage only when no master key is set.
+            key_version: Session-material key version of the stored rows.
 
         Raises:
-            ShieldValidationError: If ``master_key`` is not a valid Fernet key.
+            ShieldValidationError: If ``master_key`` or ``key_version`` is invalid.
             ConfigurationError: If no master key is set outside development mode.
         """
         self._db_path = db_path
         self._fernet = None
 
         if master_key:
-            try:
-                self._fernet = Fernet(master_key.encode())
-            except (ValueError, TypeError) as exc:
-                raise ShieldValidationError(
-                    f"SHIELD_MASTER_KEY is not a valid Fernet key (urlsafe base64, 32 bytes): {exc}"
-                ) from exc
+            self._fernet = derive_purpose_fernet(master_key, KeyPurpose.SESSION_MATERIAL, key_version=key_version)
             logger.info("ShieldDB: encryption enabled")
         else:
             if not dev_mode:
@@ -52,6 +49,7 @@ class ShieldDBCore:
                     "to store private keys unencrypted. Set SHIELD_MASTER_KEY or use "
                     "DEV_MODE=1 for local development."
                 )
+            validate_key_version(KeyPurpose.SESSION_MATERIAL, key_version)
             logger.warning("ShieldDB: no SHIELD_MASTER_KEY \u2014 private keys stored UNENCRYPTED")
 
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
@@ -200,7 +198,8 @@ class ShieldDBCore:
                 from contextunity.core.exceptions import ShieldDecryptionError
 
                 raise ShieldDecryptionError(
-                    "ShieldDB Decryption Failed: SHIELD_MASTER_KEY is invalid or the project key was encrypted with a different master key."
+                    "ShieldDB Decryption Failed: the master key or session-material key version does not match, or the "
+                    "project key predates purpose keys (run 'contextshield migrate-legacy-keys')."
                 ) from exc
         else:
             pem = encrypted
@@ -246,17 +245,6 @@ class ShieldDBCore:
                     "ShieldDB Decryption Failed: SHIELD_MASTER_KEY is invalid or secret was encrypted with a different master key."
                 ) from exc
         return encrypted
-
-    def _encrypt_string(self, text: str) -> str:
-        """Encrypt policy text when Fernet is configured.
-
-        Args:
-            text: Plaintext policy value.
-
-        Returns:
-            Fernet ciphertext, or unchanged text in development mode.
-        """
-        return self._fernet.encrypt(text.encode()).decode() if self._fernet else text
 
     def _decrypt_string(self, encrypted: str) -> str:
         """Decrypt Fernet-tagged policy text and preserve plaintext values.

@@ -16,6 +16,8 @@ never from argv, where other local users could see them in the process list.
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
+from contextlib import suppress
 from enum import Enum
 from pathlib import Path
 from typing import Annotated, NoReturn, TypedDict
@@ -23,7 +25,9 @@ from typing import Annotated, NoReturn, TypedDict
 import typer
 from contextunity.core import get_contextunit_logger
 from contextunity.core.types import is_object_list
+from contextunity.shield import admin
 from contextunity.shield.exceptions import ContextshieldError
+from contextunity.shield.key_derivation import KeyPurpose
 
 logger = get_contextunit_logger(__name__)
 
@@ -127,20 +131,19 @@ def _get_shield_db():
                 if not line or line.startswith("#") or "=" not in line:
                     continue
                 key, _, value = line.partition("=")
-                key = key.strip()
-                value = value.strip().strip("'\"")
                 # Don't overwrite already-set env vars (explicit env takes priority)
-                if key not in os.environ:
-                    os.environ[key] = value
+                _ = os.environ.setdefault(key.strip(), value.strip().strip("'\""))
 
     from contextunity.shield.config import load_shield_config
     from contextunity.shield.db import ShieldDB
 
     config = load_shield_config()
-    db_path = config.shield_db_path or "/opt/contextunity.shield/data/shield.db"
-    master_key = config.shield_master_key
-
-    return ShieldDB(db_path, master_key=master_key, dev_mode=config.dev_mode)
+    return ShieldDB(
+        config.shield_db_path or "/opt/contextunity.shield/data/shield.db",
+        master_key=config.shield_master_key,
+        dev_mode=config.dev_mode,
+        key_version=config.key_version(KeyPurpose.SESSION_MATERIAL),
+    )
 
 
 class _PolicyUpdateKwargs(TypedDict, total=False):
@@ -541,16 +544,34 @@ def project_list():
     print("-" * 60)
 
 
+def _change_keys(change: Callable[[], None], failure: str) -> None:
+    """Run a key operation; on failure print only ``failure``, never the cause, and exit with code 1."""
+    try:
+        change()
+    except admin.MasterKeyRotationError:
+        typer.echo(f"Error: {failure}", err=True)
+        raise typer.Exit(1)
+
+
 @app.command("rotate-master-key")
 def rotate_master_key():
     """Re-encrypt the Shield DB with a new SHIELD_MASTER_KEY."""
-    from contextunity.shield.admin import MasterKeyRotationError, rotate_master_key_db
+    _change_keys(admin.rotate_master_key_db, "master key rotation failed.")
 
-    try:
-        rotate_master_key_db()
-    except MasterKeyRotationError:
-        typer.echo("Error: master key rotation failed.", err=True)
-        raise typer.Exit(1)
+
+@app.command("rotate-purpose-key")
+def rotate_purpose_key(
+    purpose: Annotated[KeyPurpose, typer.Argument(help="'trace-artifact' is refused: Shield does not store it")],
+    to_version: Annotated[int, typer.Option(help="New key version, greater than the configured one")],
+):
+    """Re-encrypt one purpose under a new key version; others stay readable. Stop Shield first."""
+    _change_keys(lambda: admin.rotate_purpose_key_db(purpose, to_version=to_version), "purpose key rotation failed.")
+
+
+@app.command("migrate-legacy-keys")
+def migrate_legacy_keys():
+    """Re-encrypt values written directly with SHIELD_MASTER_KEY. Run once after the upgrade to purpose keys."""
+    _change_keys(admin.migrate_legacy_master_key_db, "legacy key migration failed.")
 
 
 @app.command("serve")
@@ -564,10 +585,8 @@ def serve(
 
     from contextunity.shield.service.server import serve as grpc_serve
 
-    try:
+    with suppress(KeyboardInterrupt):
         asyncio.run(grpc_serve(port=port))
-    except KeyboardInterrupt:
-        pass
 
 
 def main(argv: list[str] | None = None) -> None:

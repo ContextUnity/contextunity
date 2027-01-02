@@ -382,16 +382,18 @@ async def shield_grpc_addr_with_wrong_master_key(
     import sqlite3
 
     from contextunity.shield.config import SecretBackendType, ShieldConfig
+    from contextunity.shield.key_derivation import KeyPurpose, derive_purpose_fernet
     from cryptography.fernet import Fernet
 
     _ = shield_grpc_addr
     wrong_master_key = Fernet.generate_key().decode()
+    session_cipher = derive_purpose_fernet(wrong_master_key, KeyPurpose.SESSION_MATERIAL)
     # Preserve bootstrap authentication so IssueSessionToken reaches signing-key decryption.
     connection = sqlite3.connect(tmp_path / "shield-inproc.db")
     try:
         connection.execute(
             "UPDATE project_keys SET hmac_secret_encrypted = ? WHERE project_id = ?",
-            (Fernet(wrong_master_key.encode()).encrypt(b"test-secret-1234").decode(), "test-project"),
+            (session_cipher.encrypt(b"test-secret-1234").decode(), "test-project"),
         )
         connection.commit()
     finally:

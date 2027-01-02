@@ -1,169 +1,196 @@
 """contextunity.shield.admin — Administrative DB operations.
 
-Contains rotate_master_key_db for re-encrypting the Shield SQLite database
-when rotating SHIELD_MASTER_KEY. It re-encrypts project private keys, project
-HMAC secrets, and Fernet-backed SQLite secret values in one transaction.
+Re-encrypts the Shield SQLite database when a key changes: a new SHIELD_MASTER_KEY,
+a new version of one purpose key, or the one-time move from the undifferentiated
+master key to purpose keys. Each operation rewrites project private keys, project
+HMAC secrets, encrypted policy text, and SQLite secret values in one transaction.
 """
 
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Generator, Mapping
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 from contextunity.core.exceptions import ContextUnityError
+from contextunity.shield.config import ShieldConfig, load_shield_config
+from contextunity.shield.key_derivation import KeyPurpose, derive_purpose_fernet
+from cryptography.fernet import Fernet, InvalidToken
 
 
 class MasterKeyRotationError(ContextUnityError):
-    """Safe failure raised when master-key rotation cannot proceed."""
+    """Safe failure raised when a key rotation or migration cannot proceed."""
 
     code = "SHIELD_MASTER_KEY_ROTATION_FAILED"
     message = "Master key rotation failed."
 
 
+@dataclass(frozen=True)
+class _EncryptedColumn:
+    """One database column that holds Fernet ciphertext of a purpose."""
+
+    purpose: KeyPurpose
+    table: str
+    name: str
+    selected: str
+    stored_as: type[bytes] | type[str] = str
+
+
+_ENCRYPTED_COLUMNS = (
+    _EncryptedColumn(KeyPurpose.SESSION_MATERIAL, "project_keys", "private_key_encrypted", "TRUE", bytes),
+    _EncryptedColumn(
+        KeyPurpose.SESSION_MATERIAL, "project_keys", "hmac_secret_encrypted", "hmac_secret_encrypted IS NOT NULL"
+    ),
+    # Policies are plaintext JSON now; older rows can still hold Fernet text.
+    _EncryptedColumn(
+        KeyPurpose.SESSION_MATERIAL,
+        "project_policies",
+        "allowed_permissions",
+        "substr(allowed_permissions, 1, 6) = 'gAAAAA'",
+    ),
+    _EncryptedColumn(KeyPurpose.SECRET_STORE, "secrets", "value_encrypted", "encryption_backend = 'fernet'"),
+)
+
+
+@contextmanager
+def _safe_failure() -> Generator[None]:
+    """Turn expected failures into an error that carries no key or secret material."""
+    try:
+        yield
+    except (ContextUnityError, InvalidToken, sqlite3.Error, EOFError, OSError, ValueError) as exc:
+        raise MasterKeyRotationError from exc
+
+
+def _load_config() -> ShieldConfig:
+    try:
+        return load_shield_config()
+    except Exception as exc:
+        raise MasterKeyRotationError from exc
+
+
+def _database_ciphers(master_key: str, config: ShieldConfig) -> dict[KeyPurpose, Fernet]:
+    """Derive the configured cipher of every purpose stored in the Shield database."""
+    return {
+        purpose: derive_purpose_fernet(master_key, purpose, key_version=config.key_version(purpose))
+        for purpose in {column.purpose for column in _ENCRYPTED_COLUMNS}
+    }
+
+
+def _reencrypt_column(conn: sqlite3.Connection, column: _EncryptedColumn, old: Fernet, new: Fernet) -> int:
+    """Move the column's rows from ``old`` to ``new`` and return how many moved.
+
+    Rows that already authenticate under ``new`` stay as they are: a Shield that runs
+    with the new key before this operation writes such rows. Any other row fails.
+    """
+    moved = 0
+    rows = conn.execute(f"SELECT rowid, {column.name} FROM {column.table} WHERE {column.selected}").fetchall()
+    for row_id, stored in rows:
+        if not isinstance(stored, column.stored_as):
+            raise ValueError("unexpected storage type of an encrypted column")
+        try:
+            plaintext = old.decrypt(stored)
+        except InvalidToken:
+            _ = new.decrypt(stored)
+            continue
+        token = new.encrypt(plaintext)
+        update = conn.execute(
+            f"UPDATE {column.table} SET {column.name} = ? WHERE rowid = ?",
+            (token if column.stored_as is bytes else token.decode(), row_id),
+        )
+        if update.rowcount != 1:
+            raise ValueError("encrypted column update did not affect exactly one row")
+        moved += 1
+    return moved
+
+
+def _reencrypt_db(config: ShieldConfig, old: Mapping[KeyPurpose, Fernet], new: Mapping[KeyPurpose, Fernet]) -> None:
+    """Re-encrypt every row of the purposes in ``new`` in one immediate transaction.
+
+    At least one row must authenticate under its old key. Any failure rolls back
+    every row, and the write lock keeps concurrent writers out of the rewrite.
+    """
+    db_path = Path(config.shield_db_path or "/opt/contextunity.shield/data/shield.db")
+    if not db_path.is_file():
+        raise ValueError("Shield database does not exist")
+    moved = dict.fromkeys(new, 0)
+    with closing(sqlite3.connect(db_path)) as conn, conn:
+        _ = conn.execute("BEGIN IMMEDIATE")
+        tables = {name for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        for column in _ENCRYPTED_COLUMNS:
+            if column.purpose in new and column.table in tables:
+                moved[column.purpose] += _reencrypt_column(conn, column, old[column.purpose], new[column.purpose])
+        if not any(moved.values()):
+            raise ValueError("no encrypted data available to authenticate the old key")
+    counts = ", ".join(f"{count} {purpose}" for purpose, count in sorted(moved.items()))
+    print(f"✅ Successfully re-encrypted stored values: {counts}.")
+
+
+@_safe_failure()
 def rotate_master_key_db() -> None:
     """Re-encrypt the Shield DB with a new SHIELD_MASTER_KEY.
 
-    All encrypted values are read and rewritten in one immediate transaction so
-    concurrent writers cannot leave project or secret rows under mixed keys. At
-    least one encrypted row must authenticate the old key before rotation.
+    Purpose key versions stay as configured. Trace artifacts live outside this
+    database and stay bound to the old master key.
+
+    Raises:
+        MasterKeyRotationError: If a key is invalid, both keys are equal, no row
+            authenticates the old key, or a row cannot be rewritten.
     """
-    import base64
-    import binascii
     import getpass
 
     from contextunity.core.config import get_env
-    from contextunity.shield.config import load_shield_config
-    from cryptography.fernet import Fernet, InvalidToken
 
-    try:
-        config = load_shield_config()
-    except Exception as exc:
-        raise MasterKeyRotationError from exc
-    db_path = config.shield_db_path or "/opt/contextunity.shield/data/shield.db"
-
-    current_env_key = get_env("SHIELD_MASTER_KEY", config.shield_master_key)  # nosec
+    config = _load_config()
+    current_env_key = get_env("SHIELD_MASTER_KEY", config.shield_master_key) or ""  # nosec
     prompt_text = (
         "Enter current OLD SHIELD_MASTER_KEY (press Enter to use from .env): "
         if current_env_key
         else "Enter current OLD SHIELD_MASTER_KEY: "
     )
+    old_key = get_env("OLD_KEY") or getpass.getpass(prompt_text) or current_env_key  # nosec
+    new_key = get_env("NEW_KEY") or getpass.getpass("Enter NEW SHIELD_MASTER_KEY: ")  # nosec
+    if old_key == new_key:
+        raise ValueError("old and new master keys are equal")
 
-    try:
-        old_key = get_env("OLD_KEY") or getpass.getpass(prompt_text) or current_env_key  # nosec
-        new_key = get_env("NEW_KEY") or getpass.getpass("Enter NEW SHIELD_MASTER_KEY: ")  # nosec
-    except (EOFError, OSError) as exc:
-        raise MasterKeyRotationError from exc
-
-    if not old_key:
-        raise MasterKeyRotationError
-    if not new_key:
-        raise MasterKeyRotationError
-    try:
-        encoded_old_key = old_key.encode("ascii")
-        encoded_new_key = new_key.encode("ascii")
-        decoded_old_key = base64.b64decode(encoded_old_key, altchars=b"-_", validate=True)
-        decoded_new_key = base64.b64decode(encoded_new_key, altchars=b"-_", validate=True)
-        canonical_old_key = base64.urlsafe_b64encode(decoded_old_key)
-        canonical_new_key = base64.urlsafe_b64encode(decoded_new_key)
-        if (
-            len(decoded_old_key) != 32
-            or len(decoded_new_key) != 32
-            or canonical_old_key != encoded_old_key
-            or canonical_new_key != encoded_new_key
-        ):
-            raise ValueError("noncanonical master key")
-        old_fernet = Fernet(canonical_old_key)
-        new_fernet = Fernet(canonical_new_key)
-    except (binascii.Error, TypeError, UnicodeEncodeError, ValueError) as exc:
-        raise MasterKeyRotationError from exc
-
-    if canonical_old_key == canonical_new_key:
-        raise MasterKeyRotationError
-
-    if not Path(db_path).is_file():
-        raise MasterKeyRotationError
-
-    conn: sqlite3.Connection | None = None
-    project_count = 0
-    secret_count = 0
-    try:
-        conn = sqlite3.connect(db_path)
-        _ = conn.execute("BEGIN IMMEDIATE")
-
-        table_names: set[str] = set()
-        for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('project_keys', 'secrets')"
-        ):
-            table_name = row[0]
-            if not isinstance(table_name, str):
-                raise ValueError("invalid Shield table name")
-            table_names.add(table_name)
-
-        project_rows = []
-        if "project_keys" in table_names:
-            project_rows = conn.execute(
-                "SELECT project_id, private_key_encrypted, hmac_secret_encrypted FROM project_keys"
-            ).fetchall()
-
-        secret_rows = []
-        if "secrets" in table_names:
-            secret_rows = conn.execute(
-                "SELECT id, value_encrypted FROM secrets WHERE encryption_backend = 'fernet'"
-            ).fetchall()
-
-        if not project_rows and not secret_rows:
-            raise ValueError("no encrypted data available to authenticate old key")
-
-        for project_id, encrypted_private, encrypted_hmac in project_rows:
-            if not isinstance(project_id, str) or not isinstance(encrypted_private, bytes):
-                raise ValueError("invalid encrypted project material")
-            if encrypted_hmac is not None and not isinstance(encrypted_hmac, str):
-                raise ValueError("invalid encrypted project HMAC")
-
-            private_key = old_fernet.decrypt(encrypted_private)
-            new_private = new_fernet.encrypt(private_key)
-            new_hmac: str | None = None
-            if encrypted_hmac is not None:
-                hmac_secret = old_fernet.decrypt(encrypted_hmac.encode()).decode()
-                new_hmac = new_fernet.encrypt(hmac_secret.encode()).decode()
-
-            update_result = conn.execute(
-                "UPDATE project_keys SET private_key_encrypted = ?, hmac_secret_encrypted = ? WHERE project_id = ?",
-                (new_private, new_hmac, project_id),
-            )
-            if update_result.rowcount != 1:
-                raise ValueError("project key update did not affect exactly one row")
-            project_count += 1
-
-        for secret_id, encrypted_value in secret_rows:
-            if not isinstance(secret_id, int) or not isinstance(encrypted_value, str):
-                raise ValueError("invalid encrypted secret value")
-
-            secret_value = old_fernet.decrypt(encrypted_value.encode()).decode()
-            new_value = new_fernet.encrypt(secret_value.encode()).decode()
-            update_result = conn.execute("UPDATE secrets SET value_encrypted = ? WHERE id = ?", (new_value, secret_id))
-            if update_result.rowcount != 1:
-                raise ValueError("secret update did not affect exactly one row")
-            secret_count += 1
-
-        conn.commit()
-    except (sqlite3.Error, InvalidToken, UnicodeDecodeError, ValueError, TypeError) as exc:
-        if conn is not None:
-            try:
-                conn.rollback()
-            except sqlite3.Error:
-                pass
-        raise MasterKeyRotationError from exc
-    finally:
-        if conn is not None:
-            try:
-                conn.close()
-            except sqlite3.Error:
-                pass
-
-    print(f"✅ Successfully re-encrypted {project_count} project key records and {secret_count} secret records.")
+    _reencrypt_db(config, _database_ciphers(old_key, config), _database_ciphers(new_key, config))
     print("=====================================================")
     print("🔑 Update your infrastructure/ansible (vault_shield_master_key) with the NEW key!")
+
+
+@_safe_failure()
+def rotate_purpose_key_db(purpose: KeyPurpose, *, to_version: int) -> None:
+    """Re-encrypt one purpose from its configured key version to ``to_version``.
+
+    Raises:
+        MasterKeyRotationError: If ``to_version`` is not newer than the configured
+            version, the purpose has no rows in this database, or a row fails.
+    """
+    config = _load_config()
+    if to_version <= config.key_version(purpose):
+        raise ValueError("new key version must be greater than the configured one")
+    _reencrypt_db(
+        config,
+        _database_ciphers(config.shield_master_key, config),
+        {purpose: derive_purpose_fernet(config.shield_master_key, purpose, key_version=to_version)},
+    )
+    print(f"🔑 Set SHIELD_{purpose.name}_KEY_VERSION={to_version} before you start Shield again.")
+
+
+@_safe_failure()
+def migrate_legacy_master_key_db() -> None:
+    """Move rows encrypted directly with SHIELD_MASTER_KEY to the purpose keys.
+
+    This is the only code that reads such rows; stores reject them.
+
+    Raises:
+        MasterKeyRotationError: If no row is encrypted with the master key itself
+            (also after a completed migration) or a row matches neither key.
+    """
+    config = _load_config()
+    new = _database_ciphers(config.shield_master_key, config)
+    _reencrypt_db(config, dict.fromkeys(new, Fernet(config.shield_master_key)), new)
 
 
 class AdminClient:

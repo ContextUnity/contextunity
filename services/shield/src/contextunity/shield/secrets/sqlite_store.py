@@ -1,8 +1,9 @@
 """SqliteSecretStore — persistent, Fernet-encrypted secret backend.
 
-Reuses Shield's existing SQLite database (the same file as the PKI store) and the
-same ``SHIELD_MASTER_KEY`` Fernet policy: encryption is mandatory outside dev mode
-(fail-closed), plaintext is permitted only when ``dev_mode=True``.
+Reuses Shield's existing SQLite database (the same file as the PKI store). Values are
+encrypted with the secret-store key derived from ``SHIELD_MASTER_KEY``. Encryption is
+mandatory outside dev mode (fail-closed); plaintext is permitted only when
+``dev_mode=True``.
 
 This is the MVP backend from the Secrets Vault plan — it closes the gap where the
 only working backend was ``EnvSecretStore`` (in-memory, plaintext, lost on restart).
@@ -31,6 +32,7 @@ from contextunity.core.introspection import narrow_string_dict
 from contextunity.core.parsing import json_dumps, json_loads
 from contextunity.shield.db.sqlite_access import SqlRow, fetch_all, fetch_one, sql_int, sql_text
 from contextunity.shield.exceptions import ShieldValidationError
+from contextunity.shield.key_derivation import KeyPurpose, derive_purpose_fernet, validate_key_version
 from contextunity.shield.secrets.models import SecretMeta, SecretValue
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -40,21 +42,17 @@ logger = get_contextunit_logger(__name__)
 _BUSY_TIMEOUT_SECONDS = 5.0
 
 
-def _build_fernet(master_key: str, *, dev_mode: bool) -> Fernet | None:
-    """Build the Fernet used for secret encryption, mirroring ShieldDBCore policy."""
+def _build_fernet(master_key: str, *, dev_mode: bool, key_version: int) -> Fernet | None:
+    """Build the secret-store cipher, mirroring ShieldDBCore policy."""
     if master_key:
-        try:
-            return Fernet(master_key.encode())
-        except (ValueError, TypeError) as exc:
-            raise ShieldValidationError(
-                f"SHIELD_MASTER_KEY is not a valid Fernet key (urlsafe base64, 32 bytes): {exc}"
-            ) from exc
+        return derive_purpose_fernet(master_key, KeyPurpose.SECRET_STORE, key_version=key_version)
     if not dev_mode:
         raise ConfigurationError(
             "SHIELD_MASTER_KEY is required outside dev mode: SqliteSecretStore refuses "
             "to store secrets unencrypted. Set SHIELD_MASTER_KEY or use DEV_MODE=1 for "
             "local development."
         )
+    validate_key_version(KeyPurpose.SECRET_STORE, key_version)
     logger.warning("SqliteSecretStore: no SHIELD_MASTER_KEY — secrets stored UNENCRYPTED (dev mode)")
     return None
 
@@ -86,20 +84,21 @@ class SqliteSecretStore:
     """SQLite-backed secret store with Fernet encryption at rest.
 
     - Persists secrets across process restarts.
-    - Encrypted at rest with ``SHIELD_MASTER_KEY`` (fail-closed outside dev mode).
+    - Encrypted at rest with the secret-store purpose key (fail-closed outside dev mode).
     - Per-(path, tenant) monotonic versioning; soft-delete only.
     """
 
-    def __init__(self, db_path: str, *, master_key: str = "", dev_mode: bool = False) -> None:
+    def __init__(self, db_path: str, *, master_key: str = "", dev_mode: bool = False, key_version: int = 1) -> None:
         """Initialize the store and ensure its schema exists.
 
         Args:
             db_path: Path to the SQLite database (shared with the PKI store).
-            master_key: Fernet key for encrypting secret values at rest.
+            master_key: Root key; values are encrypted with its secret-store key.
             dev_mode: Allow plaintext storage for local dev only.
+            key_version: Secret-store key version of the stored values.
         """
         self._db_path = db_path
-        self._fernet = _build_fernet(master_key, dev_mode=dev_mode)
+        self._fernet = _build_fernet(master_key, dev_mode=dev_mode, key_version=key_version)
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
         logger.info("SqliteSecretStore initialized (encrypted=%s, db=%s)", self._fernet is not None, db_path)
@@ -164,7 +163,8 @@ class SqliteSecretStore:
             from contextunity.core.exceptions import ShieldDecryptionError
 
             raise ShieldDecryptionError(
-                "SqliteSecretStore: decryption failed — SHIELD_MASTER_KEY is invalid or was rotated."
+                "SqliteSecretStore: decryption failed — the master key or secret-store key version does not match, "
+                "or the value predates purpose keys (run 'contextshield migrate-legacy-keys')."
             ) from exc
 
     def _meta_from_row(self, row: SqlRow) -> SecretMeta:
