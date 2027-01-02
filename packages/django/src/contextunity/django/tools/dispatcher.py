@@ -3,20 +3,135 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Mapping
+import json
+from collections.abc import Callable, Mapping
+from typing import ClassVar, Self
 
-from asgiref.sync import async_to_sync
-from contextunity.core.narrowing import await_object
+from asgiref.sync import async_to_sync, sync_to_async
+from contextunity.core.narrowing import await_object, object_attr
+from contextunity.core.parsing import json_loads
 from contextunity.core.sdk.streaming.bidi import FederatedToolCallContext
-from contextunity.core.types import is_object_dict
+from contextunity.core.types import is_json_dict, is_object_dict, is_object_list, is_object_mapping
+from pydantic import BaseModel, ConfigDict, StrictStr, ValidationError, field_validator
 
 from .registry import RegisteredTool, ToolRegistry
 
 
+def _materialize_mapping(node: Mapping[object, object] | dict[str, object], active: set[int]) -> dict[str, object]:
+    """Copy the actual entries of ``node``, read once; ``active`` holds the ids of the open containers."""
+    result: dict[str, object] = {}
+    # The unbound method ignores subclass overrides; ``list`` takes all entries in one step
+    for key, item in list(dict[str, object].items(node) if is_object_dict(node) else node.items()):
+        if type(key) is not str or key in result:
+            raise ValueError("Tool outcome keys must be unique plain strings")
+        result[key] = _materialize_json(item, active)
+    return result
+
+
+def _materialize_json(node: object, active: set[int]) -> object:
+    """Copy ``node`` into plain built-in JSON types; other types stay as they are for ``is_json_dict`` to reject."""
+    if node is None or isinstance(node, bool):
+        return node
+    if isinstance(node, str):
+        return str.__str__(node)
+    if isinstance(node, int):
+        return int.__int__(node)
+    if isinstance(node, float):
+        return float.__float__(node)
+    if not (is_object_dict(node) or is_object_list(node)):
+        return node
+    if id(node) in active:
+        raise ValueError("Tool outcome contains a reference cycle")
+    active.add(id(node))
+    try:
+        if isinstance(node, list):
+            return [_materialize_json(item, active) for item in list[object].copy(node)]
+        return _materialize_mapping(node, active)
+    finally:
+        active.discard(id(node))
+
+
+def _normalize_outcome_json(value: object) -> str:
+    """Encode an envelope or JSON object text as strict UTF-8 JSON; raise ``ValueError`` when it has none."""
+    try:
+        source = json_loads(str.__str__(value)) if isinstance(value, str) else value
+        if not is_object_mapping(source):
+            raise ValueError("Tool outcome must be a dict or JSON object string")
+        envelope = _materialize_mapping(source, {id(source)})
+        if not is_json_dict(envelope):
+            raise ValueError("Tool outcome payload is not valid JSON")
+        if not isinstance(envelope.get("ok"), bool):
+            raise ValueError("Tool outcome must include a boolean 'ok'")
+        encoded = json.dumps(envelope, ensure_ascii=False, allow_nan=False)
+        _ = json_loads(encoded)  # rejects lone surrogates and nesting too deep to decode again
+    except (RecursionError, ValidationError):
+        raise ValueError("Tool outcome payload is not valid JSON") from None
+    return encoded
+
+
+class ToolOutcome(BaseModel):
+    """Immutable tool result: one strict JSON object text from which ``ok`` and every copy are decoded."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    json_text: StrictStr
+
+    _normalize = field_validator("json_text", mode="before")(_normalize_outcome_json)
+
+    @classmethod
+    def from_envelope(cls, envelope: Mapping[str, object]) -> Self:
+        """Snapshot ``envelope``; raise ``ValidationError`` unless it is strict JSON with a boolean ``ok``."""
+        return cls.model_validate({"json_text": envelope})
+
+    @property
+    def ok(self) -> bool:
+        """The boolean ``ok`` of the envelope."""
+        return self.to_dict()["ok"] is True
+
+    def to_dict(self) -> dict[str, object]:
+        """Return the envelope as a fresh dict that shares nothing with this outcome."""
+        decoded = json_loads(self.json_text)
+        if not is_object_dict(decoded):
+            raise ValueError("Tool outcome must be a dict or JSON object string")
+        return decoded
+
+    def dump_json(self, *, indent: int | None = None) -> str:
+        """Return the envelope as strict JSON text."""
+        if indent is None:
+            return self.json_text
+        return json.dumps(self.to_dict(), ensure_ascii=False, indent=indent, allow_nan=False)
+
+
+def _validate_outcome(tool_name: str, raw: object) -> ToolOutcome:
+    """Snapshot a raw tool return; raise ``TypeError`` for a non-dict and ``ValueError`` for a bad envelope."""
+    if not is_object_dict(raw):
+        raise TypeError(f"Tool {tool_name!r} returned {type(raw).__name__}, expected dict[str, object]")
+    try:
+        return ToolOutcome.from_envelope(raw)
+    except ValidationError as exc:
+        reason = exc.errors()[0]["msg"]
+        raise ValueError(f"Tool {tool_name!r} returned an invalid JSON outcome: {reason}") from None
+
+
 class ToolDispatcher:
-    """Validate arguments and invoke registered federated tools sync or async."""
+    """Validate arguments and invoke registered federated tools sync or async.
+
+    Only stateless toolkits (``stateful=False``) are supported. The ``stateful=True`` contract relies on a mutable
+    ``self.ctx`` of one shared instance, and the dispatcher never writes call context onto a shared instance, so
+    the constructor fails closed with ``ValueError``. Each call creates its own toolkit instance with ``self.ctx``
+    bound, and passes ``ctx`` when the tool declares it. Async dispatch runs sync tools off the event loop through
+    thread-sensitive ``sync_to_async``; sync dispatch runs them directly. Calls overlap without restriction, and
+    no call sees the context of another.
+    """
 
     def __init__(self, registry: ToolRegistry) -> None:
+        for spec in registry.list_specs():
+            toolkit_cls = registry.get_entry(spec.name).toolkit_cls
+            if object_attr(toolkit_cls, "_stateful") is True:
+                raise ValueError(
+                    f"ToolDispatcher does not support stateful=True toolkit {toolkit_cls.__name__!r}; "
+                    + "use a stateless FederatedToolkit (stateful=False)"
+                )
         self._registry = registry
 
     @property
@@ -30,6 +145,54 @@ class ToolDispatcher:
         validated = entry.input_model.model_validate(dict(arguments))
         return {field_name: getattr(validated, field_name) for field_name in entry.input_model.model_fields}
 
+    def _bind_call(
+        self, tool_name: str, context: FederatedToolCallContext, arguments: Mapping[str, object] | None
+    ) -> tuple[Callable[[], object], bool]:
+        """Return the unwrapped tool call and whether the tool is ``async def``."""
+        entry = self._registry.get_entry(tool_name)
+        implementation = entry.definition.implementation
+        if implementation is None:
+            raise TypeError(f"Tool {tool_name!r} has no implementation to invoke")
+        call_args = self._prepare_arguments(entry, {} if arguments is None else arguments)
+        if "ctx" in call_args:
+            raise TypeError(f"Tool {tool_name!r} argument 'ctx' is reserved for the caller context")
+        if "ctx" in inspect.signature(implementation).parameters:
+            call_args["ctx"] = context
+
+        def call() -> object:
+            instance = entry.toolkit_cls()
+            setattr(instance, "ctx", context)  # ``ctx`` is typed as a writable protocol, the context is frozen
+            return implementation(instance, **call_args)
+
+        return call, inspect.iscoroutinefunction(implementation)
+
+    async def invoke_outcome_async(
+        self,
+        tool_name: str,
+        *,
+        context: FederatedToolCallContext,
+        arguments: Mapping[str, object] | None = None,
+    ) -> ToolOutcome:
+        """Invoke a tool and return its validated outcome, running sync tools off the event loop.
+
+        Raises ``KeyError`` for an unknown tool, ``ValidationError`` for arguments its input model
+        rejects, ``TypeError`` for a non-dict return, and ``ValueError`` for an invalid JSON envelope.
+        """
+        call, is_async = self._bind_call(tool_name, context, arguments)
+        raw = call() if is_async else await sync_to_async(call, thread_sensitive=True)()
+        return _validate_outcome(tool_name, await await_object(raw))
+
+    def invoke_outcome_sync(
+        self,
+        tool_name: str,
+        *,
+        context: FederatedToolCallContext,
+        arguments: Mapping[str, object] | None = None,
+    ) -> ToolOutcome:
+        """Like ``invoke_outcome_async`` from sync code; only awaitable results enter an event loop."""
+        raw = self._bind_call(tool_name, context, arguments)[0]()
+        return _validate_outcome(tool_name, async_to_sync(await_object)(raw) if inspect.isawaitable(raw) else raw)
+
     async def invoke_async(
         self,
         tool_name: str,
@@ -37,14 +200,8 @@ class ToolDispatcher:
         context: FederatedToolCallContext,
         arguments: Mapping[str, object] | None = None,
     ) -> dict[str, object]:
-        """Invoke a registered tool asynchronously and return its dict envelope."""
-        entry = self._registry.get_entry(tool_name)
-        call_args = self._prepare_arguments(entry, {} if arguments is None else arguments)
-        raw_outcome: object = entry.definition.fn(**call_args, ctx=context)
-        raw = await await_object(raw_outcome) if inspect.isawaitable(raw_outcome) else raw_outcome
-        if not is_object_dict(raw):
-            raise TypeError(f"Tool {tool_name!r} returned {type(raw).__name__}, expected dict[str, object]")
-        return raw
+        """Return a fresh dict envelope from ``invoke_outcome_async``."""
+        return (await self.invoke_outcome_async(tool_name, context=context, arguments=arguments)).to_dict()
 
     def invoke_sync(
         self,
@@ -53,8 +210,8 @@ class ToolDispatcher:
         context: FederatedToolCallContext,
         arguments: Mapping[str, object] | None = None,
     ) -> dict[str, object]:
-        """Invoke a registered tool synchronously via ``asgiref.sync.async_to_sync``."""
-        return async_to_sync(self.invoke_async)(tool_name, context=context, arguments=arguments)
+        """Return a fresh dict envelope from ``invoke_outcome_sync``."""
+        return self.invoke_outcome_sync(tool_name, context=context, arguments=arguments).to_dict()
 
 
-__all__ = ["ToolDispatcher"]
+__all__ = ["ToolDispatcher", "ToolOutcome"]

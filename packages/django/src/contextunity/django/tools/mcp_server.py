@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import sys
 from collections.abc import Callable, Mapping
@@ -27,14 +28,17 @@ from contextunity.core.types import is_json_value, is_object_dict
 from pydantic import ValidationError
 
 from .auth import check_mcp_post, is_mcp_request_authorized_sync
-from .dispatcher import ToolDispatcher
+from .dispatcher import ToolDispatcher, ToolOutcome
 from .registry import ToolRegistry
+
+logger = logging.getLogger("contextunity.django.tools.mcp_server")
 
 MCP_PROTOCOL_VERSION = "2025-03-26"
 _JSONRPC_PARSE_ERROR = -32700
 _JSONRPC_INVALID_REQUEST = -32600
 _JSONRPC_METHOD_NOT_FOUND = -32601
 _JSONRPC_INVALID_PARAMS = -32602
+_JSONRPC_INTERNAL_ERROR = -32603
 
 type JsonRpcId = str | int | float | None
 
@@ -81,19 +85,19 @@ def _parse_call_params(
     return _jsonrpc_error(msg_id, _JSONRPC_INVALID_PARAMS, f"{label} params.arguments must be an object.")
 
 
-def _format_tool_result(msg_id: JsonRpcId, envelope: dict[str, object]) -> dict[str, object]:
+def _format_tool_result(msg_id: JsonRpcId, outcome: ToolOutcome) -> dict[str, object]:
     return _jsonrpc_result(
         msg_id,
         {
-            "content": [{"type": "text", "text": json.dumps(envelope, ensure_ascii=False)}],
-            "structuredContent": envelope,
-            "isError": not bool(envelope.get("ok")),
+            "content": [{"type": "text", "text": outcome.json_text}],
+            "structuredContent": outcome.to_dict(),
+            "isError": not outcome.ok,
         },
     )
 
 
 async def _send_asgi_json(send: ASGISendCallable, status: int, payload: Mapping[str, object] | None) -> None:
-    body = b"" if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    body = b"" if payload is None else json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
     headers: list[tuple[bytes, bytes]] = [(b"content-length", str(len(body)).encode("ascii"))]
     if payload is not None:
         headers.insert(0, (b"content-type", b"application/json"))
@@ -267,10 +271,15 @@ class McpJsonRpcServer:
             return routed
         msg_id, name, arguments = routed
         try:
-            envelope = await self._dispatcher.invoke_async(name, context=self._build_context(name), arguments=arguments)
+            outcome = await self._dispatcher.invoke_outcome_async(
+                name, context=self._build_context(name), arguments=arguments
+            )
+            return _format_tool_result(msg_id, outcome)
         except (KeyError, ValidationError) as error:
             return _jsonrpc_error(msg_id, _JSONRPC_INVALID_PARAMS, str(error))
-        return _format_tool_result(msg_id, envelope)
+        except (TypeError, ValueError):
+            logger.exception("MCP tool %r failed", name)
+            return _jsonrpc_error(msg_id, _JSONRPC_INTERNAL_ERROR, "Internal error: tool call failed.")
 
     def _http_verifier(self, require_auth: bool) -> Callable[[str | None, str | None], bool] | None:
         if not require_auth:
@@ -288,7 +297,7 @@ class McpJsonRpcServer:
             parsed, err = _decode_jsonrpc_body(stripped)
             response = err if err is not None else self.handle_message(parsed) if parsed is not None else None
             if response is not None:
-                _ = stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
+                _ = stdout.write(json.dumps(response, ensure_ascii=False, allow_nan=False) + "\n")
                 stdout.flush()
 
     def make_http_server(
@@ -313,7 +322,7 @@ class McpJsonRpcServer:
                 return
 
             def _send_json(self, status: int, payload: Mapping[str, object]) -> None:
-                body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))

@@ -53,7 +53,9 @@ class Command(BaseCommand):
         call_p = subparsers.add_parser("call", help="Invoke a registered tool.")
         _ = call_p.add_argument("tool_name", help="Registered tool name.")
         input_group = call_p.add_mutually_exclusive_group()
-        _ = input_group.add_argument("--json", dest="json_text", default=None, help="JSON object args or '-' for stdin.")
+        _ = input_group.add_argument(
+            "--json", dest="json_text", default=None, help="JSON object args or '-' for stdin."
+        )
         _ = input_group.add_argument("--file", dest="file_path", default=None, help="Path to JSON object args file.")
         _ = call_p.add_argument("--format", dest="output_format", choices=("json", "table"), default="json")
         _ = call_p.add_argument("--tenant", default="", help="Caller tenant / project identifier.")
@@ -97,7 +99,7 @@ class Command(BaseCommand):
         ]
         output_format = "json" if options.get("as_json") is True else _as_str(options.get("output_format"), "table")
         if output_format == "json":
-            _ = self.stdout.write(json.dumps(rows, ensure_ascii=False, indent=2))
+            _ = self.stdout.write(json.dumps(rows, ensure_ascii=False, indent=2, allow_nan=False))
         else:
             _ = self.stdout.write(render_ascii_table(rows, columns=("name", "toolkit", "summary")))
 
@@ -114,7 +116,7 @@ class Command(BaseCommand):
             "parameters": list(spec.parameters),
             "inputSchema": spec.input_schema,
         }
-        _ = self.stdout.write(json.dumps(payload, ensure_ascii=False, indent=2))
+        _ = self.stdout.write(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False))
 
     def _handle_call(self, registry: ToolRegistry, options: dict[str, object]) -> None:
         tool_name = _as_str(options.get("tool_name"))
@@ -133,23 +135,24 @@ class Command(BaseCommand):
                 caller_tenant=tenant,
                 user_id=user,
             )
-            envelope = ToolDispatcher(registry).invoke_sync(tool_name, context=context, arguments=arguments)
+            outcome = ToolDispatcher(registry).invoke_outcome_sync(tool_name, context=context, arguments=arguments)
+            rendered = (
+                format_envelope_table(outcome.to_dict()) if output_format == "table" else outcome.dump_json(indent=2)
+            )
         except (KeyError, ValidationError, ValueError, OSError, json.JSONDecodeError, TypeError) as exc:
             raise CommandError(str(exc)) from exc
-        rendered = (
-            format_envelope_table(envelope)
-            if output_format == "table"
-            else json.dumps(envelope, ensure_ascii=False, indent=2)
-        )
         _ = self.stdout.write(rendered)
-        if envelope.get("ok") is False:
+        if not outcome.ok:
             raise CommandError(f"Tool {tool_name!r} returned ok=False")
 
     def _handle_mcp(self, registry: ToolRegistry, options: dict[str, object]) -> None:
         tenant = _as_str(options.get("tenant"))
         user = _as_str(options.get("user"))
         transport = _as_str(options.get("transport"), "stdio")
-        server = McpJsonRpcServer(registry, tenant=tenant, user_id=user)
+        try:
+            server = McpJsonRpcServer(registry, tenant=tenant, user_id=user)
+        except ValueError as exc:
+            raise CommandError(str(exc)) from exc
         if transport == "stdio":
             server.serve_stdio(stdin=sys.stdin, stdout=sys.stdout)
             return
