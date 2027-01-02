@@ -7,7 +7,7 @@ import json
 import threading
 import urllib.error
 import urllib.request
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from typing import TypeGuard
 
@@ -60,7 +60,7 @@ class _SampleToolkit(FederatedToolkit):
 def _make_server(
     *,
     with_hooks: bool = False,
-    auth_verifier: object = None,
+    auth_verifier: Callable[[str | None, str | None], bool] | None = None,
 ) -> McpJsonRpcServer:
     registry = ToolRegistry([_SampleToolkit])
     if with_hooks:
@@ -79,9 +79,7 @@ def _make_server(
                 else _raise_key(name)
             ),
         )
-    if callable(auth_verifier):
-        return McpJsonRpcServer(registry, tenant="tenant-x", user_id="user-1", auth_verifier=auth_verifier)  # type: ignore[arg-type]
-    return McpJsonRpcServer(registry, tenant="tenant-x", user_id="user-1")
+    return McpJsonRpcServer(registry, tenant="tenant-x", user_id="user-1", auth_verifier=auth_verifier)
 
 
 def _raise_key(key: str) -> dict[str, object]:
@@ -103,7 +101,8 @@ def _running_http(server: McpJsonRpcServer, *, require_auth: bool = True) -> Gen
 
 
 def _http_post(url: str, body: bytes, headers: Mapping[str, str] | None = None) -> tuple[int, str]:
-    req = urllib.request.Request(url, data=body, method="POST", headers=dict(headers or {}))
+    sent = {"Content-Type": "application/json", **(headers or {})}
+    req = urllib.request.Request(url, data=body, method="POST", headers=sent)
     try:
         with urllib.request.urlopen(req, timeout=5) as resp:
             return resp.status, resp.read().decode("utf-8")
@@ -129,7 +128,7 @@ async def _asgi_call(
         "raw_path": path.encode("ascii"),
         "root_path": "",
         "query_string": b"",
-        "headers": headers or [],
+        "headers": [(b"host", b"127.0.0.1"), (b"content-type", b"application/json"), *(headers or [])],
         "client": ("127.0.0.1", 0),
         "server": ("127.0.0.1", 80),
         "state": {},
@@ -189,11 +188,15 @@ def test_stdio_lifecycle_and_tool_call_envelopes() -> None:
         ),
         json.dumps({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "always_fail"}}),
         "{not-json",
+        '{"jsonrpc": "2.0", "id": 1e999, "method": "ping"}',
+        "\udcff",
+        json.dumps({"jsonrpc": "2.0", "id": 6, "method": "ping"}),
     ]
     stdout = io.StringIO()
-    server.serve_stdio(io.StringIO("\n".join(lines) + "\n"), stdout)
+    stdin = io.TextIOWrapper(io.BytesIO("\n".join(lines).encode("utf-8", "surrogateescape")), encoding="utf-8")
+    server.serve_stdio(stdin, stdout)
     responses = [json.loads(line) for line in stdout.getvalue().splitlines()]
-    assert len(responses) == 6
+    assert [response["id"] for response in responses] == [1, 2, 3, 4, 5, None, None, None, 6]
 
     init_res = _extract_result(responses[0])
     assert init_res["protocolVersion"] == MCP_PROTOCOL_VERSION
@@ -216,7 +219,8 @@ def test_stdio_lifecycle_and_tool_call_envelopes() -> None:
     assert err_res["isError"] is True
     assert err_res["structuredContent"] == {"ok": False, "error": "boom", "tenant": "tenant-x"}
 
-    assert _extract_error_code(responses[5]) == -32700
+    assert [_extract_error_code(response) for response in responses[5:8]] == [-32700, -32700, -32700]
+    assert responses[8] == {"jsonrpc": "2.0", "id": 6, "result": {}}
 
 
 @pytest.mark.parametrize(
@@ -224,6 +228,7 @@ def test_stdio_lifecycle_and_tool_call_envelopes() -> None:
     [
         ({"jsonrpc": "1.0", "id": 1, "method": "ping"}, -32600),
         ({"jsonrpc": "2.0", "id": 1, "method": ""}, -32600),
+        ({"jsonrpc": "2.0", "id": float("inf"), "method": "ping"}, -32600),
         ({"jsonrpc": "2.0", "id": 1, "method": "no/such"}, -32601),
         ({"jsonrpc": "2.0", "id": 1, "method": "resources/list"}, -32601),
         ({"jsonrpc": "2.0", "id": 1, "method": "prompts/list"}, -32601),
@@ -248,6 +253,7 @@ def test_handle_message_error_codes(raw: dict[str, object], expected_code: int) 
     response = _make_server().handle_message(raw)
     assert response is not None
     assert _extract_error_code(response) == expected_code
+    assert response["id"] == (1 if raw["id"] == 1 else None)
 
 
 def test_optional_resources_and_prompts_hooks() -> None:
@@ -287,6 +293,8 @@ class _StubUser:
     [
         (None, None, False),
         ("Bearer wrong-secret", None, False),
+        ("Bearer wrong-secret", "staff-active", False),
+        ("Bearer \xe9", None, False),
         ("Bearer django-secret-key", None, False),
         ("Token django-secret-key", None, False),
         ("Bearer valid-mcp-secret", None, True),
@@ -329,13 +337,13 @@ async def test_auth_matrix_sync_and_async(
     monkeypatch.setattr(django_auth, "get_user", _fake_get_user)
     monkeypatch.setattr(django_sessions, "SessionStore", _FakeSessionStore)
 
-    with override_settings(SECRET_KEY="django-secret-key", CU_PROJECT_SECRET="valid-mcp-secret"):
+    with override_settings(SECRET_KEY="django-secret-key", CU_DJANGO_MCP_BEARER="valid-mcp-secret"):
         assert is_mcp_request_authorized_sync(session_key, auth_header) is expected
         assert await is_mcp_request_authorized(session_key, auth_header) is expected
 
 
-def test_bearer_rejects_secret_key_even_when_project_secret_matches() -> None:
-    with override_settings(SECRET_KEY="same-secret", CU_PROJECT_SECRET="same-secret"):
+def test_bearer_rejects_secret_key_even_when_mcp_bearer_matches() -> None:
+    with override_settings(SECRET_KEY="same-secret", CU_DJANGO_MCP_BEARER="same-secret"):
         assert is_valid_bearer_token("Bearer same-secret") is False
 
 
@@ -345,10 +353,12 @@ async def test_http_and_asgi_transports_auth_and_status_codes() -> None:
     ping_body = json.dumps({"jsonrpc": "2.0", "id": 7, "method": "ping"}).encode("utf-8")
     notify_body = json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode("utf-8")
 
-    with override_settings(SECRET_KEY="django-secret-key", CU_PROJECT_SECRET="valid-mcp-secret"):
+    with override_settings(SECRET_KEY="django-secret-key", CU_DJANGO_MCP_BEARER="valid-mcp-secret"):
         with _running_http(server, require_auth=True) as base_url:
             with urllib.request.urlopen(f"{base_url}/health", timeout=5) as health_resp:
                 assert health_resp.status == 200
+            with pytest.raises(urllib.error.HTTPError, match="405"):
+                urllib.request.urlopen(f"{base_url}/mcp", timeout=5)
             status_401, _ = _http_post(f"{base_url}/mcp", ping_body)
             assert status_401 == 401
             status_secret, _ = _http_post(f"{base_url}/mcp", ping_body, {"Authorization": "Bearer django-secret-key"})

@@ -74,7 +74,7 @@ Commerce, and host Django projects (such as `traverse-pim` or `pegasus`).
 | `ToolRegistry`, `ToolSpec`, `RegisteredTool`, `bind_input` | `tools.registry` | Instance-scoped discovery, Pydantic/signature JSON Schema derivation, duplicate fail-closed |
 | `ToolDispatcher` | `tools.dispatcher` | Sync/async tool execution with `FederatedToolCallContext` |
 | `McpJsonRpcServer`, `MCP_PROTOCOL_VERSION` | `tools.mcp_server` | Stdio, `ThreadingHTTPServer`, and pure ASGI 3 MCP server (`resources`/`prompts` hooks) |
-| `is_valid_bearer_token`, `is_mcp_request_authorized`, `is_mcp_request_authorized_sync`, `is_staff_session_authorized`, `is_staff_session_authorized_sync`, `extract_cookie_value`, `session_cookie_name` | `tools.auth` | `CU_PROJECT_SECRET` Bearer/Token and active staff/superuser session auth |
+| `is_valid_bearer_token`, `is_mcp_request_authorized`, `is_mcp_request_authorized_sync`, `is_staff_session_authorized`, `is_staff_session_authorized_sync`, `extract_cookie_value`, `session_cookie_name` | `tools.auth` | `CU_DJANGO_MCP_BEARER` Bearer/Token and staff/superuser session credential checks; request guards live in the MCP HTTP/ASGI transport |
 | `run_django_tools_cli`, `STANDARD_TOOL_SUBCOMMANDS`, `load_json_arguments`, `render_ascii_table`, `format_envelope_table` | `tools.cli` | Standalone host CLI wrapper and formatting helpers |
 
 ### Django Settings
@@ -96,9 +96,9 @@ CONTEXTUNITY_TOOLKITS = [
 # Optional dotted paths to skip during discovery
 CONTEXTUNITY_EXCLUDED_TOOLKITS = []
 
-# Dedicated MCP bearer token (falls back to CU_PROJECT_SECRET env var via get_env).
-# Django's settings.SECRET_KEY is explicitly rejected under all configurations.
-CU_PROJECT_SECRET = "..."
+# Dedicated MCP bearer token (falls back to the CU_DJANGO_MCP_BEARER env var).
+# A value equal to settings.SECRET_KEY is rejected; CU_PROJECT_SECRET is never read.
+CU_DJANGO_MCP_BEARER = "..."
 ```
 
 ### Authoring a Domain `FederatedToolkit`
@@ -162,13 +162,26 @@ def main() -> int:
 
 ### MCP Server & HTTP/ASGI Authentication
 
-HTTP and ASGI endpoints (`GET /health`, `POST <mount_path>`) enforce auth by
-default: callers must send either `Authorization: Bearer <CU_PROJECT_SECRET>` /
-`Authorization: Token <CU_PROJECT_SECRET>` (constant-time comparison;
-`settings.SECRET_KEY` is rejected) or an active authenticated Django
-staff/superuser session cookie. Unauthenticated requests return `401`.
-Pass `auth_verifier=` to `McpJsonRpcServer` to plug in custom signed
-project-bound token verification.
+`GET /health` is unauthenticated and reports the server name and tool count.
+`POST <mount_path>` applies these checks in order before any tool runs:
+
+| Check | Requirement | Failure |
+|---|---|---|
+| Host | Actual `Host` in `ALLOWED_HOSTS`, or loopback when empty; `X-Forwarded-Host` is ignored | `403` |
+| Origin | `Origin` absent, same-origin, or in `CSRF_TRUSTED_ORIGINS`; `Sec-Fetch-Site` absent, `same-origin`, `same-site`, or `none` | `403` |
+| Content type | `Content-Type: application/json`, parameters allowed | `415` |
+| Credentials | `Authorization: Bearer <CU_DJANGO_MCP_BEARER>` (or `Token`), or an active staff/superuser session cookie (database-backed sessions) with an `X-CSRFToken` header matching the Django CSRF secret | `401`; `403` for CSRF |
+
+Repeated singleton guard headers (`Host`, `Sec-Fetch-Site`, `Origin`, `Content-Type`,
+`Authorization`, `CSRF_HEADER_NAME`, `Referer`, `SECURE_PROXY_SSL_HEADER`, or `X-Forwarded-Port`
+when `USE_X_FORWARDED_PORT=True`) fail closed at the check that reads them. The CSRF secret is the
+CSRF cookie, or the session entry when `CSRF_USE_SESSIONS=True`; `CSRF_HEADER_NAME` renames
+`X-CSRFToken`. Over HTTPS, a session-cookie request without `Origin` also needs a matching HTTPS
+`Referer` (`403`); bearer requests do not. A rejected `Authorization` header never falls back to
+the session cookie, and a verifier that raises yields `401`. `cu_tools mcp --no-auth` and
+`require_auth=False` serve loopback only: a non-loopback bind host is a startup error, and the
+ASGI app answers `403` to non-loopback clients. Pass `auth_verifier=` to `McpJsonRpcServer` to
+plug in signed project-bound token verification; the other checks still apply.
 
 ```python
 from contextunity.django import McpJsonRpcServer, ToolRegistry

@@ -7,6 +7,7 @@ import sys
 from typing import override
 from uuid import uuid4
 
+from contextunity.core.operator_credentials import is_loopback_host
 from contextunity.core.sdk.streaming.bidi import FederatedToolCallContext
 from contextunity.django.tools.cli import format_envelope_table, load_json_arguments, render_ascii_table
 from contextunity.django.tools.dispatcher import ToolDispatcher
@@ -65,7 +66,7 @@ class Command(BaseCommand):
         _ = mcp_p.add_argument("--mount-path", default="/mcp")
         _ = mcp_p.add_argument("--tenant", default="")
         _ = mcp_p.add_argument("--user", default="")
-        _ = mcp_p.add_argument("--no-auth", action="store_true", help="Disable HTTP auth checks.")
+        _ = mcp_p.add_argument("--no-auth", action="store_true", help="Disable HTTP auth (loopback --host only).")
 
     @override
     def handle(self, *args: object, **options: object) -> None:
@@ -157,6 +158,8 @@ class Command(BaseCommand):
         port = raw_port if isinstance(raw_port, int) else 8765
         mount_path = _as_str(options.get("mount_path"), "/mcp")
         require_auth = options.get("no_auth") is not True
+        if not require_auth and not is_loopback_host(host):
+            raise CommandError(f"--no-auth requires a loopback --host, got {host!r}.")
         httpd = server.make_http_server(host, port, require_auth=require_auth, mount_path=mount_path)
         _ = self.stderr.write(f"Serving MCP HTTP on http://{host}:{port}{mount_path}\n")
         try:

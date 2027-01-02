@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import math
 import sys
 from collections.abc import Callable, Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import TextIO, override
+from io import TextIOWrapper
+from typing import TextIO, TypeGuard, override
 from uuid import uuid4
 
 from asgiref.sync import async_to_sync, sync_to_async
@@ -18,16 +20,13 @@ from asgiref.typing import (
     HTTPResponseStartEvent,
     Scope,
 )
+from contextunity.core.operator_credentials import is_loopback_host
+from contextunity.core.parsing import json_loads
 from contextunity.core.sdk.streaming.bidi import FederatedToolCallContext
-from contextunity.core.types import is_object_dict
+from contextunity.core.types import is_json_value, is_object_dict
 from pydantic import ValidationError
 
-from .auth import (
-    extract_cookie_value,
-    is_mcp_request_authorized,
-    is_mcp_request_authorized_sync,
-    session_cookie_name,
-)
+from .auth import check_mcp_post, is_mcp_request_authorized_sync
 from .dispatcher import ToolDispatcher
 from .registry import ToolRegistry
 
@@ -36,31 +35,39 @@ _JSONRPC_PARSE_ERROR = -32700
 _JSONRPC_INVALID_REQUEST = -32600
 _JSONRPC_METHOD_NOT_FOUND = -32601
 _JSONRPC_INVALID_PARAMS = -32602
-_UNAUTHORIZED = {
-    "error": "Unauthorized MCP access.",
-    "detail": "Provide a valid Django session cookie or Authorization header.",
-}
+
+type JsonRpcId = str | int | float | None
 
 
-def _jsonrpc_result(msg_id: object, result: object) -> dict[str, object]:
+def _is_jsonrpc_id(value: object) -> TypeGuard[JsonRpcId]:
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return value is None or (isinstance(value, (str, int)) and not isinstance(value, bool))
+
+
+def _jsonrpc_result(msg_id: JsonRpcId, result: object) -> dict[str, object]:
     return {"jsonrpc": "2.0", "id": msg_id, "result": result}
 
 
-def _jsonrpc_error(msg_id: object, code: int, message: str) -> dict[str, object]:
+def _jsonrpc_error(msg_id: JsonRpcId, code: int, message: str) -> dict[str, object]:
     return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": code, "message": message}}
 
 
-def _decode_jsonrpc_body(raw_body: bytes) -> tuple[dict[str, object] | None, dict[str, object] | None]:
+def _decode_jsonrpc_body(raw_body: bytes | str) -> tuple[dict[str, object] | None, dict[str, object] | None]:
     try:
-        parsed: object = json.loads(raw_body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        return None, _jsonrpc_error(None, _JSONRPC_PARSE_ERROR, f"Parse error: {error}")
+        parsed = json_loads(raw_body)
+    except ValidationError:
+        return None, _jsonrpc_error(None, _JSONRPC_PARSE_ERROR, "Parse error: body is not valid JSON.")
+    if not is_json_value(parsed):
+        return None, _jsonrpc_error(None, _JSONRPC_PARSE_ERROR, "Parse error: numbers must be finite.")
     if not is_object_dict(parsed):
         return None, _jsonrpc_error(None, _JSONRPC_INVALID_REQUEST, "JSON-RPC message must be an object.")
     return parsed, None
 
 
-def _parse_call_params(msg_id: object, params: object, label: str) -> tuple[str, dict[str, object]] | dict[str, object]:
+def _parse_call_params(
+    msg_id: JsonRpcId, params: object, label: str
+) -> tuple[str, dict[str, object]] | dict[str, object]:
     if not is_object_dict(params):
         return _jsonrpc_error(msg_id, _JSONRPC_INVALID_PARAMS, f"{label} params must be an object.")
     name = params.get("name")
@@ -74,7 +81,7 @@ def _parse_call_params(msg_id: object, params: object, label: str) -> tuple[str,
     return _jsonrpc_error(msg_id, _JSONRPC_INVALID_PARAMS, f"{label} params.arguments must be an object.")
 
 
-def _format_tool_result(msg_id: object, envelope: dict[str, object]) -> dict[str, object]:
+def _format_tool_result(msg_id: JsonRpcId, envelope: dict[str, object]) -> dict[str, object]:
     return _jsonrpc_result(
         msg_id,
         {
@@ -83,13 +90,6 @@ def _format_tool_result(msg_id: object, envelope: dict[str, object]) -> dict[str
             "isError": not bool(envelope.get("ok")),
         },
     )
-
-
-def _asgi_header(scope: Scope, name: bytes) -> str | None:
-    for key, value in scope.get("headers", ()):
-        if key.lower() == name:
-            return value.decode("latin-1")
-    return None
 
 
 async def _send_asgi_json(send: ASGISendCallable, status: int, payload: Mapping[str, object] | None) -> None:
@@ -177,19 +177,22 @@ class McpJsonRpcServer:
             user_id=self.user_id,
         )
 
-    def _validate_envelope(self, raw: Mapping[str, object]) -> tuple[object, str] | dict[str, object] | None:
-        has_id = "id" in raw
-        msg_id: object = raw.get("id")
+    def _validate_envelope(self, raw: Mapping[str, object]) -> tuple[JsonRpcId, str] | dict[str, object] | None:
+        msg_id = raw.get("id")
+        if not _is_jsonrpc_id(msg_id):
+            return _jsonrpc_error(
+                None, _JSONRPC_INVALID_REQUEST, "Request id must be a string, finite number, or null."
+            )
         if raw.get("jsonrpc") != "2.0":
-            return _jsonrpc_error(msg_id if has_id else None, _JSONRPC_INVALID_REQUEST, "Invalid jsonrpc version.")
+            return _jsonrpc_error(msg_id, _JSONRPC_INVALID_REQUEST, "Invalid jsonrpc version.")
         method = raw.get("method")
         if not isinstance(method, str) or not method:
-            return _jsonrpc_error(msg_id if has_id else None, _JSONRPC_INVALID_REQUEST, "Missing or invalid method.")
-        if not has_id:
+            return _jsonrpc_error(msg_id, _JSONRPC_INVALID_REQUEST, "Missing or invalid method.")
+        if "id" not in raw:
             return None
         return msg_id, method
 
-    def _handle_resource_read(self, msg_id: object, params: object) -> dict[str, object]:
+    def _handle_resource_read(self, msg_id: JsonRpcId, params: object) -> dict[str, object]:
         if self._read_resource is None:
             return _jsonrpc_error(msg_id, _JSONRPC_METHOD_NOT_FOUND, "Method not found: resources/read")
         if not is_object_dict(params):
@@ -204,7 +207,7 @@ class McpJsonRpcServer:
         except KeyError as error:
             return _jsonrpc_error(msg_id, _JSONRPC_INVALID_PARAMS, str(error))
 
-    def _handle_prompt_get(self, msg_id: object, params: object) -> dict[str, object]:
+    def _handle_prompt_get(self, msg_id: JsonRpcId, params: object) -> dict[str, object]:
         if self._get_prompt is None:
             return _jsonrpc_error(msg_id, _JSONRPC_METHOD_NOT_FOUND, "Method not found: prompts/get")
         parsed = _parse_call_params(msg_id, params, "prompts/get")
@@ -215,7 +218,7 @@ class McpJsonRpcServer:
         except KeyError as error:
             return _jsonrpc_error(msg_id, _JSONRPC_INVALID_PARAMS, str(error))
 
-    def _handle_non_tool_method(self, msg_id: object, method: str, params: object) -> dict[str, object]:
+    def _handle_non_tool_method(self, msg_id: JsonRpcId, method: str, params: object) -> dict[str, object]:
         if method == "initialize":
             return _jsonrpc_result(
                 msg_id,
@@ -241,7 +244,7 @@ class McpJsonRpcServer:
 
     def _route_message(
         self, raw: Mapping[str, object]
-    ) -> tuple[object, str, dict[str, object]] | dict[str, object] | None:
+    ) -> tuple[JsonRpcId, str, dict[str, object]] | dict[str, object] | None:
         validated = self._validate_envelope(raw)
         if not isinstance(validated, tuple):
             return validated
@@ -269,23 +272,20 @@ class McpJsonRpcServer:
             return _jsonrpc_error(msg_id, _JSONRPC_INVALID_PARAMS, str(error))
         return _format_tool_result(msg_id, envelope)
 
-    def _is_authorized_sync(self, session_key: str | None, auth_header: str | None) -> bool:
-        if self._auth_verifier is not None:
-            return self._auth_verifier(session_key, auth_header)
-        return is_mcp_request_authorized_sync(session_key, auth_header)
-
-    async def _is_authorized_async(self, session_key: str | None, auth_header: str | None) -> bool:
-        if self._auth_verifier is not None:
-            return await sync_to_async(self._auth_verifier, thread_sensitive=True)(session_key, auth_header)
-        return await is_mcp_request_authorized(session_key, auth_header)
+    def _http_verifier(self, require_auth: bool) -> Callable[[str | None, str | None], bool] | None:
+        if not require_auth:
+            return None
+        return is_mcp_request_authorized_sync if self._auth_verifier is None else self._auth_verifier
 
     def serve_stdio(self, stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout) -> None:
         """Serve newline-delimited JSON-RPC 2.0 messages over stdio."""
+        if isinstance(stdin, TextIOWrapper):
+            stdin.reconfigure(errors="surrogateescape")  # undecodable bytes become parse errors, not a crash
         for line in stdin:
             stripped = line.strip()
             if not stripped:
                 continue
-            parsed, err = _decode_jsonrpc_body(stripped.encode("utf-8"))
+            parsed, err = _decode_jsonrpc_body(stripped)
             response = err if err is not None else self.handle_message(parsed) if parsed is not None else None
             if response is not None:
                 _ = stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
@@ -299,7 +299,12 @@ class McpJsonRpcServer:
         require_auth: bool = True,
         mount_path: str = "/mcp",
     ) -> ThreadingHTTPServer:
-        """Build a threaded Streamable HTTP server exposing ``GET /health`` and ``POST <mount_path>``."""
+        """Build a threaded Streamable HTTP server exposing ``GET /health`` and ``POST <mount_path>``.
+
+        Raises ``ValueError`` when ``require_auth=False`` is combined with a non-loopback ``host``.
+        """
+        if not require_auth and not is_loopback_host(host):
+            raise ValueError(f"require_auth=False needs a loopback host, got {host!r}.")
         mcp_server = self
 
         class _Handler(BaseHTTPRequestHandler):
@@ -316,8 +321,12 @@ class McpJsonRpcServer:
                 _ = self.wfile.write(body)
 
             def do_GET(self) -> None:
-                if self.path.split("?", 1)[0] == "/health":
+                route = self.path.split("?", 1)[0]
+                if route == "/health":
                     self._send_json(200, mcp_server._health_payload())
+                    return
+                if route == mount_path:
+                    self._send_json(405, {"ok": False, "error": "Method not allowed"})
                     return
                 self._send_json(404, {"ok": False, "error": "Not found"})
 
@@ -325,11 +334,17 @@ class McpJsonRpcServer:
                 if self.path.split("?", 1)[0] != mount_path:
                     self._send_json(404, {"ok": False, "error": "Not found"})
                     return
-                if require_auth:
-                    session_key = extract_cookie_value(self.headers.get("Cookie"), session_cookie_name())
-                    if not mcp_server._is_authorized_sync(session_key, self.headers.get("Authorization")):
-                        self._send_json(401, _UNAUTHORIZED)
-                        return
+                headers = [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in self.headers.items()]
+                rejection = check_mcp_post(
+                    headers,
+                    client_host=self.client_address[0],
+                    scheme="http",
+                    server=(host, httpd.server_port),
+                    auth_verifier=mcp_server._http_verifier(require_auth),
+                )
+                if rejection is not None:
+                    self._send_json(rejection.status, rejection.payload)
+                    return
                 try:
                     content_length = int(self.headers.get("Content-Length", "0"))
                 except ValueError:
@@ -347,7 +362,8 @@ class McpJsonRpcServer:
                     return
                 self._send_json(200, response)
 
-        return ThreadingHTTPServer((host, port), _Handler)
+        httpd = ThreadingHTTPServer((host, port), _Handler)
+        return httpd
 
     def as_asgi_app(self, *, require_auth: bool = True, mount_path: str = "/mcp") -> ASGI3Application:
         """Return a pure ASGI 3 application exposing ``GET /health`` and ``POST <mount_path>``."""
@@ -366,11 +382,17 @@ class McpJsonRpcServer:
             if method != "POST":
                 await _send_asgi_json(send, 405, {"ok": False, "error": "Method not allowed"})
                 return
-            if require_auth:
-                session_key = extract_cookie_value(_asgi_header(scope, b"cookie"), session_cookie_name())
-                if not await mcp_server._is_authorized_async(session_key, _asgi_header(scope, b"authorization")):
-                    await _send_asgi_json(send, 401, _UNAUTHORIZED)
-                    return
+            client = scope.get("client")
+            rejection = await sync_to_async(check_mcp_post, thread_sensitive=True)(
+                scope["headers"],
+                client_host=client[0] if client else None,
+                scheme=scope.get("scheme") or "http",
+                server=scope.get("server"),
+                auth_verifier=mcp_server._http_verifier(require_auth),
+            )
+            if rejection is not None:
+                await _send_asgi_json(send, rejection.status, rejection.payload)
+                return
             parsed, err = _decode_jsonrpc_body(await _read_asgi_body(receive))
             if err is not None or parsed is None:
                 await _send_asgi_json(
