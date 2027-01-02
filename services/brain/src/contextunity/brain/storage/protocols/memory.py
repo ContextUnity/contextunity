@@ -218,6 +218,8 @@ class MemoryStorageProtocol(Protocol):
         Every row is locked before its command is decided, so a receipt states
         what the write did: applied, replayed, conflicted with its fence, missing, or
         unreadable aging ledger. Only applied rows change. An empty batch performs no I/O.
+        Rewards wait for a row another writer holds. A batch of aging commands may skip it
+        instead and report a conflict with ``row=None``; the Synapse ages in a later cycle.
 
         Returns:
             One receipt per command, in command order.

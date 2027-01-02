@@ -94,7 +94,7 @@ class EngramProposalsMixin(EngramsMixin, ABC):
                     conn, tenant_id=tenant_id, user_id=user_id, subject=subject, record=record
                 )
                 _ = await self._verified_edge_rows(
-                    conn, tenant_id, subject, record, resolved=resolved
+                    conn, tenant_id, subject, record, resolved=resolved, receipts_optional=True
                 )
                 return record
             await self._reject_redacted_source_content(

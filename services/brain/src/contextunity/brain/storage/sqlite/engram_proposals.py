@@ -84,7 +84,9 @@ class EngramProposalsMixin(EngramsMixin):
                 resolved = self._validate_record_dependencies(
                     db, tenant_id=tenant_id, user_id=user_id, subject=subject, record=record
                 )
-                _ = self._verified_edge_rows(db, tenant_id, subject, record, resolved=resolved)
+                _ = self._verified_edge_rows(
+                    db, tenant_id, subject, record, resolved=resolved, receipts_optional=True
+                )
                 return record
             self._reject_redacted_source_content(
                 db, tenant_id=tenant_id, linked_cell_ids=proposal.linked_cell_ids

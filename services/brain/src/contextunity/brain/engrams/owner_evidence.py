@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Mapping, Sequence
+from dataclasses import replace
+from itertools import batched, groupby
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -12,6 +14,8 @@ from contextunity.core.engrams import (
     EngramEvidenceOwnerReceipt,
     EngramEvidenceRef,
     EngramEvidenceUuidRef,
+    EngramRecord,
+    engram_evidence_identity,
     requires_engram_owner_receipt,
 )
 from contextunity.core.parsing import json_dumps, json_loads
@@ -19,7 +23,10 @@ from contextunity.core.search_cells import SearchScope
 from contextunity.core.types import is_object_dict
 
 from contextunity.brain.core.exceptions import BrainValidationError
-from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
+from contextunity.brain.engrams.edge_evidence_receipts import (
+    EngramVerifiedSubject,
+    provenance_receipt,
+)
 from contextunity.brain.engrams.owner_evidence_artifacts import validate_artifact_owner_row
 from contextunity.brain.engrams.owner_evidence_models import (
     OwnerEvidenceRead,
@@ -37,6 +44,8 @@ _TRACE_COLUMNS = (
 )
 _OWNER_VISIBILITY = "private"
 _OWNER_SOURCE_VISIBILITY = "user"
+_MAX_UNION_READS = 250
+"""Lookups joined into one statement; SQLite accepts at most 500 compound SELECT terms."""
 
 
 def resolve_sqlite_owner_evidence(
@@ -111,6 +120,99 @@ async def resolve_postgres_owner_evidence(
             read = source.send(await fetch_all_normalized(conn, query, params))
     except StopIteration as result:
         return _owner_result(reference, result.value, user_id)
+
+
+def sqlite_current_owner_engrams(
+    db: sqlite3.Connection, *, subject: EngramVerifiedSubject, records: Sequence[EngramRecord]
+) -> frozenset[UUID]:
+    """Return the Engrams whose owner evidence is current in the caller's SQLite snapshot."""
+    source = _current_owner_engrams(subject=subject, records=records)
+    try:
+        reads = next(source)
+        while True:
+            query, params = _union_query(reads, postgres=False)
+            reads = source.send([dict(row) for row in db.execute(query, params).fetchall()])
+    except StopIteration as result:
+        return result.value
+
+
+async def postgres_current_owner_engrams(
+    conn: PgConnection, *, subject: EngramVerifiedSubject, records: Sequence[EngramRecord]
+) -> frozenset[UUID]:
+    """Return the Engrams whose owner evidence is current in the caller's PostgreSQL snapshot."""
+    from contextunity.brain.storage.postgres.store.helpers import fetch_all_normalized
+
+    source = _current_owner_engrams(subject=subject, records=records)
+    try:
+        reads = next(source)
+        while True:
+            query, params = _union_query(reads, postgres=True)
+            reads = source.send(await fetch_all_normalized(conn, query, params))
+    except StopIteration as result:
+        return result.value
+
+
+def _current_owner_engrams(
+    *, subject: EngramVerifiedSubject, records: Sequence[EngramRecord]
+) -> Generator[tuple[OwnerEvidenceRead, ...], list[dict[str, object]], frozenset[UUID]]:
+    """Re-resolve every cited owner once, sharing one statement per source table and step."""
+    tenant_id, user_id, project_id = subject.row_keys()
+    plans = {
+        engram_evidence_identity(reference): _resolve_plan(
+            reference=reference,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            project_id=project_id,
+            requested_scope=SearchScope(mode="tenant"),
+        )
+        for record in records
+        for reference in record.evidence_refs
+        if requires_engram_owner_receipt(reference)
+    }
+    pins: dict[tuple[str, ...], object] = {}
+    answers: dict[tuple[str, ...], list[dict[str, object]] | None] = dict.fromkeys(plans)
+    while answers:
+        reads: dict[tuple[str, ...], OwnerEvidenceRead] = {}
+        for identity, rows in answers.items():
+            plan = plans[identity]
+            try:
+                reads[identity] = next(plan) if rows is None else plan.send(rows)
+            except StopIteration as result:
+                pins[identity] = result.value
+            except BrainValidationError:
+                continue  # Only the Engrams citing this evidence are denied.
+        answers = {}
+        by_table = sorted(reads, key=lambda identity: reads[identity].table)
+        for _, group in groupby(by_table, key=lambda identity: reads[identity].table):
+            for identities in batched(group, _MAX_UNION_READS, strict=False):
+                found = yield tuple(reads[identity] for identity in identities)
+                for index, identity in enumerate(identities):
+                    answers[identity] = [
+                        {key: value for key, value in row.items() if key != "read_index"}
+                        for row in found
+                        if row["read_index"] == index
+                    ]
+    return frozenset(
+        record.engram_id for record in records if _owner_evidence_current(record, pins, user_id)
+    )
+
+
+def _owner_evidence_current(
+    record: EngramRecord, pins: Mapping[tuple[str, ...], object], user_id: str
+) -> bool:
+    """Require the resolved owner receipts to reproduce the persisted provenance exactly."""
+    references = tuple(filter(requires_engram_owner_receipt, record.evidence_refs))
+    if not references:
+        return True
+    try:
+        receipts = tuple(
+            _owner_result(reference, pins.get(engram_evidence_identity(reference)), user_id).receipt
+            for reference in references
+        )
+        current = provenance_receipt(record.provenance.dependencies, record.evidence_refs, receipts)
+    except BrainValidationError:
+        return False
+    return current == record.provenance
 
 
 def _assert_subject_and_reference(
@@ -282,11 +384,29 @@ def _owner_result(
 
 
 def _query(
-    read: OwnerEvidenceRead, *, postgres: bool, lock: bool = True
+    read: OwnerEvidenceRead, *, postgres: bool, lock: bool = True, suffix: str = ""
 ) -> tuple[str, dict[str, str]]:
-    predicates = [f"{key} = %({key})s" if postgres else f"{key} = :{key}" for key in read.keys]
+    predicates = [
+        f"{key} = %({key}{suffix})s" if postgres else f"{key} = :{key}{suffix}" for key in read.keys
+    ]
     query = f"SELECT {read.columns} FROM {read.table} WHERE {' AND '.join(predicates)}"
-    return query + (" FOR SHARE" if postgres and lock else ""), read.keys
+    return query + (" FOR SHARE" if postgres and lock else ""), {
+        f"{key}{suffix}": value for key, value in read.keys.items()
+    }
+
+
+def _union_query(
+    reads: tuple[OwnerEvidenceRead, ...], *, postgres: bool
+) -> tuple[str, dict[str, str]]:
+    """Join lock-free lookups of one table, numbering each row by the lookup it answers."""
+    queries: list[str] = []
+    params: dict[str, str] = {}
+    for index, read in enumerate(reads):
+        numbered = replace(read, columns=f"{index} AS read_index, {read.columns}")
+        query, keys = _query(numbered, postgres=postgres, lock=False, suffix=f"_{index}")
+        queries.append(query)
+        params.update(keys)
+    return " UNION ALL ".join(queries), params
 
 
 def _terminal_trace(
@@ -398,6 +518,8 @@ def _hash(value: object) -> str:
 
 __all__ = (
     "ResolvedEngramOwnerEvidence",
+    "postgres_current_owner_engrams",
     "resolve_postgres_owner_evidence",
     "resolve_sqlite_owner_evidence",
+    "sqlite_current_owner_engrams",
 )

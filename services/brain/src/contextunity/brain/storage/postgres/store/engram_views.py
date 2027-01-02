@@ -14,6 +14,7 @@ from psycopg.types.json import Jsonb
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.dependency_index import EngramResolvedDependencies
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
+from contextunity.brain.engrams.owner_evidence import postgres_current_owner_engrams
 from contextunity.brain.engrams.view import EngramViewGeneration, is_receipt_bound_view
 
 from ...engram_view_batch_sql import (
@@ -41,7 +42,10 @@ class EngramViewsMixin(EngramsMixin, ABC):
         scope: SearchScope,
         matches: Sequence[ResolveEngramsByEvidenceRefsMatch],
     ) -> tuple[EngramViewBatchItem, ...]:
-        """Read authorized current parents and valid views in two set-based selects."""
+        """Read authorized current parents and valid Views in two set-based selects.
+
+        Parents citing execution-owned evidence add a bounded set of owner lookups.
+        """
         session = EngramViewBatchSession[dict[str, object]].admit(
             subject=subject,
             tenant_id=tenant_id,
@@ -96,6 +100,9 @@ class EngramViewsMixin(EngramsMixin, ABC):
                 parameters,
             )
             session.stage_parents(rows, self._record_from_batch_row)
+            session.retain_parents(
+                await postgres_current_owner_engrams(conn, subject=subject, records=session.parents)
+            )
             view_rows: list[dict[str, object]] = []
             if session.parents:
                 predicates = " OR ".join(
@@ -304,19 +311,6 @@ class EngramViewsMixin(EngramsMixin, ABC):
         async with await self.tenant_connection(
             tenant_id, owner_user_id, repeatable_read=True
         ) as conn:
-            if subject is not None:
-                payloads = await self._receipt_payloads(conn, tenant_id, subject, parent)
-                try:
-                    resolved = await self._validate_record(
-                        conn,
-                        tenant_id=tenant_id,
-                        user_id=owner_user_id,
-                        subject=subject,
-                        record=parent,
-                        lock=False,
-                    )
-                except BrainValidationError:
-                    return None
             rows = await fetch_all_normalized(
                 conn,
                 engram_view_rows_sql(
@@ -334,6 +328,21 @@ class EngramViewsMixin(EngramsMixin, ABC):
                     "content_hash": expected_content_hash,
                 },
             )
+            if not rows:
+                return None  # A purged, archived, or View-less parent has no receipts to read.
+            if subject is not None:
+                payloads = await self._receipt_payloads(conn, tenant_id, subject, parent)
+                try:
+                    resolved = await self._validate_record(
+                        conn,
+                        tenant_id=tenant_id,
+                        user_id=owner_user_id,
+                        subject=subject,
+                        record=parent,
+                        lock=False,
+                    )
+                except BrainValidationError:
+                    return None
         view = self._hydrate_batch_view_rows(parent, rows)
         if view is None or subject is None:
             return view

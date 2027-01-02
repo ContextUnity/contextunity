@@ -103,7 +103,7 @@ Cross-tenant `admin:all` operations through a `contextunity shield` group (grant
 | `version`, `up`, `local`, `status`, `tui`, `contracts` | Local startup, health checks, secret-safe diagnostics, and typed command contracts | CLI + Core `ServiceHealthReader` |
 | `config`, `auth` | Config initialization and operator credential lifecycle | CLI + Shield |
 | `router`, `agent` | Manifest validation (`router validate`), model-pool inspection, registered graph execution (`agent run`), and trace inspection | Router + Brain |
-| `memory` | Canonical `BrainCell` search, `CellEdge` traversal, `BrainSynapse`, outcomes, retrieval explanations, and `BrainEngram` curation | Brain |
+| `memory` | Canonical `BrainCell` search, `CellEdge` traversal and curation, `BrainSynapse`, outcomes, retrieval explanations, and `BrainEngram` curation | Brain |
 | `debug`, `fault-spool` | Brain DebugCase inspection and read-only Router FaultSpool state | Brain + Router |
 | `forge` | Remote tenant status, traces, memory statistics, and conversation history through the SDK | Brain |
 | `tenant` | Tenant listing and per-tenant statistics | Brain |

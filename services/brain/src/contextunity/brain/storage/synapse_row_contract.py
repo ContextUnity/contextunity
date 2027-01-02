@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence, Set
 from datetime import datetime
 from enum import Enum
 from typing import Annotated, ClassVar, NamedTuple, NoReturn
@@ -317,7 +317,7 @@ class SynapseQWriteIntent(SynapseQChange):
 
 
 class SynapseQUpdateReceipt(FrozenSynapseModel):
-    """Authoritative disposition and the stored row, ``None`` when missing."""
+    """Authoritative disposition and the stored row, ``None`` when missing or held by a peer."""
 
     synapse_id: str
     disposition: SynapseQUpdateDisposition
@@ -397,11 +397,18 @@ def plan_synapse_q_updates(
     ids: Sequence[str],
     updates: Sequence[SynapseQUpdateCommand],
     rows: Iterable[Mapping[str, object]],
+    *,
+    skipped: Set[str] = frozenset(),
 ) -> list[SynapseQUpdatePlan]:
-    """Validate the locked rows, then decide every command in order."""
+    """Validate the locked rows, then decide every command in order.
+
+    An id in ``skipped`` without a locked row exists but is held by a peer: ``CONFLICT``.
+    """
     locked = {row["id"]: row for row in map(validate_synapse_lock_row, rows)}
     return [
-        prepare_synapse_q_update(synapse_id, command, locked.get(synapse_id))
+        SynapseQUpdatePlan(synapse_id, SynapseQUpdateDisposition.CONFLICT)
+        if synapse_id in skipped and synapse_id not in locked
+        else prepare_synapse_q_update(synapse_id, command, locked.get(synapse_id))
         for synapse_id, command in zip(ids, updates, strict=True)
     ]
 

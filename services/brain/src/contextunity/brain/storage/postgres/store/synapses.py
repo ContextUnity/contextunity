@@ -21,6 +21,8 @@ from contextunity.brain.storage.synapse_row_contract import (
     SYNAPSE_UPDATE_FIELDS,
     SynapseQIdempotencyLedger,
     SynapseQUpdateCommand,
+    SynapseQUpdateDisposition,
+    SynapseQUpdatePlan,
     SynapseQUpdateReceipt,
     plan_synapse_q_updates,
     require_unique_synapse_ids,
@@ -217,32 +219,62 @@ class SynapsesMixin(PostgresStoreBase, ABC):
     async def apply_synapse_q_updates(
         self, *, tenant_id: str, updates: Sequence[SynapseQUpdateCommand]
     ) -> list[SynapseQUpdateReceipt]:
-        """Apply fenced updates with one row-locking read and one bulk write."""
+        """Apply fenced updates with one row-locking read and one bulk write.
+
+        A batch of aging commands skips rows a peer transaction holds and reports them as
+        ``CONFLICT``, so aging never waits for a row lock. A batch with any reward waits,
+        unless every command is a keyed reward its row already records.
+        One statement resolves the ids, tests existence, and locks, so all three agree.
+        """
         if not updates:
             return []
         async with await self.tenant_connection(tenant_id) as conn:
             # PostgreSQL alone decides which spellings are UUIDs and which are the same one.
-            resolved = await fetch_all_normalized(
-                conn,
-                """
-                SELECT id::text AS id
-                FROM unnest(%(synapse_ids)s::uuid[]) WITH ORDINALITY AS t(id, ord) ORDER BY ord
-                """,
-                {"synapse_ids": [command.synapse_id for command in updates]},
+            # ``stored`` tells a row the lock skips from one that does not exist.
+            skip_locked = all(
+                command.idempotency_ledger is SynapseQIdempotencyLedger.AGING for command in updates
             )
-            ids = require_unique_synapse_ids([str(row["id"]) for row in resolved])
-            rows = await fetch_all_normalized(
-                conn,
-                f"""
-                SELECT {", ".join(SYNAPSE_LOCK_FIELDS)}, jsonb_typeof(metadata) AS metadata_type,
-                       {_LEDGER_COLUMNS}
-                FROM synapses
-                WHERE tenant_id = %(tenant_id)s AND id = ANY(%(synapse_ids)s::uuid[])
-                ORDER BY id FOR UPDATE
-                """,
-                {"tenant_id": tenant_id, "synapse_ids": ids},
-            )
-            plans = plan_synapse_q_updates(ids, updates, rows)
+            # A reward takes the lock its write takes, so a peer that only references the row
+            # by foreign key does not block it.
+            locks = ["FOR UPDATE SKIP LOCKED" if skip_locked else "FOR NO KEY UPDATE"]
+            if not skip_locked and all(command.idempotency_key is not None for command in updates):
+                # Rewards that are all recorded already write nothing, so they need no lock.
+                locks.insert(0, "")
+            plans: list[SynapseQUpdatePlan] = []
+            for lock in locks:
+                resolved = await fetch_all_normalized(
+                    conn,
+                    f"""
+                    WITH locked AS (
+                        SELECT {", ".join(SYNAPSE_LOCK_FIELDS)},
+                               jsonb_typeof(metadata) AS metadata_type, {_LEDGER_COLUMNS}
+                        FROM synapses
+                        WHERE tenant_id = %(tenant_id)s AND id = ANY(%(synapse_ids)s::uuid[])
+                        ORDER BY id {lock}
+                    )
+                    SELECT t.id::text AS requested_id, EXISTS (
+                        SELECT 1 FROM synapses AS s WHERE s.tenant_id = %(tenant_id)s AND s.id = t.id
+                    ) AS stored, locked.*
+                    FROM unnest(%(synapse_ids)s::uuid[]) WITH ORDINALITY AS t(id, ord)
+                    LEFT JOIN locked ON locked.id = t.id ORDER BY t.ord
+                    """,
+                    {
+                        "tenant_id": tenant_id,
+                        "synapse_ids": [command.synapse_id for command in updates],
+                    },
+                )
+                ids = require_unique_synapse_ids([str(row["requested_id"]) for row in resolved])
+                stored = {str(row["requested_id"]) for row in resolved if row["stored"]}
+                rows = [
+                    {name: row[name] for name in row if name not in ("requested_id", "stored")}
+                    for row in resolved
+                    if row["id"] is not None
+                ]
+                plans = plan_synapse_q_updates(
+                    ids, updates, rows, skipped=stored if skip_locked else frozenset()
+                )
+                if all(plan.disposition is SynapseQUpdateDisposition.REPLAYED for plan in plans):
+                    break
             batch = [
                 plan.intent.model_dump(exclude={"next_ledger"}) for plan in plans if plan.intent
             ]

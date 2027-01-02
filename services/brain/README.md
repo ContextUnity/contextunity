@@ -139,12 +139,23 @@ different digest for the same operation fails. Corrections name both
 `previous_engram_id` and `expected_revision`. Brain checks referenced source
 currentness during curation, read, and replay.
 
-Positive evidence supports manifest-backed BrainCell (`brain_cell`) references
-and exact, current CellEdge (`cell_edge_revision`) references. Every other
-declared evidence kind, including `artifact`, fails closed as unavailable.
+Evidence supports manifest-backed BrainCell (`brain_cell`) references and exact,
+current CellEdge (`cell_edge_revision`) references. User-owned Engrams also cite
+`brain_synapse`, `execution_trace`, `final_verdict`, `debug_case`, and
+`execution_trace_artifact` references, which Brain resolves to an owner receipt.
+Any other kind, or a reference that is not current and authorized, is rejected.
+Each CellEdge reference is stored with a receipt bound to the verified subject;
+an Engram View serves that evidence only while the receipt matches the current
+edge, endpoints, and sources.
 Purging a source physically removes Brain-owned Engram aggregates that
 reference any of its current or historical manifest members, including
 evidence-only references.
+
+Replaying a committed service curation is refused once its cited edge or source
+has changed; submit a new curation with current evidence. A draft stored before
+proposals wrote receipts can still be replayed, but it has no View until it is
+curated. A keyed Synapse reward is refused while `metadata.processed_reward_events`
+is not a list of strings; repair that key first.
 
 Internal storage operations for archive, reject, and Engram history exist, but
 no public transport or privileged production caller exposes them. They are not

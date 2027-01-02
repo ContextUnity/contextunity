@@ -1495,10 +1495,12 @@ async def test_update_leaves_every_other_column_alone(sqlite_store: SqliteBrainS
 
 @dataclass
 class _ScriptedPostgres:
-    """Resolve ids as scripted, answer the locking read and echo the bulk write."""
+    """Answer the one resolving and locking read as scripted and echo the bulk write."""
 
     rows: list[dict[str, object]]
     resolved: list[str]
+    held: Sequence[str] = ()
+    after_wait: list[dict[str, object]] | None = None
     statements: list[str] = field(default_factory=list)
     parameters: list[Mapping[str, object]] = field(default_factory=list)
 
@@ -1508,15 +1510,31 @@ class _ScriptedPostgres:
         self.statements.append(" ".join(query.split()))
         self.parameters.append(params)
         if "unnest" in query:
-            return [{"id": synapse_id} for synapse_id in self.resolved]
+            if "FOR " in query and self.after_wait is not None:
+                self.rows = self.after_wait
+            locked = {row["id"]: row for row in self.rows}
+            return [
+                {
+                    "requested_id": item,
+                    "stored": item in locked or item in self.held,
+                    **locked.get(item, dict.fromkeys(_lock_row(item))),
+                }
+                for item in self.resolved
+            ]
         if "UPDATE synapses" not in query:
             return self.rows
         fields = ("id", "q_action", "q_hypothesis", "q_relevance", "q_composite", "updated_at")
         return [{name: row[name] for name in fields} for row in self.rows]
 
     @property
+    def locks(self) -> list[str]:
+        """Return the lock clause of every read, empty for a read without locks."""
+        reads = [text for text in self.statements if "unnest" in text]
+        return [text.split("ORDER BY id", 1)[1].split(")", 1)[0].strip() for text in reads]
+
+    @property
     def batch(self) -> object:
-        written = self.parameters[2]["batch"]
+        written = self.parameters[-1]["batch"]
         return written.obj if isinstance(written, Jsonb) else None
 
 
@@ -1540,9 +1558,12 @@ def _lock_row(synapse_id: str, **changes: object) -> dict[str, object]:
 
 
 def _scripted_store(
-    patch: pytest.MonkeyPatch, rows: list[dict[str, object]], resolved: list[str]
+    patch: pytest.MonkeyPatch,
+    rows: list[dict[str, object]],
+    resolved: list[str],
+    held: Sequence[str] = (),
 ) -> tuple[PostgresBrainStore, _ScriptedPostgres]:
-    scripted = _ScriptedPostgres(rows, resolved)
+    scripted = _ScriptedPostgres(rows, resolved, held)
     store = PostgresBrainStore(dsn="postgresql://unused")
 
     @asynccontextmanager
@@ -1605,20 +1626,20 @@ async def test_postgres_update_locks_narrowly_and_merges_metadata_in_the_databas
         (ids[3], "missing"),
         (ids[4], "applied"),
     ]
-    resolve, lock, write = scripted.statements
-    assert resolve == (
-        "SELECT id::text AS id FROM unnest(%(synapse_ids)s::uuid[]) "
-        "WITH ORDINALITY AS t(id, ord) ORDER BY ord"
-    )
+    lock, write = scripted.statements
     assert lock == (
-        "SELECT id, q_action, q_hypothesis, q_relevance, q_composite, updated_at, fault_class, "
+        "WITH locked AS ( SELECT id, q_action, q_hypothesis, q_relevance, q_composite, updated_at, fault_class, "
         "status, jsonb_typeof(metadata) AS metadata_type, "
         "metadata ? 'processed_reward_events' AS has_processed_reward_events, "
         "metadata->'processed_reward_events' AS processed_reward_events, "
         "metadata ? 'processed_aging_windows' AS has_processed_aging_windows, "
         "metadata->'processed_aging_windows' AS processed_aging_windows FROM synapses "
         "WHERE tenant_id = %(tenant_id)s AND id = ANY(%(synapse_ids)s::uuid[]) "
-        "ORDER BY id FOR UPDATE"
+        "ORDER BY id FOR NO KEY UPDATE ) "
+        "SELECT t.id::text AS requested_id, EXISTS ( SELECT 1 FROM synapses AS s "
+        "WHERE s.tenant_id = %(tenant_id)s AND s.id = t.id ) AS stored, locked.* "
+        "FROM unnest(%(synapse_ids)s::uuid[]) WITH ORDINALITY AS t(id, ord) "
+        "LEFT JOIN locked ON locked.id = t.id ORDER BY t.ord"
     )
     assert write.partition(" FROM jsonb_to_recordset")[0] == (
         "UPDATE synapses AS s SET q_action = COALESCE(batch.q_action, s.q_action), "
@@ -1634,7 +1655,7 @@ async def test_postgres_update_locks_narrowly_and_merges_metadata_in_the_databas
         "|| to_jsonb(ARRAY[batch.idempotency_key]) ) END, updated_at = now()"
     )
     assert "WHERE s.id = batch.synapse_id AND s.tenant_id = %(tenant_id)s" in write
-    assert [params["tenant_id"] for params in scripted.parameters[1:]] == [TENANT, TENANT]
+    assert [params["tenant_id"] for params in scripted.parameters] == [TENANT] * 2
     unset = dict.fromkeys(
         ("q_action", "q_hypothesis", "q_relevance", "fault_class", "status", "metadata_patch")
     )
@@ -1653,6 +1674,101 @@ async def test_postgres_update_locks_narrowly_and_merges_metadata_in_the_databas
             (ids[4], {"q_action": 0.1}, "window", aging),
         )
     ]
+
+
+@pytest.mark.parametrize(
+    ("ledger", "key", "locks", "held_outcome"),
+    [
+        (SynapseQIdempotencyLedger.AGING, "window", ["FOR UPDATE SKIP LOCKED"], "conflict"),
+        (SynapseQIdempotencyLedger.REWARD, "event", ["", "FOR NO KEY UPDATE"], "missing"),
+        (SynapseQIdempotencyLedger.REWARD, None, ["FOR NO KEY UPDATE"], "missing"),
+    ],
+    ids=["aging", "keyed-reward", "unkeyed-reward"],
+)
+@pytest.mark.asyncio
+async def test_postgres_only_aging_skips_a_held_row_and_reports_it_as_a_conflict(
+    monkeypatch: pytest.MonkeyPatch,
+    ledger: SynapseQIdempotencyLedger,
+    key: str | None,
+    locks: list[str],
+    held_outcome: str,
+) -> None:
+    """A reward waits, so a row absent from its locking read was deleted meanwhile."""
+    held, absent, free = (str(UUID(int=number)) for number in range(1, 4))
+    store, scripted = _scripted_store(
+        monkeypatch, [_lock_row(free)], [held, absent, free], held=[held]
+    )
+
+    receipts = await store.apply_synapse_q_updates(
+        tenant_id=TENANT,
+        updates=[
+            SynapseQUpdateCommand(
+                synapse_id=synapse_id, q_action=0.1, idempotency_key=key, idempotency_ledger=ledger
+            )
+            for synapse_id in (held, absent, free)
+        ],
+    )
+
+    assert _dispositions(receipts) == [
+        (held, held_outcome),
+        (absent, "missing"),
+        (free, "applied"),
+    ]
+    assert [receipt.row is None for receipt in receipts] == [True, True, False]
+    assert scripted.locks == locks
+    assert len(scripted.statements) == len(locks) + 1
+
+
+@pytest.mark.parametrize(
+    ("stored", "after_wait", "locks"),
+    [(["event"], ["event"], [""]), (["other"], ["other", "event"], ["", "FOR NO KEY UPDATE"])],
+    ids=["committed-before", "committed-while-waiting"],
+)
+@pytest.mark.asyncio
+async def test_postgres_replays_a_recorded_reward_without_a_lock_or_a_write(
+    monkeypatch: pytest.MonkeyPatch, stored: list[str], after_wait: list[str], locks: list[str]
+) -> None:
+    """Only a reward that may still write waits, and it rechecks the ledger once it has."""
+    synapse_id = str(UUID(int=1))
+    seen, settled = (
+        _lock_row(synapse_id, has_processed_reward_events=True, processed_reward_events=events)
+        for events in (stored, after_wait)
+    )
+    store, scripted = _scripted_store(monkeypatch, [seen], [synapse_id])
+    scripted.after_wait = [settled]
+
+    row = await store.update_synapse_q(
+        tenant_id=TENANT, synapse_id=synapse_id, q_action=0.1, idempotency_key="event"
+    )
+
+    assert row is not None
+    assert (row["id"], row["q_action"]) == (synapse_id, 0.9)
+    assert scripted.locks == locks
+    assert len(scripted.statements) == len(locks)
+
+
+@pytest.mark.usefixtures("configure")
+@pytest.mark.asyncio
+async def test_postgres_cycle_ages_a_held_synapse_once_its_peer_lets_go(
+    sqlite_store: SqliteBrainStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    synapse_id = await _record(sqlite_store)
+    candidates = await _rows(sqlite_store)
+    store, scripted = _scripted_store(monkeypatch, [], [synapse_id], held=[synapse_id])
+
+    async def query(**_: object) -> list[JsonDict]:
+        return candidates
+
+    monkeypatch.setattr(store, "query_synapses", query)
+    service = BrainService(storage=store)
+
+    (skipped,) = (await service.run_synapse_aging_cycle(tenant_id=TENANT, now=LATER)).decisions
+    assert (skipped.outcome.value, skipped.q_after) == ("skipped_conflict", None)
+    assert len(scripted.statements) == 1
+
+    scripted.rows = [_lock_row(synapse_id, updated_at=candidates[0]["updated_at"])]
+    (aged,) = (await service.run_synapse_aging_cycle(tenant_id=TENANT, now=LATER)).decisions
+    assert aged.outcome.value == "applied"
 
 
 @pytest.mark.parametrize("ledger", MALFORMED_LEDGERS)
@@ -1698,10 +1814,10 @@ async def test_postgres_receives_the_id_spelling_unchanged_and_uses_its_answer(
     receipts = await store.apply_synapse_q_updates(tenant_id=TENANT, updates=[other])
 
     assert _dispositions(receipts) == [(lower, "applied")]
-    assert [scripted.parameters[index]["synapse_ids"] for index in (0, 1)] == [
-        [spelling(lower)],
-        [lower],
-    ]
+    assert scripted.parameters[0]["synapse_ids"] == [spelling(lower)]
+    batch = scripted.batch
+    assert is_object_list(batch)
+    assert [item["synapse_id"] for item in batch if is_json_dict(item)] == [lower]
 
     store, scripted = _scripted_store(monkeypatch, [_lock_row(lower)], [lower, lower])
     with pytest.raises(BrainValidationError, match="must not repeat"):
@@ -1738,7 +1854,7 @@ async def test_malformed_lock_row_is_rejected_before_any_write(
 
     with pytest.raises(SynapseDataContractError, match=message):
         _ = await store.apply_synapse_q_updates(tenant_id=TENANT, updates=[command])
-    assert len(scripted.statements) == 2
+    assert len(scripted.statements) == 1
 
 
 @pytest.mark.asyncio
@@ -1784,7 +1900,7 @@ async def test_postgres_issues_no_write_when_no_command_applies(
     )
 
     assert _dispositions(receipts) == [(synapse_id, "missing")]
-    assert len(scripted.statements) == 2
+    assert len(scripted.statements) == 1
 
 
 @pytest.mark.asyncio

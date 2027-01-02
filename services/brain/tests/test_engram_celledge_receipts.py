@@ -32,6 +32,7 @@ from contextunity.core.engram_view import (
     EngramViewSection,
 )
 from contextunity.core.engrams import (
+    ArchiveEngramInput,
     EngramCommand,
     EngramEvidenceUuidRef,
     EngramKind,
@@ -44,7 +45,16 @@ from contextunity.core.search_cells import SearchScope
 from contextunity.core.types import is_object_dict, is_object_list
 from psycopg.types.json import Jsonb
 from services.brain.tests.conftest import EngramSubjectFactory
-from services.brain.tests.engram_evidence_test_support import create_edge, source_cell
+from services.brain.tests.engram_evidence_test_support import (
+    EdgeFixture,
+    SourceCellFixture,
+    advance_edge,
+    advance_source_cell,
+    create_edge,
+    delete_source_cell,
+    source_cell,
+)
+from services.brain.tests.engram_source_purge_support import purge
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams import edge_evidence_receipts
@@ -292,6 +302,53 @@ async def _command(
     )
 
 
+async def _single_edge_command(
+    rows: SqliteBrainStore,
+) -> tuple[EngramCommand, EdgeFixture, SourceCellFixture]:
+    """Cite one current CellEdge, returning it with the source of its target Cell."""
+    target = await source_cell(rows, scope_path=_SCOPE.path, user_id=None, visibility="tenant")
+    source = await _cell(rows)
+    edge = await create_edge(
+        rows, tenant_id="tenant-a", source_cell_id=source, target_cell_id=target.cell_id
+    )
+    command = EngramCommand(
+        operation_id=uuid4(),
+        markdown=f"# One CellEdge {source}",
+        kind=EngramKind.TOPOLOGY,
+        linked_cell_ids=(source,),
+        evidence_refs=(edge.evidence_ref(),),
+        submitted_confidence=0.5,
+    )
+    return command, edge, target
+
+
+def _trace(backend: _Backend) -> tuple[EngramEvidenceUuidRef, UUID]:
+    """Seed one terminal execution the verified subject owns, with its graph run."""
+    trace_id, run_id = uuid4(), uuid4()
+    backend.execute(
+        "INSERT INTO execution_traces (id, tenant_id, agent_id, user_id, graph_run_id, "
+        "terminal_status, payload_digest, metadata) "
+        "VALUES (?, 'tenant-a', 'agent', 'user-a', ?, 'succeeded', ?, ?)",
+        str(trace_id),
+        str(run_id),
+        "a" * 64,
+        json.dumps({"project_id": "project-a", "source_scope_path": "project.engram"}),
+    )
+    return EngramEvidenceUuidRef(kind="execution_trace", id=trace_id), run_id
+
+
+async def _synapse(backend: _Backend) -> EngramEvidenceUuidRef:
+    """Record one current Synapse whose terminal execution the verified subject owns."""
+    _, run_id = _trace(backend)
+    synapse = await backend.rows.record_synapse(
+        tenant_id="tenant-a",
+        agent_id="agent",
+        action_type="node_execution",
+        graph_run_id=str(run_id),
+    )
+    return EngramEvidenceUuidRef(kind="brain_synapse", id=UUID(str(synapse["id"])))
+
+
 def _proposal(command: EngramCommand) -> ProposeEngramInput:
     return ProposeEngramInput(
         operation_id=uuid4(),
@@ -417,6 +474,8 @@ _ROW_TAMPERS = {
     "revision_key": "UPDATE engram_edge_subject_receipts SET revision = revision + 1",
     "tenant_key": "UPDATE engram_edge_subject_receipts SET tenant_id = 'tenant-b'",
 }
+# A draft left without one receipt reads like a draft stored before proposals wrote receipts.
+_RECEIPTLESS_TAMPERS = ("deleted", "revision_key", "tenant_key")
 
 
 def _tamper(backend: _Backend, tamper: str) -> None:
@@ -456,8 +515,14 @@ async def test_tampered_receipts_deny_replay_and_views_without_mutation(
 
     with pytest.raises(BrainValidationError, match="CellEdge subject receipt"):
         await backend.store.curate_engram(subject=engram_subject, **_KEYS, command=command)
-    with pytest.raises(BrainValidationError, match="CellEdge subject receipt"):
-        await backend.store.propose_engram(subject=engram_subject, **_KEYS, proposal=proposal)
+    replay = partial(
+        backend.store.propose_engram, subject=engram_subject, **_KEYS, proposal=proposal
+    )
+    if tamper in _RECEIPTLESS_TAMPERS:
+        assert await replay() == draft
+    else:
+        with pytest.raises(BrainValidationError, match="CellEdge subject receipt"):
+            await replay()
     with pytest.raises(BrainValidationError, match="CellEdge subject receipt"):
         await backend.store.materialize_engram_view_edge_rows(
             subject=engram_subject, tenant_id="tenant-a", record=record
@@ -760,17 +825,7 @@ async def test_every_persisted_receipt_field_is_bound_to_current_evidence(
 async def test_postgres_reads_use_one_lock_free_snapshot_and_writes_keep_their_locks(
     backend: _Backend, engram_subject: EngramVerifiedSubject
 ) -> None:
-    trace_id, run_id = uuid4(), uuid4()
-    backend.execute(
-        "INSERT INTO execution_traces (id, tenant_id, agent_id, user_id, graph_run_id, "
-        "terminal_status, payload_digest, metadata) "
-        "VALUES (?, 'tenant-a', 'agent', 'user-a', ?, 'succeeded', ?, ?)",
-        str(trace_id),
-        str(run_id),
-        "a" * 64,
-        json.dumps({"project_id": "project-a", "source_scope_path": "project.engram"}),
-    )
-    trace = EngramEvidenceUuidRef(kind="execution_trace", id=trace_id)
+    trace, _ = _trace(backend)
     command, fresh = [
         seeded.model_copy(update={"evidence_refs": (*seeded.evidence_refs, trace)})
         for seeded in (await _command(backend.rows), await _command(backend.rows))
@@ -781,35 +836,51 @@ async def test_postgres_reads_use_one_lock_free_snapshot_and_writes_keep_their_l
     )
     await backend.store.propose_engram(subject=engram_subject, **_KEYS, proposal=proposal)
     matches = await backend.matches(engram_subject, record)
+    owned = await _command(backend.rows)
+    service, owner, commit = await _service_commit(backend, owned)
+    curate_owned = partial(
+        backend.store.curate_owned_engram,
+        subject=service,
+        owner=owner,
+        command=owned,
+        operation_commit=commit,
+    )
 
-    for snapshot, path in (
+    for snapshot, locks, path in (
         (
             True,
+            0,
             lambda: backend.store.materialize_engram_view_edge_rows(
                 subject=engram_subject, tenant_id="tenant-a", record=record
             ),
         ),
-        (True, lambda: backend.stored_view(engram_subject, record)),
+        (True, 0, lambda: backend.stored_view(engram_subject, record)),
         (
             True,
+            0,
             lambda: backend.store.get_engram_view_batch(
                 subject=engram_subject, **_KEYS, scope=_SCOPE, matches=matches
             ),
         ),
         (
             False,
+            4,
             lambda: backend.store.curate_engram(subject=engram_subject, **_KEYS, command=fresh),
         ),
         (
             False,
+            4,
             lambda: backend.store.curate_engram(subject=engram_subject, **_KEYS, command=command),
         ),
         (
             False,
+            4,
             lambda: backend.store.propose_engram(
                 subject=engram_subject, **_KEYS, proposal=proposal
             ),
         ),
+        (False, 3, curate_owned),  # Service evidence has no execution trace to lock.
+        (False, 0, curate_owned),  # Its committed replay writes nothing, so it locks nothing.
     ):
         backend.log.snapshots.clear()
         backend.log.statements.clear()
@@ -821,7 +892,7 @@ async def test_postgres_reads_use_one_lock_free_snapshot_and_writes_keep_their_l
             if "FOR SHARE" in sql and f"FROM {table}" in sql
         }
         assert backend.log.snapshots == [snapshot]
-        assert len(locked) == (0 if snapshot else 4)
+        assert len(locked) == locks
 
 
 class _RecordingConnection:
@@ -1046,6 +1117,74 @@ async def test_service_owned_engram_materializes_and_replays_exact_receipts(
     assert backend.counts() == counts
 
 
+async def _change_evidence(
+    rows: SqliteBrainStore, change: str, edge: EdgeFixture, target: SourceCellFixture
+) -> None:
+    if change == "edge_revised":
+        _ = await advance_edge(rows, edge)
+    elif change == "source_advanced":
+        _ = await advance_source_cell(rows, target)
+    else:
+        await delete_source_cell(rows, target)
+
+
+_EVIDENCE_CHANGES = ("edge_revised", "source_advanced", "source_deleted")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", _EVIDENCE_CHANGES)
+async def test_a_draft_stored_without_receipts_replays_until_its_evidence_changes(
+    backend: _Backend, engram_subject: EngramVerifiedSubject, change: str
+) -> None:
+    command, edge, target = await _single_edge_command(backend.rows)
+    proposal = _proposal(command)
+    propose = partial(backend.store.propose_engram, subject=engram_subject, **_KEYS)
+    draft = await propose(proposal=proposal)
+    _tamper(backend, "deleted")
+
+    counts = backend.counts()
+    assert await propose(proposal=proposal) == draft
+    with pytest.raises(BrainValidationError, match="different request"):
+        await propose(proposal=proposal.model_copy(update={"markdown": "# Another request"}))
+    assert backend.counts() == counts
+
+    record = await backend.curator.curate_engram_candidate(
+        subject=engram_subject, **_KEYS, command=command
+    )
+    receipts = "SELECT engram_id FROM engram_edge_subject_receipts"
+    assert backend.execute(receipts) == [(str(record.engram_id),)]
+    for view in await backend.read_views(engram_subject, record):
+        assert _served_edge_rows(view) == _edge_rows(record)
+
+    await _change_evidence(backend.rows, change, edge, target)
+    with pytest.raises(BrainValidationError, match="current"):
+        await propose(proposal=proposal)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", _EVIDENCE_CHANGES)
+async def test_committed_service_replay_rejects_evidence_changed_after_its_commit(
+    backend: _Backend, change: str
+) -> None:
+    command, edge, target = await _single_edge_command(backend.rows)
+    subject, owner, commit = await _service_commit(backend, command)
+    replay = partial(
+        backend.store.curate_owned_engram,
+        subject=subject,
+        owner=owner,
+        command=command,
+        operation_commit=commit,
+    )
+    assert await replay() == await replay()
+
+    await _change_evidence(backend.rows, change, edge, target)
+    counts = backend.counts()
+
+    with pytest.raises(BrainValidationError, match="current"):
+        await replay()
+    assert backend.counts() == counts
+
+
 @pytest.mark.asyncio
 async def test_celledge_dependencies_without_a_subject_roll_back_the_write(
     backend: _Backend, engram_subject: EngramVerifiedSubject, monkeypatch: pytest.MonkeyPatch
@@ -1142,3 +1281,197 @@ async def test_batch_endpoints_must_equal_the_persisted_provenance(
     drifted = live[target].model_copy(update={"content_hash": f"sha256:{'f' * 64}"})
     with pytest.raises(BrainValidationError, match="no longer current"):
         resolve(live_cells={**live, target: drifted})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    (
+        None,
+        "UPDATE engrams SET eligibility = 'blocked'",
+        "UPDATE engrams SET current_revision = 2",
+        f"UPDATE engram_revisions SET source_hash = '{'f' * 64}'",
+        f"UPDATE engram_revisions SET content_hash = '{'f' * 64}'",
+    ),
+    ids=("archived", "eligibility", "revision", "source_hash", "content_hash"),
+)
+async def test_single_view_admits_its_parent_inside_the_view_snapshot(
+    backend: _Backend,
+    engram_subject: EngramVerifiedSubject,
+    monkeypatch: pytest.MonkeyPatch,
+    change: str | None,
+) -> None:
+    record = await backend.curator.curate_engram_candidate(
+        subject=engram_subject, **_KEYS, command=await _command(backend.rows)
+    )
+    view = await backend.stored_view(engram_subject, record)
+    assert view is not None
+    backend.execute("DELETE FROM engram_view_sections")
+    backend.execute("DELETE FROM engram_view_indexes")
+    read_view = backend.store.get_engram_view
+    authorized: list[EngramRecord] = []
+
+    async def publish_after_the_parent_changes(
+        *, parent: EngramRecord, **pins: object
+    ) -> EngramViewIndex | None:
+        """Run one peer's writes after the parent was authorized and before its View is read."""
+        authorized.append(parent)
+        if change is None:
+            _ = await backend.rows.archive_engram(
+                **_KEYS,
+                command=ArchiveEngramInput(
+                    engram_id=record.engram_id, expected_revision=1, operation_id=uuid4()
+                ),
+            )
+        else:
+            db = sqlite3.connect(backend.rows.db_path)
+            try:
+                db.execute("PRAGMA ignore_check_constraints = ON")
+                assert db.execute(change).rowcount == 1
+                db.commit()
+            finally:
+                db.close()
+        await backend.rows.put_engram_view(tenant_id="tenant-a", parent=record, view=view)
+        return await partial(read_view, parent=parent, **pins)()
+
+    monkeypatch.setattr(backend.store, "get_engram_view", publish_after_the_parent_changes)
+
+    served = await backend.curator.get_engram_view(
+        subject=engram_subject, **_KEYS, request=_view_request(record)
+    )
+
+    assert authorized == [record]
+    assert backend.execute("SELECT COUNT(*) FROM engram_view_indexes") == [(1,)]
+    assert served is None
+
+
+@pytest.mark.asyncio
+async def test_single_view_of_a_parent_purged_after_authorization_is_absent(
+    backend: _Backend, engram_subject: EngramVerifiedSubject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    command, _, target = await _single_edge_command(backend.rows)
+    record = await backend.curator.curate_engram_candidate(
+        subject=engram_subject, **_KEYS, command=command
+    )
+    assert await backend.stored_view(engram_subject, record) is not None
+    read_view = backend.store.get_engram_view
+    authorized: list[EngramRecord] = []
+
+    async def read_after_purge(*, parent: EngramRecord, **pins: object) -> EngramViewIndex | None:
+        """Purge a cited endpoint after the parent was authorized and before its View is read."""
+        authorized.append(parent)
+        await purge(
+            backend.rows,
+            tenant_id="tenant-a",
+            source=target.source,
+            revision_id=target.revision_id,
+            max_dependency_rows=50_000,
+            scope_path=_SCOPE.path,
+        )
+        return await partial(read_view, parent=parent, **pins)()
+
+    monkeypatch.setattr(backend.store, "get_engram_view", read_after_purge)
+
+    for _ in range(2):  # The racing read and a later one must answer alike.
+        assert (
+            await backend.curator.get_engram_view(
+                subject=engram_subject, **_KEYS, request=_view_request(record)
+            )
+            is None
+        )
+    assert authorized == [record]
+    assert backend.execute("SELECT COUNT(*) FROM engrams") == [(0,)]
+
+
+@pytest.mark.asyncio
+async def test_batch_denies_only_the_parent_whose_owner_evidence_is_outdated(
+    backend: _Backend, engram_subject: EngramVerifiedSubject
+) -> None:
+    records: list[EngramRecord] = []
+    synapses: list[EngramEvidenceUuidRef] = []
+    matches: list[ResolveEngramsByEvidenceRefsMatch] = []
+    for owner_refs in (0, 1, 3):
+        seeded = await _command(backend.rows)
+        cited = [await _synapse(backend) for _ in range(owner_refs)]
+        synapses.extend(cited[-1:])
+        record = await backend.curator.curate_engram_candidate(
+            subject=engram_subject,
+            **_KEYS,
+            command=seeded.model_copy(
+                update={
+                    "evidence_refs": (
+                        *seeded.evidence_refs,
+                        *cited,
+                        *([_trace(backend)[0]] if cited else ()),
+                    )
+                }
+            ),
+        )
+        records.append(record)
+        matches.extend(await backend.matches(engram_subject, record))
+
+    async def read(
+        requested: Sequence[ResolveEngramsByEvidenceRefsMatch],
+    ) -> tuple[list[EngramRecord | None], int]:
+        """Return the batch parents, in order, with the SELECT statements they took."""
+        backend.rows.statements.clear()
+        batch = await backend.store.get_engram_view_batch(
+            subject=engram_subject, **_KEYS, scope=_SCOPE, matches=requested
+        )
+        issued = sum(sql.lstrip().startswith("SELECT ") for sql in backend.rows.statements)
+        return [item.record for item in batch], issued
+
+    async def authoritative() -> list[EngramRecord | None]:
+        return [
+            await backend.curator.get_engram(
+                subject=engram_subject, **_KEYS, engram_id=str(record.engram_id), scope=_SCOPE
+            )
+            for record in records
+        ]
+
+    assert await read(matches[:1]) == (records[:1], 2)
+    assert await read(matches[1:2]) == (records[1:2], 5)
+    assert await read(matches) == (records, 5)
+    assert await authoritative() == records
+
+    for denied, outdate in (
+        (
+            {1},
+            lambda: backend.rows.update_synapse_q(
+                tenant_id="tenant-a", synapse_id=str(synapses[0].id), status="outdated"
+            ),
+        ),
+        (
+            {1, 2},
+            lambda: backend.rows.update_synapse_q(
+                tenant_id="tenant-a", synapse_id=str(synapses[1].id), status="outdated"
+            ),
+        ),
+    ):
+        assert await outdate() is not None
+        expected = [None if n in denied else record for n, record in enumerate(records)]
+        assert (await read(matches))[0] == expected
+        assert await authoritative() == expected
+
+
+@pytest.mark.asyncio
+async def test_batch_denies_a_parent_whose_execution_owner_changed_hands(
+    backend: _Backend, engram_subject: EngramVerifiedSubject
+) -> None:
+    seeded = await _command(backend.rows)
+    trace, _ = _trace(backend)
+    record = await backend.curator.curate_engram_candidate(
+        subject=engram_subject,
+        **_KEYS,
+        command=seeded.model_copy(update={"evidence_refs": (*seeded.evidence_refs, trace)}),
+    )
+    matches = await backend.matches(engram_subject, record)
+
+    for column, value in (("user_id", "user-b"), ("payload_digest", "b" * 64)):
+        ((stored,),) = backend.execute(f"SELECT {column} FROM execution_traces")
+        for current, expected in ((value, None), (stored, record)):
+            backend.execute(f"UPDATE execution_traces SET {column} = ?", current)
+            (item,) = await backend.store.get_engram_view_batch(
+                subject=engram_subject, **_KEYS, scope=_SCOPE, matches=matches
+            )
+            assert item.record == expected, column

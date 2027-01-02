@@ -70,6 +70,8 @@ Authority: [ADR-0017](../../adr/0017-auth-runtime-postures-and-signed-project-bi
 
 ### task: brain-storage-role-and-schema-bounds
 
+> Note: B-001 deferred one live PostgreSQL regression test to this milestone. In `tests/integration/brain/postgres/test_engram_edge_evidence_live.py` (admit the path first), advance a cited CellEdge and publish an old View between the reads of `get_engram_view` and `get_engram_view_batch`, and assert that the non-current View is not served.
+
 ```yaml
 task_ref: brain-storage-role-and-schema-bounds
 target: "Run ingestion transactions under SET LOCAL ROLE brain_app with a concrete tenant, bound ensure_schema cell loading, and replace the always-failing all-tenant blackboard prune with a per-tenant production janitor"
@@ -122,6 +124,15 @@ acceptance_criteria:
 ```
 
 ### task: synapse-blackboard-and-embedding-integrity
+
+> Note: B-001 left these items to this task. Admit the extra paths before building.
+>
+> - B7 ledger: B-001 stores aging receipts in the reserved key `metadata.processed_aging_windows`. Move reward and aging receipts into one append-only table and remove the reserved key from `storage/synapse_row_contract.py` and `synapse_aging.py`. Until then a keyed reward is refused on a Synapse whose `metadata.processed_reward_events` is not a list of strings, and `record_synapse` still accepts such a value; decide how the migration treats those rows.
+> - Candidate selection: `query_synapses` ranks by `q_composite` and has no staleness filter, so fresh or excluded high-Q rows can hide stale rows beyond `aging_max_candidates_per_cycle`. Add a stale-before filter ordered by `updated_at` before `synapses.aging_enabled` is set in production.
+> - JSON limits: canonical writes accept Synapse JSON that canonical reads reject, which fails `query_synapses` for the whole tenant. SQLite reads fail above 200 nesting levels; PostgreSQL reads raise raw `RecursionError` at several hundred levels and `ValueError` above 4300 integer digits. Bound depth and digits at ingress and map decode failures to typed storage errors.
+> - Live PostgreSQL proof: add `tests/integration/brain/postgres/test_synapse_aging_live.py` for `apply_synapse_q_updates` and `run_synapse_aging_cycle` (JSONB numeric precision, ledger replay, row-lock recheck, tenant scope with RLS off, tie-break order, constant statement count).
+> - Evidence lock order (PostgreSQL): writers still deadlock with aging off. Reproduced live: an outcome write (trace, then Synapses in verdict order) against Engram curation that cites the Synapse before its trace, and against CellEdge create or revise that cites the same Synapses in the opposite order. Found by reading: outcome against Engram reads (`get_engram`, `query_engrams`), which lock evidence `FOR SHARE`; the three-way case outcome, CellEdge revise, curation; and trace retention deletes, which lock in scan order. Design P-LOCK-V1: each transaction locks its whole batch once, before any write, each table sorted by primary key, in the order `execution_traces`, `synapses`, `debug_cases`, `debug_case_occurrences`, `execution_trace_artifacts`, `cell_sources`, `cells`, `cell_edges` with `cell_edge_revisions`, `engrams` with `engram_revisions`. A trace known only through a Synapse or debug case is found by an unlocked read and rechecked under the locks. Engram reads use a repeatable-read snapshot without row locks. Aging stays outside this order because it skips rows a peer holds.
+> - Evidence lookup: `resolve_engrams_by_evidence_refs` reads only the dependency tables, so it may return ids and hashes of an Engram whose Synapse or trace evidence is outdated, which `GetEngram` and both View reads refuse. Reproduced on SQLite and PostgreSQL.
 
 ```yaml
 task_ref: synapse-blackboard-and-embedding-integrity
@@ -176,6 +187,8 @@ acceptance_criteria:
 ```
 
 ### task: brain-dead-code-and-duplicate-cleanup
+
+> Note: also remove `is_already_processed` and `mark_processed` from `reward_policy.py`; they have no production caller since B-001. Admit `services/brain/tests/test_reward_policy.py`, which tests them.
 
 ```yaml
 task_ref: brain-dead-code-and-duplicate-cleanup

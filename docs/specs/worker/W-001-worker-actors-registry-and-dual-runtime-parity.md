@@ -91,6 +91,8 @@ subtasks:
 
 ### task: worker-actor-config-and-dispatch-registry
 
+> Note: B-001 ships `run_synapse_aging_cycle` as an in-process Brain method with no RPC or SDK call, and Worker cannot import Brain. Plan a Brain RPC and SDK method (or a Brain-side trigger) and admit its Core and Brain paths before building the `synapse_aging` workflow. Production activation also waits for the candidate-selection item in [B-002](../brain/B-002-brain-storage-and-handler-hardening.md).
+
 ```yaml
 task_ref: worker-actor-config-and-dispatch-registry
 target: "Replace hardcoded workflow_dispatch branches with typed 5-actor C0 role config (worker.<role>.enabled) and closed workflow registry"

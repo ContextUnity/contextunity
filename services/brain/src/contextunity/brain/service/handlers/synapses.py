@@ -340,7 +340,8 @@ class SynapseHandlersMixin(BrainHandlerBase):
         """Decay stale Q-values of one tenant toward the configured neutral target.
 
         Trusted in-process entry: the caller owns authorization for ``tenant_id``.
-        One transaction writes every eligible row that still matches its snapshot.
+        One transaction writes every eligible row that still matches its snapshot. On PostgreSQL
+        a row a peer holds is reported as ``SKIPPED_CONFLICT`` and ages in a later cycle.
 
         Args:
             tenant_id: Tenant whose highest-ranked Synapses are evaluated.

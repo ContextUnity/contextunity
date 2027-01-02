@@ -39,9 +39,11 @@ and is separate from BrainCell search, Synapses, and document ingestion.
 
 ## Current callers and data paths
 
-- Router, CLI, and Forge call authorized topology traversal through the Core
-  Brain SDK. External CellEdge curation remains deferred; the canonical Core
-  SDK/gRPC create and revise contracts are not exposed as CLI or MCP writers.
+- Router and CLI call authorized topology traversal through the Core Brain SDK.
+  `contextunity memory engrams edges create` and `edges revise` send operator
+  batches through the same SDK to `CreateCellEdges` and `ReviseCellEdges`;
+  `edges inspect` traverses. Brain handlers own tenant, permission, endpoint,
+  and revision checks. No MCP tool writes CellEdges.
 - The Brain API has no whole-Brain archive export, import, or restore operation.
 - SQLite and PostgreSQL implement the same bounded traversal and revision
   contracts; migration reconciliation stays outside runtime mutation paths.

@@ -31,7 +31,7 @@ invariants:
 - 'INV-ENGRAM-EDGE-RECEIPT: Every StructuredCellEdgeRow materialized in Engram View is backed by an immutable subject-bound EngramCellEdgeSubjectReceipt validated across handler, Curator, storage protocol, and SQLite/PostgreSQL adapters.'
 - 'INV-SYNAPSE-Q-AGING-CANONICAL: Synapse Q-value aging updates only q_action, q_hypothesis, and q_relevance via the canonical Synapse API with q_composite strictly derived, excluding infra/upstream/policy/reference faults and _test/_doc by default.'
 - 'INV-LOCAL-EMBEDDING-TRUTHFUL: contextunity local up (packages/cli/src/contextunity/cli/main.py local_up_command, environment from local/runtime_env.py) keeps Brain embedding enrichment off unless the operator sets it explicitly; when explicitly enabled, GetEmbeddingCapability reports missing optional sqlite-vec or provider packages truthfully and retrieval degrades cleanly to exact/lexical.'
-- 'INV-CELLEDGE-CURATION-FAILCLOSED: External CellEdge curation via CLI/MCP validates canonical endpoints, tenant scope, and token permissions through Brain handlers without bypassing revision immutability.'
+- 'INV-CELLEDGE-CURATION-FAILCLOSED: External CellEdge curation via the CLI validates canonical endpoints, tenant scope, and token permissions through Brain handlers without bypassing revision immutability.'
 ---
 
 # Brain Phase-5 Closure: Engram CellEdge Receipts, Synapse Q-Aging, External Edge Curation, and Local Embeddings
@@ -41,7 +41,7 @@ invariants:
 Close the remaining Phase 5 Brain tails in `0.6` with zero cross-service blockers:
 1. Reconcile and verify the A1–A3 acceptance matrix for `EngramCellEdgeSubjectReceipt` (`CU-380` follow-on) across SQLite and PostgreSQL.
 2. Ship default-off `Synapse Q-value aging` (`CU-388`) through the canonical Synapse API (`brain.yml: synapses.aging_enabled`). Brain owns the aging policy and the idempotent aging cycle; the scheduled Worker `synapse_aging` workflow is registered by [W-001](../worker/W-001-worker-actors-registry-and-dual-runtime-parity.md) in its closed workflow registry.
-3. Ship external `CellEdge` curation CLI/MCP tools over canonical `CreateCellEdges`/`ReviseCellEdges` handlers.
+3. Ship external `CellEdge` curation CLI commands over canonical `CreateCellEdges`/`ReviseCellEdges` handlers. Command-registry and MCP writer work is deferred (P-103).
 4. Keep local Brain embedding enrichment an explicit opt-in in `contextunity local up`, with truthful capability reporting and lexical fallback when `sqlite-vec` or provider packages are absent. Local runs have no scheduled embedding-job consumer, so default-on activation moves to B-002 (pending caps and readiness guards) with W-001 (Worker schedule) and P-104 (local Brain service).
 
 ---
@@ -103,7 +103,7 @@ subtasks:
 
 ```yaml
 task_ref: external-celledge-curation-and-local-embeddings
-target: "Expose bounded CLI/MCP CellEdge curation tools and keep local Brain embeddings an explicit opt-in with truthful degradation"
+target: "Expose bounded CLI CellEdge curation commands and keep local Brain embeddings an explicit opt-in with truthful degradation"
 contract_revision: 3
 depends_on: []
 tags: [default]

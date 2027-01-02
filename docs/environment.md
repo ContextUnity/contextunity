@@ -191,7 +191,14 @@ Read by the Brain config loader in
 | `CU_BRAIN_SQLITE_PATH` | `<config dir>/db/brain.sqlite3` | SQLite database used by `contextunity local up`. |
 | `CU_BRAIN_DEBUG` | `false` | Debug mode; required for the `deterministic` embedder. |
 | `CU_BRAIN_EMBEDDING_PROVIDER` | `onnx` | Embedding provider. `CU_BRAIN_EMBEDDING_PROFILE`, `_MODEL`, `_DIMENSION`, `_ENDPOINT`, `_API_KEY`, `_DEVICE`, `_MODEL_CACHE_DIR` configure it. The ONNX model cache defaults to `$XDG_CACHE_HOME/contextunity/huggingface` (`~/.cache/contextunity/huggingface` when `XDG_CACHE_HOME` is unset or relative). |
-| `CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED` | `false` | Durable embedding job consumption. |
+| `CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED` | `false` | Durable embedding jobs in Brain. `contextunity local up` leaves it off unless you set it. |
+| `CU_BRAIN_SYNAPSES_ENABLED` | `false` | BrainSynapse RPCs. |
+| `CU_BRAIN_SYNAPSES_AGING_ENABLED` | `false` | Synapse Q-value aging; also needs `CU_BRAIN_SYNAPSES_ENABLED`. No RPC or schedule starts a cycle. |
+| `CU_BRAIN_SYNAPSES_AGING_STALE_AFTER_SECONDS` | `2592000` | Age since the last update before a Synapse decays (60 to 315360000). |
+| `CU_BRAIN_SYNAPSES_AGING_DECAY_FACTOR` | `0.95` | Share of the distance to the neutral Q-value kept per cycle (between 0 and 1, exclusive). |
+| `CU_BRAIN_SYNAPSES_AGING_NEUTRAL_Q` | `0.5` | Q-value that aging moves toward (0 to 1). |
+| `CU_BRAIN_SYNAPSES_AGING_IDEMPOTENCY_WINDOW_SECONDS` | `86400` | UTC window in which a Synapse ages at most once (60 to 31536000). |
+| `CU_BRAIN_SYNAPSES_AGING_MAX_CANDIDATES_PER_CYCLE` | `100` | Synapses evaluated per cycle (1 to 1000). |
 | `CU_BRAIN_UDB_ENABLED` | config default | UniversalDebugBus storage and queries. |
 | `CU_BRAIN_SOURCE_PURGE_ENABLED` | config default | Source purge RPCs. |
 | `BRAIN_CELL_EDGES_ENABLED`, `BRAIN_ENGRAMS_ENABLED`, `BRAIN_ENGRAM_VIEW_ENABLED` | config default | CellEdge, Engram, and Engram View feature gates. |

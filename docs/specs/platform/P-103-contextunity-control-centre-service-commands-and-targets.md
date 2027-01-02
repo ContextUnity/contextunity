@@ -258,6 +258,8 @@ acceptance_criteria:
 
 ### task: cli-commands-status-and-tui-over-targets
 
+> Note: B-001 left these CLI items to this task. Move `memory engrams edges create|revise|inspect` from `commands/engrams.py` beside `memory edges list` in `commands/cell_edges.py`, and add their `CommandContract` entries (admit `command_contract_registry_memory.py` first). Report missing or unknown profile and token-source errors from `commands/_options.py` as CLI diagnostics instead of an uncaught `ConfigurationError`. An MCP tool for CellEdge curation has no owner yet; decide whether one is needed.
+
 ```yaml
 task_ref: cli-commands-status-and-tui-over-targets
 target: "Make every contextunity command, status, and the TUI read the active target using existing P-102 credential and target-binding mechanisms, and add the target command group replacing raw URL options"

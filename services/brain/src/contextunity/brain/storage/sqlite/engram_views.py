@@ -14,6 +14,7 @@ from contextunity.core.search_cells import SearchScope
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
+from contextunity.brain.engrams.owner_evidence import sqlite_current_owner_engrams
 from contextunity.brain.engrams.view import EngramViewGeneration, is_receipt_bound_view
 from contextunity.brain.storage.protocols.engrams import EngramViewBatchItem
 
@@ -45,7 +46,10 @@ class EngramViewsMixin(EngramsMixin):
         scope: SearchScope,
         matches: Sequence[ResolveEngramsByEvidenceRefsMatch],
     ) -> tuple[EngramViewBatchItem, ...]:
-        """Read authorized current parents and valid views in two set-based selects."""
+        """Read authorized current parents and valid Views in two set-based selects.
+
+        Parents citing execution-owned evidence add a bounded set of owner lookups.
+        """
         session = EngramViewBatchSession[sqlite3.Row].admit(
             subject=subject,
             tenant_id=tenant_id,
@@ -93,6 +97,9 @@ class EngramViewsMixin(EngramsMixin):
                 parameters,
             ).fetchall()
             session.stage_parents(rows, self._record_from_batch_row)
+            session.retain_parents(
+                sqlite_current_owner_engrams(db, subject=subject, records=session.parents)
+            )
             view_rows: list[sqlite3.Row] = []
             if session.parents:
                 edge_cells = batch_edge_cells_column_sql(
@@ -345,8 +352,11 @@ class EngramViewsMixin(EngramsMixin):
         )
         with self._get_connection() as db:
             db.execute("BEGIN")
+            rows = self._view_rows(db, pins)
             if subject is None:
-                return self.hydrate_engram_view_rows(parent=parent, rows=self._view_rows(db, pins))
+                return self.hydrate_engram_view_rows(parent=parent, rows=rows)
+            if not rows:
+                return None  # A purged, archived, or View-less parent has no receipts to read.
             payloads = self._receipt_payloads(db, tenant_id, subject, parent)
             try:
                 resolved = self._validate_record_dependencies(
@@ -358,7 +368,7 @@ class EngramViewsMixin(EngramsMixin):
                 )
             except BrainValidationError:
                 return None
-            view = self.hydrate_engram_view_rows(parent=parent, rows=self._view_rows(db, pins))
+        view = self.hydrate_engram_view_rows(parent=parent, rows=rows)
         if view is None or not is_receipt_bound_view(
             view, parent, subject=subject, resolved=resolved, receipt_payloads=payloads
         ):

@@ -69,6 +69,9 @@ contextunity memory engrams show --engram-id UUID --scope-mode exact --scope-pat
 contextunity memory engrams list --limit N --profile remote --url HOST --json
 contextunity memory engrams view --engram-id UUID --scope-mode exact --scope-path PATH --profile remote --url HOST --json
 contextunity memory engrams focus --engram-id UUID --scope-mode exact --scope-path PATH --line-id LINE_ID --profile remote --url HOST --json
+contextunity memory engrams edges create --input FILE --profile remote --url HOST --json
+contextunity memory engrams edges revise --input FILE --profile remote --url HOST --json
+contextunity memory engrams edges inspect --tenant TENANT --cell-id UUID --max-hops 1 --limit 100 --profile remote --url HOST --json
 ```
 
 `propose --input` accepts a validated JSON
@@ -83,8 +86,18 @@ and `expected_revision`. The server derives effective confidence, caps manual
 effective confidence at `0.5`, retains submitted confidence, and returns only
 eligible `active`/`provisional` records.
 
-Current positive evidence accepts only manifest-backed `brain_cell` references.
-`artifact` and every other deferred reference kind reject as unavailable. No
+`edges create --input` and `edges revise --input` accept validated JSON
+[`CreateCellEdgesInput`](../core/src/contextunity/core/_cell_edge_models.py) and
+[`ReviseCellEdgesInput`](../core/src/contextunity/core/_cell_edge_models.py)
+batches under the same 1 MiB guard. Each batch is atomic: a rejected batch
+prints the typed result and exits `1`, and a revision names its expected head.
+`edges inspect` lists current CellEdge revisions around each repeatable
+`--cell-id`. These commands use the Brain `cell_edges.enabled` gate (default
+`false`); create and revise require `brain:write`, inspect requires
+`brain:read`.
+
+Engram evidence accepts the reference kinds listed in
+[Curated Engrams](../../services/brain/README.md#curated-engrams). No
 public terminal command exists for archive, reject, or Engram history.
 CellEdge synchronization and automatic Router injection are not part of these
 commands. Router's `brain_get_engram` is an explicit read operation, not
@@ -151,12 +164,14 @@ contextunity local auth login    # profile=local, admin:all, 24h TTL
 contextunity local up            # requires local credentials
 ```
 
-Embedding enrichment is optional in PATH L. To enable local BrainCell vectors,
-install the local vector extra, enable the Brain/Worker embedding gates, then run
-the stack. The pinned ONNX model downloads lazily on the first accepted embedding job.
+Embedding enrichment is an explicit opt-in in PATH L; while it is off, retrieval
+is exact and lexical. `contextunity-cli` already installs the ONNX and sqlite-vec
+extras. To queue embedding jobs, enable the Brain/Worker embedding gates, then run
+the stack. Local runs do not schedule those jobs; `contextworker embedding-enrichment`
+runs one sweep (see [Worker operations](../../docs/runbooks/worker-operations.md)).
+The pinned ONNX model downloads lazily on the first accepted embedding job.
 
 ```bash
-uv sync --package contextunity-cli --extra local-vectors
 export CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED=true
 export WORKER_EMBEDDING_ENRICHMENT_ENABLED=true
 export WORKER_TENANTS=<project-tenant>

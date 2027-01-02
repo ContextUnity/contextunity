@@ -197,12 +197,14 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                         raise BrainValidationError(
                             "committed service Engram replay digest is invalid"
                         )
+                    # Row locks here could deadlock with a CellEdge revision; nothing is written.
                     resolved = await self._validate_record(
                         conn,
                         tenant_id=tenant_id,
                         user_id=owner.owner_user_id,
                         subject=subject,
                         record=committed_record,
+                        lock=False,
                     )
                     _ = await self._verified_edge_rows(
                         conn, tenant_id, subject, committed_record, resolved=resolved

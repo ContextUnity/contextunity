@@ -213,9 +213,16 @@ class EngramDependenciesMixin(SqliteConnectionMixin):
         record: EngramRecord,
         *,
         resolved: EngramResolvedDependencies,
+        receipts_optional: bool = False,
     ) -> tuple[EngramViewEvidenceCellEdge, ...]:
-        """Require persisted receipts to equal those the resolved current evidence produces."""
+        """Require persisted receipts to equal those the resolved current evidence produces.
+
+        ``receipts_optional`` admits a draft stored before proposals wrote receipts: it has none
+        and yields no rows. A partial or different set is still rejected.
+        """
         payloads = EngramDependenciesMixin._receipt_payloads(db, tenant_id, subject, record)
+        if receipts_optional and not payloads:
+            return ()
         return materialize_view_edge_rows(
             subject=subject,
             record=record,

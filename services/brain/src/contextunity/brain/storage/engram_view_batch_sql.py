@@ -1,6 +1,6 @@
 """Shared SQL and evidence admission for authorized Engram View parents."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from typing import Literal, Protocol, Self
 from uuid import UUID
 
@@ -164,13 +164,25 @@ def batch_edge_cells_column_sql(dialect: EngramBatchDialect, *, tenant: str, cel
 
 
 def engram_view_rows_sql(*, tenant: str, parents: str, edge_cells: str = "") -> str:
-    """Select every pinned parent's View joined to its ordered sections."""
+    """Select each pinned View and its ordered sections while its exact parent is still current.
+
+    The parent is admitted in the statement that reads the View, so both share one snapshot.
+    """
     return f"""SELECT view_index.*, section.ordinal AS section_ordinal,
            section.codec AS section_codec, section.payload AS section_payload,
            section.content_hash AS section_content_hash,
            section.token_count AS section_token_count,
            section.source_rows AS section_source_rows{edge_cells}
         FROM engram_view_indexes AS view_index
+        JOIN engrams AS engram
+          ON engram.tenant_id = view_index.tenant_id AND engram.engram_id = view_index.engram_id
+         AND engram.current_revision = view_index.revision
+         AND engram.lifecycle = 'active' AND engram.eligibility = 'provisional'
+        JOIN engram_revisions AS revision
+          ON revision.tenant_id = engram.tenant_id AND revision.engram_id = engram.engram_id
+         AND revision.revision = view_index.revision
+         AND revision.source_hash = view_index.source_hash
+         AND revision.content_hash = view_index.parent_content_hash
         LEFT JOIN engram_view_sections AS section
           ON section.tenant_id = view_index.tenant_id
          AND section.engram_id = view_index.engram_id
@@ -238,7 +250,7 @@ class EngramViewBatchSession[Row: _BatchRow]:
     @property
     def edge_cell_ids(self) -> list[str]:
         """Return every distinct Cell the staged CellEdges need, in a stable order."""
-        edges = (edge for cited in self._edges.values() for edge in cited or ())
+        edges = (edge for key in self._parents for edge in self._edges[key] or ())
         return sorted({str(cell_id) for edge in edges for cell_id in edge.cell_ids})
 
     def stage_parents(self, rows: Sequence[Row], decode: Callable[[Row], EngramRecord]) -> None:
@@ -263,6 +275,12 @@ class EngramViewBatchSession[Row: _BatchRow]:
                 self._parents[key] = record
                 self._receipts[key] = row["batch_edge_receipts"]
                 self._edges[key] = _decode_edges(row["batch_edge_evidence"])
+
+    def retain_parents(self, current: Collection[UUID]) -> None:
+        """Drop every staged parent whose owner evidence is not current."""
+        self._parents = {
+            key: record for key, record in self._parents.items() if record.engram_id in current
+        }
 
     def assemble(
         self,
