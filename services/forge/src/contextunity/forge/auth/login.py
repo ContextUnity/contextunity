@@ -11,7 +11,10 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 from starlette.routing import Route
 
-from contextunity.forge.auth.operator_bearer import resolve_context_token_from_bearer
+from contextunity.forge.auth.operator_bearer import (
+    resolve_browser_session,
+    resolve_context_token_from_bearer,
+)
 from contextunity.forge.auth.session_keys import SESSION_AUTH_KEY, SESSION_ID_KEY
 from contextunity.forge.auth.session_store import get_forge_session_store
 from contextunity.forge.auth.web_security import clear_csrf_token, rotate_csrf_token
@@ -58,17 +61,9 @@ async def login_page(request: Request) -> Response:
     """Render the dashboard login form."""
     next_path = _safe_next_path(request.query_params.get("next"))
 
-    if request.session.get(SESSION_AUTH_KEY):
-        session_id = request.session.get(SESSION_ID_KEY)
-        if isinstance(session_id, str) and session_id:
-            store = get_forge_session_store()
-            bearer = store.get(session_id)
-            token = resolve_context_token_from_bearer(bearer, get_config()) if bearer else None
-            if token is not None and token.has_permission(Permissions.ADMIN_READ):
-                return RedirectResponse(next_path, status_code=302)
-            store.revoke(session_id)
-        request.session.pop(SESSION_AUTH_KEY, None)
-        request.session.pop(SESSION_ID_KEY, None)
+    resolved = await resolve_browser_session(request.session, get_config())
+    if resolved is not None and resolved[0].has_permission(Permissions.ADMIN_READ):
+        return RedirectResponse(next_path, status_code=302)
 
     return _templates.TemplateResponse(
         request,
@@ -92,8 +87,9 @@ async def login_submit(request: Request) -> Response:
             status_code=401,
         )
 
-    verified = resolve_context_token_from_bearer(token_raw, cfg)
-    if verified is None or not verified.has_permission(Permissions.ADMIN_READ):
+    verified = await resolve_context_token_from_bearer(token_raw, cfg)
+    token_ttl = (verified.exp_unix or 0.0) - time() if verified is not None else 0.0
+    if verified is None or token_ttl <= 0 or not verified.has_permission(Permissions.ADMIN_READ):
         return _templates.TemplateResponse(
             request,
             "auth/login.html",
@@ -101,7 +97,6 @@ async def login_submit(request: Request) -> Response:
             status_code=401,
         )
 
-    token_ttl = None if verified.exp_unix is None else verified.exp_unix - time()
     request.session[SESSION_ID_KEY] = get_forge_session_store().create(
         token_raw,
         ttl_seconds=token_ttl,

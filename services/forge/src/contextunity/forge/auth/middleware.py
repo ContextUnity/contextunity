@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.permissions import Permissions
-from contextunity.core.token_utils import extract_and_verify_token_from_http_request
+from contextunity.core.token_utils import HTTP_TOKEN_HEADER
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
@@ -16,11 +16,11 @@ from starlette.types import ASGIApp
 
 from contextunity.forge.auth.operator_bearer import (
     reset_request_operator_bearer,
+    resolve_browser_session,
     resolve_context_token_from_bearer,
     set_request_operator_bearer,
 )
-from contextunity.forge.auth.session_keys import SESSION_AUTH_KEY, SESSION_ID_KEY
-from contextunity.forge.auth.session_store import get_forge_session_store
+from contextunity.forge.auth.web_security import SAFE_METHODS
 from contextunity.forge.config import get_config
 
 if TYPE_CHECKING:
@@ -33,7 +33,8 @@ logger = get_contextunit_logger(__name__)
 _RequestHandler = Callable[[Request], Awaitable[Response]]
 
 _PUBLIC_PATHS: frozenset[str] = frozenset({"/healthz", "/login/", "/logout/"})
-_WRITE_PATHS: frozenset[str] = frozenset()
+# Writes only the caller's own saved views, so ``admin:read`` is enough.
+_SELF_PREFERENCE_PATHS: frozenset[str] = frozenset({"/grid/preferences/"})
 _STATE_KEY = "forge_token"
 
 
@@ -64,6 +65,20 @@ def _is_public_path(path: str) -> bool:
     return path.startswith("/static/")
 
 
+def _header_bearer(request: Request) -> str | None:
+    """Return the one header credential, ``""`` if malformed or ambiguous, ``None`` if absent."""
+    authorization = request.headers.getlist("authorization")
+    context_token = request.headers.getlist(HTTP_TOKEN_HEADER)
+    if not authorization and not context_token:
+        return None
+    if len(authorization) + len(context_token) != 1:
+        return ""
+    if context_token:
+        return context_token[0].strip()
+    scheme, _, credential = authorization[0].partition(" ")
+    return credential.strip() if scheme == "Bearer" else ""
+
+
 def _wants_html(request: Request) -> bool:
     accept = request.headers.get("accept", "")
     if "application/json" in accept and "text/html" not in accept:
@@ -92,24 +107,39 @@ class ForgeAuthMiddleware(BaseHTTPMiddleware):
     ) -> None:
         super().__init__(app)
         self._config = config
-        self._write_paths = write_paths or _WRITE_PATHS
+        self._write_paths = write_paths or frozenset()
 
     async def dispatch(self, request: Request, call_next: _RequestHandler) -> Response:
+        # Enter request scope before any other work: the bootstrap bearer stays unreachable here.
+        request_scope = set_request_operator_bearer(None)
+        try:
+            return await self._authorize(request, call_next)
+        finally:
+            reset_request_operator_bearer(request_scope)
+
+    async def _authorize(self, request: Request, call_next: _RequestHandler) -> Response:
         config = self._config or get_config()
         path = request.url.path
 
         if _is_public_path(path):
             return await call_next(request)
 
-        token, bearer = self._resolve_token(request, config)
-        if token is None:
+        # A presented header is the whole credential: a browser session never covers for it.
+        header = _header_bearer(request)
+        if header is None:
+            resolved = await resolve_browser_session(request.session, config)
+        else:
+            verified = await resolve_context_token_from_bearer(header, config)
+            resolved = None if verified is None else (verified, header)
+        if resolved is None:
             logger.warning("Forge: unauthenticated request to %s", path)
             redirect = None
-            if not path.startswith("/api/") and _wants_html(request):
+            if header is None and not path.startswith("/api/") and _wants_html(request):
                 redirect = _login_redirect(request)
             return _missing_auth(html_redirect=redirect)
+        token, bearer = resolved
 
-        required = Permissions.ADMIN_WRITE if path in self._write_paths else Permissions.ADMIN_READ
+        required = self._required_permission(request.method, path)
         if not _has_permission(token, required):
             logger.warning(
                 "Forge: token lacks %s on %s (has: %s)",
@@ -119,43 +149,17 @@ class ForgeAuthMiddleware(BaseHTTPMiddleware):
             )
             return _forbidden(required)
 
-        context_token = set_request_operator_bearer(bearer)
+        _ = set_request_operator_bearer(bearer)
         request.state.forge_token = token
-        try:
-            return await call_next(request)
-        finally:
-            reset_request_operator_bearer(context_token)
+        return await call_next(request)
 
-    def _resolve_token(
-        self,
-        request: Request,
-        config: ForgeConfig,
-    ) -> tuple[ContextToken | None, str]:
-        session = request.session
-        if session.get(SESSION_AUTH_KEY):
-            session_id = session.get(SESSION_ID_KEY)
-            if isinstance(session_id, str) and session_id:
-                bearer = get_forge_session_store().get(session_id)
-                if bearer:
-                    token = resolve_context_token_from_bearer(bearer, config)
-                    if token is not None:
-                        return token, bearer
-                get_forge_session_store().revoke(session_id)
-            session.pop(SESSION_AUTH_KEY, None)
-            session.pop(SESSION_ID_KEY, None)
-
-        token = extract_and_verify_token_from_http_request(
-            request,
-            shield_url=config.shield_url,
-            service_name="Forge",
-            config=config,
-        )
-        if token is not None and not token.is_expired():
-            auth = request.headers.get("authorization", "")
-            bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else auth.strip()
-            return token, bearer
-
-        return None, ""
+    def _required_permission(self, method: str, path: str) -> str:
+        """Require ``admin:write`` on write paths and on every unsafe method but own preferences."""
+        if path in self._write_paths:
+            return Permissions.ADMIN_WRITE
+        if method in SAFE_METHODS or path in _SELF_PREFERENCE_PATHS:
+            return Permissions.ADMIN_READ
+        return Permissions.ADMIN_WRITE
 
 
 def get_token_from_request(request: Request) -> ContextToken | None:
@@ -163,12 +167,4 @@ def get_token_from_request(request: Request) -> ContextToken | None:
     return getattr(request.state, _STATE_KEY, None)
 
 
-def verify_grpc_token(bearer: str, *, config: ForgeConfig | None = None) -> ContextToken | None:
-    """Verify or parse an operator bearer string."""
-    from contextunity.forge.config import get_config as _get_config
-
-    cfg = config or _get_config()
-    return resolve_context_token_from_bearer(bearer, cfg)
-
-
-__all__ = ["ForgeAuthMiddleware", "get_token_from_request", "verify_grpc_token"]
+__all__ = ["ForgeAuthMiddleware", "get_token_from_request"]

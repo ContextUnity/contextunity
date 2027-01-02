@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Generator
 from pathlib import Path
 
@@ -117,7 +118,9 @@ def test_production_app_grid_preferences_require_admin_read_and_persist(
         user_id="denied-user",
     )
     denied_bearer = _signed_bearer(denied_token)
-    verified_denied = resolve_context_token_from_bearer(denied_bearer, configured_forge_auth)
+    verified_denied = asyncio.run(
+        resolve_context_token_from_bearer(denied_bearer, configured_forge_auth)
+    )
     assert verified_denied is not None
     assert not verified_denied.has_permission(Permissions.ADMIN_READ)
     denied_client = TestClient(

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hmac
 import secrets
+from collections.abc import Mapping
 from http.cookies import SimpleCookie
+from types import MappingProxyType
 
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
@@ -19,13 +21,21 @@ _CSRF_COOKIE_NAME = "csrftoken"
 _CSRF_HEADER_NAME = "x-csrftoken"
 _CSRF_FORM_FIELD = "csrf_token"
 
-_SAFE_METHODS: frozenset[str] = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
+SAFE_METHODS: frozenset[str] = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 _FORM_CONTENT_TYPES = ("application/x-www-form-urlencoded", "multipart/form-data")
 _MAX_FORM_BODY_BYTES = 1024 * 1024
 _CSP_NONCE_STATE_KEY = "csp_nonce"
-_CDN_SCRIPT_URLS = (
-    "https://unpkg.com/htmx.org@1.9.10",
-    "https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js",
+ECHARTS_SCRIPT_URL = "https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"
+# Every external script Forge may load, with the SRI digest of its published npm file.
+PINNED_SCRIPTS: Mapping[str, str] = MappingProxyType(
+    {
+        "https://unpkg.com/htmx.org@1.9.10": (
+            "sha384-D1Kt99CQMDuVetoL1lrYwg5t+9QdHe7NLX/SoJYkXDFfX37iInKRy5xLSi8nO7UC"
+        ),
+        ECHARTS_SCRIPT_URL: (
+            "sha384-BQKzmHvQLMCAnL3UtDBA1Al5tFjsCz1wrMlIUA1wkzo14DYkRWjywW+p9pCj0cwd"
+        ),
+    }
 )
 _CSP_STATIC_DIRECTIVES = (
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
@@ -63,8 +73,18 @@ def csp_nonce(request: HTTPConnection) -> str:
 
 
 def _content_security_policy(nonce: str) -> str:
-    script_src = " ".join(("'self'", f"'nonce-{nonce}'", *_CDN_SCRIPT_URLS))
+    script_src = " ".join(("'self'", f"'nonce-{nonce}'", *PINNED_SCRIPTS))
     return f"default-src 'self'; script-src {script_src}; {_CSP_STATIC_DIRECTIVES}"
+
+
+def pin_script_integrity(html: str) -> str:
+    """Add the pinned SRI digest to the bare catalog script tags that grid-view-spec writes."""
+    for url, digest in PINNED_SCRIPTS.items():
+        html = html.replace(
+            f'<script src="{url}"></script>',
+            f'<script src="{url}" integrity="{digest}" crossorigin="anonymous"></script>',
+        )
+    return html
 
 
 def _csrf_cookie(token: str | None, *, secure: bool) -> str:
@@ -141,7 +161,7 @@ class ForgeWebSecurityMiddleware:
         nonce = secrets.token_urlsafe(16)
         setattr(request.state, _CSP_NONCE_STATE_KEY, nonce)
 
-        if request.method not in _SAFE_METHODS:
+        if request.method not in SAFE_METHODS:
             try:
                 verified = await _verified_receive(request, receive)
             except (HTTPException, MultiPartException, ValueError):
@@ -174,9 +194,13 @@ class ForgeWebSecurityMiddleware:
 
 
 __all__ = [
+    "ECHARTS_SCRIPT_URL",
+    "PINNED_SCRIPTS",
+    "SAFE_METHODS",
     "ForgeWebSecurityMiddleware",
     "clear_csrf_token",
     "csp_nonce",
     "ensure_csrf_token",
+    "pin_script_integrity",
     "rotate_csrf_token",
 ]

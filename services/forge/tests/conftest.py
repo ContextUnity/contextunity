@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 
 import pytest
+from fakeredis import FakeServer
+from fakeredis.aioredis import FakeRedis
 
 _SUPPORT_ROOT = str(Path(__file__).parent)
 if _SUPPORT_ROOT not in sys.path:
@@ -60,3 +62,17 @@ def offline_dashboard_clients(monkeypatch: pytest.MonkeyPatch) -> None:
         "contextunity.forge.data.brain_admin_client.BrainAdminClient",
         OfflineBrainAdminClient,
     )
+
+
+@pytest.fixture(autouse=True)
+def forge_revocation_redis(monkeypatch: pytest.MonkeyPatch) -> FakeServer:
+    """Serve the default Redis URL from memory; every other URL stays unreachable."""
+    server = FakeServer()
+
+    def from_url(url: str, **_options: object) -> FakeRedis:
+        if not url.startswith("redis://localhost:6379"):
+            raise ConnectionError(f"Redis is offline in Forge tests: {url}")
+        return FakeRedis(server=server, decode_responses=True)
+
+    monkeypatch.setattr("redis.asyncio.from_url", from_url)
+    return server
