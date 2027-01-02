@@ -247,7 +247,7 @@ category: security
 severity: high
 status: completed
 discovered_at: "2026-12-31"
-verified_in: "F-003 (f16624b5): one async verifier covers headers, login and browser sessions with revocation, project binding and exact-token binding, verified by test_forge_auth_hardening.py (0 hits on AUDIT-SEC-FORGE-AUTH-SINGLE-VERIFIER)."
+verified_in: "F-003 (c7af8a2d): one async verifier covers headers, login and browser sessions with revocation, project binding and exact-token binding, verified by test_forge_auth_hardening.py (0 hits on AUDIT-SEC-FORGE-AUTH-SINGLE-VERIFIER)."
 owner_spec: F-003
 owner_task: forge-http-auth-revocation-and-sri
 affected_paths:
@@ -424,7 +424,7 @@ category: security
 severity: medium
 status: completed
 discovered_at: "2026-12-31"
-verified_in: "F-003 (f16624b5, 25761a1e): every external script tag carries a catalog sha384 digest and pin_script_integrity clears unpinned loader URLs from grid-view-config, verified by the HTML-parser census in test_forge_auth_hardening.py."
+verified_in: "F-003 (c7af8a2d, 99234d61): every external script tag carries a catalog sha384 digest and pin_script_integrity clears unpinned loader URLs from grid-view-config, verified by the HTML-parser census in test_forge_auth_hardening.py."
 owner_spec: F-003
 owner_task: forge-http-auth-revocation-and-sri
 affected_paths:
@@ -1527,7 +1527,7 @@ category: correctness
 severity: medium
 status: completed
 discovered_at: "2026-12-31"
-verified_in: "F-003 (4f25e7af): SqlitePrefs uses a locked autocommit connection, so a failed save leaves no pending write, verified by the SQLITE_BUSY reopen proof in test_prefs_and_charts_honesty.py (0 hits on ARCH-FORGE-SQLITE-AUTOCOMMIT)."
+verified_in: "F-003 (0b09a114): SqlitePrefs uses a locked autocommit connection, so a failed save leaves no pending write, verified by the SQLITE_BUSY reopen proof in test_prefs_and_charts_honesty.py (0 hits on ARCH-FORGE-SQLITE-AUTOCOMMIT)."
 owner_spec: F-003
 owner_task: forge-prefs-rollback-and-honest-charts
 affected_paths:
@@ -2525,7 +2525,7 @@ category: ux_parity
 severity: medium
 status: completed
 discovered_at: "2026-12-31"
-verified_in: "F-003 (bb583c56, 25761a1e): all 8 Forge CLI commands write raw JSON to stdout through the shipped entrypoint, verified byte-exact by test_forge_cli_json.py (0 hits on AUDIT-CLI-NO-RICH-CONSOLE-PRINT-JSON-DUMPS)."
+verified_in: "F-003 (ef495660, 99234d61): all 8 Forge CLI commands write raw JSON to stdout through the shipped entrypoint, verified byte-exact by test_forge_cli_json.py (0 hits on AUDIT-CLI-NO-RICH-CONSOLE-PRINT-JSON-DUMPS)."
 owner_spec: F-003
 owner_task: forge-cli-raw-json-output
 affected_paths:
