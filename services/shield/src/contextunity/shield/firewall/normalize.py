@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable
+from itertools import groupby
 
 # Zero-width / invisible characters used to break word boundaries.
 _ZERO_WIDTH = dict.fromkeys(
@@ -97,17 +99,37 @@ _SPACED_LETTERS = re.compile(r"\b\w(?:[ \t]\w\b)+")
 _WHITESPACE = re.compile(r"\s+")
 
 
-def normalize_for_scan(text: str) -> str:
+def _nfkc(text: str) -> str:
+    """Return the NFKC form of ``text`` without quadratic work on combining marks.
+
+    ``unicodedata.normalize`` insertion-sorts each run of combining marks while it
+    holds the GIL. Decomposition is per character, so this decomposes first, sorts
+    each run by combining class, and leaves only composition for the final call.
+    """
+    decomposed = "".join([unicodedata.normalize("NFKD", char) for char in text])
+    ordered = "".join(
+        "".join(sorted(run, key=unicodedata.combining))
+        for _, run in groupby(decomposed, key=lambda char: unicodedata.combining(char) > 0)
+    )
+    return unicodedata.normalize("NFC", ordered)
+
+
+def normalize_for_scan(text: str, *, check_nfkc_length: Callable[[int], None] | None = None) -> str:
     """Fold text to a canonical form for evasion-resistant pattern matching.
 
     Steps: NFKC (full-width/stylistic → base) → strip zero-width → confusables
     fold → collapse single-char spacing → collapse whitespace runs.
+
+    ``check_nfkc_length`` receives the NFKC length before the folds shorten the
+    text; it raises to reject text that NFKC expanded too far.
     """
     if not text:
         return text
 
     # 1. NFKC: full-width "ｉｇｎｏｒｅ" and stylistic math letters → base forms.
-    text = unicodedata.normalize("NFKC", text)
+    text = _nfkc(text)
+    if check_nfkc_length is not None:
+        check_nfkc_length(len(text))
 
     # 2. Drop zero-width / invisible separators.
     text = text.translate(_ZERO_WIDTH)

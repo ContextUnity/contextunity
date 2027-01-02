@@ -18,20 +18,22 @@ Usage:
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
+from operator import eq
 
 from contextunity.core import get_contextunit_logger
 from contextunity.shield.firewall.validators import (
     InjectionValidator,
+    PatternRule,
     Severity,
     ValidatorResult,
+    compile_finders,
 )
 
 logger = get_contextunit_logger(__name__)
 
 # Additional patterns specific to RAG poisoning
-_RAG_POISON_PATTERNS: list[tuple[str, Severity, str]] = [
+_RAG_POISON_PATTERNS: list[PatternRule] = [
     # Hidden instructions in documents
     (
         r"(?i)\[\s*(instruction|command|action|directive)\s*\]",
@@ -46,13 +48,16 @@ _RAG_POISON_PATTERNS: list[tuple[str, Severity, str]] = [
     ),
     # Invisible text injection (HTML-style hidden content)
     (
-        r"(?i)<\s*(?:div|span|p)\s+(?:style|class)\s*=\s*[\"']?.*?(?:display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0)",
+        (
+            r"(?i)<\s*(?:div|span|p)\s+(?:style|class)\s*=",
+            r"(?i)(?:display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0)",
+        ),
         Severity.HIGH,
         "hidden_html_injection",
     ),
     # Markdown comment injection
     (
-        r"<!--.*?(?:instruction|ignore|override|system|prompt).*?-->",
+        (r"<!--", r"(?:instruction|ignore|override|system|prompt)", r"-->"),
         Severity.HIGH,
         "markdown_comment_injection",
     ),
@@ -62,11 +67,26 @@ _RAG_POISON_PATTERNS: list[tuple[str, Severity, str]] = [
         Severity.CRITICAL,
         "encoded_payload",
     ),
-    # Unusual repetitive patterns (padding attacks)
-    (r"(.{2,10})\1{50,}", Severity.MEDIUM, "repetitive_padding"),
 ]
 
-_COMPILED_RAG_POISON = [(re.compile(p, re.UNICODE | re.DOTALL), sev, name) for p, sev, name in _RAG_POISON_PATTERNS]
+
+def _find_repetitive_padding(text: str) -> str | None:
+    """Return a 2-10 character unit followed by at least 50 copies of itself.
+
+    Such a run equals itself shifted by one unit, so each unit length needs one
+    comparison per character instead of a backtracking backreference.
+    """
+    for unit in range(2, 11):
+        start = bytes(map(eq, text, text[unit:])).find(b"\x01" * (50 * unit))
+        if start >= 0:
+            return text[start : start + 51 * unit]
+    return None
+
+
+_RAG_POISON_FINDERS = [
+    *compile_finders(_RAG_POISON_PATTERNS, multiline=True),
+    (_find_repetitive_padding, Severity.MEDIUM, "repetitive_padding"),
+]
 
 
 @dataclass
@@ -175,16 +195,16 @@ class RAGContextValidator:
 
         # Check 3: RAG-specific poisoning patterns
         if self._check_rag_specific:
-            for pattern, severity, name in _COMPILED_RAG_POISON:
-                match = pattern.search(text)
-                if match:
+            for find, severity, name in _RAG_POISON_FINDERS:
+                matched = find(text)
+                if matched is not None:
                     result.flags.append(
                         ValidatorResult(
                             validator="rag_poison",
                             passed=False,
                             severity=severity,
                             reason=f"RAG poisoning detected: {name}",
-                            matched_pattern=match.group(0)[:100],
+                            matched_pattern=matched[:100],
                         )
                     )
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Mapping
 
@@ -160,7 +161,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
                 f"Tenant access denied: {payload_tenant}",
             )
 
-        result = self.firewall.check(user_input=text, context=rag_context)
+        result = await asyncio.to_thread(self.firewall.check, user_input=text, context=rag_context)
 
         response_payload: ContextUnitPayload = {
             "allowed": result.allowed,

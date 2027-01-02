@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+import grpc
 import pytest
 from contextunity.core.dlq import LocalFileDlqWriter
-from contextunity.core.exceptions import SecurityError
+from contextunity.core.exceptions import ContextUnityError, SecurityError
 from contextunity.core.faults import (
     AGENT_FAULT,
     FAULT_CLASSES,
@@ -21,6 +22,7 @@ from contextunity.core.faults import (
     is_fault_class,
     penalizes_agent_q,
 )
+from contextunity.core.grpc_errors import get_grpc_status_code
 from contextunity.core.passbyref import ReferenceExpiredError
 from contextunity.core.types import JsonDict, is_json_dict
 from pydantic import BaseModel, ValidationError
@@ -165,6 +167,11 @@ def test_classify_exception_maps_observable_fault_class(
     expected: FaultClass,
 ) -> None:
     assert classify_exception(factory()) == expected
+
+
+def test_shield_validation_error_is_invalid_argument() -> None:
+    error = ContextUnityError(code="SHIELD_VALIDATION_ERROR")
+    assert get_grpc_status_code(error) is grpc.StatusCode.INVALID_ARGUMENT
 
 
 _ENVELOPE_KEYS = {

@@ -16,7 +16,8 @@ import time
 from dataclasses import dataclass, field
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import SecurityError
+from contextunity.core.exceptions import ConfigurationError, SecurityError
+from contextunity.shield.exceptions import ShieldValidationError
 from contextunity.shield.firewall.normalize import normalize_for_scan
 from contextunity.shield.firewall.validators import (
     InjectionValidator,
@@ -27,17 +28,19 @@ from contextunity.shield.firewall.validators import (
 
 logger = get_contextunit_logger(__name__)
 
+DEFAULT_MAX_INPUT_CHARS = 100_000
+
 
 @dataclass
 class ShieldResult:
     """Aggregated results and decisions from all executed Shield validators.
 
     Attributes:
-        allowed: True if the input successfully passed all security validators.
-        reason: Summary description of the validation failure, empty if passed.
-        flags: List of individual validator results that failed.
+        allowed: True if no finding reached the blocking severity threshold.
+        reason: Summary description of the findings when blocked, else empty.
+        flags: All findings, including those below the blocking threshold.
         latency_ms: Total processing time in milliseconds.
-        severity: The maximum severity category found among the failures.
+        severity: The maximum severity category found among the findings.
     """
 
     allowed: bool = True
@@ -51,7 +54,7 @@ class ShieldResult:
         """Indicate whether the request was blocked by any active validator.
 
         Returns:
-            True if one or more validators flagged the input, else False.
+            True if a finding reached the blocking threshold, else False.
         """
         return not self.allowed
 
@@ -64,6 +67,8 @@ class Shield:
     """
 
     _fail_closed: bool
+    _max_input_chars: int
+    _block_threshold: Severity
 
     def __init__(
         self,
@@ -71,6 +76,8 @@ class Shield:
         injection_enabled: bool = True,
         jailbreak_enabled: bool = True,
         fail_closed: bool = True,
+        max_input_chars: int = DEFAULT_MAX_INPUT_CHARS,
+        block_threshold: Severity = Severity.HIGH,
     ) -> None:
         """Initialize the Shield instance.
 
@@ -79,8 +86,17 @@ class Shield:
             jailbreak_enabled: Whether to check inputs for LLM jailbreak attempts.
             fail_closed: If True, block requests on internal validator errors
                 (recommended default for safe operations).
+            max_input_chars: Largest accepted combined length of input and context.
+            block_threshold: Lowest finding severity that blocks a request.
+
+        Raises:
+            ConfigurationError: If ``max_input_chars`` is not positive.
         """
+        if max_input_chars <= 0:
+            raise ConfigurationError("Shield max_input_chars must be positive")
         self._fail_closed = fail_closed
+        self._max_input_chars = max_input_chars
+        self._block_threshold = block_threshold
         self._validators: list[InjectionValidator | JailbreakValidator] = []
 
         if injection_enabled:
@@ -103,8 +119,14 @@ class Shield:
 
         Returns:
             A ShieldResult capturing the final allow/block decision and metrics.
+
+        Raises:
+            ShieldValidationError: If the input exceeds the size cap, either as
+                received or after Unicode normalization expands it.
         """
         start = time.monotonic()
+        if len(user_input) + len(context) > self._max_input_chars:
+            raise ShieldValidationError(f"Scan input exceeds {self._max_input_chars} characters")
         result = ShieldResult()
         full_text = f"{user_input}\n{context}" if context else user_input
 
@@ -113,37 +135,42 @@ class Shield:
         # we keep both rather than replacing raw with normalized. Flags are deduped
         # per validator by reason so a hit in both variants counts once.
         scan_texts = [full_text]
-        normalized = normalize_for_scan(full_text)
+        # The joining newline is not input, so it does not count against the cap.
+        nfkc_limit = self._max_input_chars + (1 if context else 0)
+
+        def check_nfkc_length(nfkc_length: int) -> None:
+            if nfkc_length > nfkc_limit:
+                raise ShieldValidationError(f"Normalized scan input exceeds {self._max_input_chars} characters")
+
+        normalized = normalize_for_scan(full_text, check_nfkc_length=check_nfkc_length)
         if normalized != full_text:
             scan_texts.append(normalized)
 
         for validator in self._validators:
+            # Keep the worst finding per reason: a reason can carry several severities.
+            findings: dict[str, ValidatorResult] = {}
             try:
-                seen_reasons: set[str] = set()
-                for scan_text in scan_texts:
-                    vr = validator.check(scan_text)
-                    if not vr.passed and vr.reason not in seen_reasons:
-                        seen_reasons.add(vr.reason)
-                        result.flags.append(vr)
-                        if vr.severity.value > result.severity.value:
-                            result.severity = vr.severity
+                for finding in (f for scan_text in scan_texts for f in validator.scan(scan_text)):
+                    known = findings.get(finding.reason)
+                    if known is None or finding.severity.value > known.severity.value:
+                        findings[finding.reason] = finding
             except Exception as e:
                 logger.error("Validator %s failed: %s", validator.name, e)
                 if self._fail_closed:
-                    result.flags.append(
-                        ValidatorResult(
-                            validator=validator.name,
-                            passed=False,
-                            severity=Severity.HIGH,
-                            reason=f"Validator error: {e}",
-                        )
+                    reason = f"Validator error: {e}"
+                    findings[reason] = ValidatorResult(
+                        validator=validator.name,
+                        passed=False,
+                        severity=Severity.CRITICAL,
+                        reason=reason,
                     )
+            result.flags.extend(findings.values())
 
-        # Decision: block if any validator flagged
         if result.flags:
-            result.allowed = False
-            reasons = [f.reason for f in result.flags]
-            result.reason = "; ".join(reasons)
+            result.severity = max((flag.severity for flag in result.flags), key=lambda severity: severity.value)
+            if result.severity.value >= self._block_threshold.value:
+                result.allowed = False
+                result.reason = "; ".join(flag.reason for flag in result.flags)
 
         result.latency_ms = (time.monotonic() - start) * 1000
 
@@ -172,7 +199,8 @@ class Shield:
             The ShieldResult if the request is allowed.
 
         Raises:
-            ShieldBlockedError: If the input is flagged by any active validator.
+            ShieldBlockedError: If a finding reaches the blocking threshold.
+            ShieldValidationError: If the input exceeds the size cap.
         """
         result = self.check(user_input, context)
         if result.blocked:

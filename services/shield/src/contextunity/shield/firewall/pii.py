@@ -18,8 +18,10 @@ from pathlib import Path
 from typing import ClassVar, Literal, Protocol, TypedDict, TypeGuard
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.types import is_json_dict, is_object_list
+from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.parsing import yaml_load
 from contextunity.shield.firewall.validators import Severity, ValidatorResult
+from pydantic import BaseModel, ConfigDict, Field
 
 logger = get_contextunit_logger(__name__)
 
@@ -62,6 +64,20 @@ class _PIIDetection(TypedDict):
     strategy: str
 
 
+class _PIIRule(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="forbid")
+
+    name: str = Field(min_length=1)
+    pattern: str = Field(min_length=1)
+    severity: str = "MEDIUM"
+
+
+class _PIIRuleFile(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="forbid")
+
+    rules: list[_PIIRule] = Field(min_length=1)
+
+
 def load_pii_rules(yaml_path: str | Path | None = None) -> list[tuple[re.Pattern[str], str, Severity]]:
     """Compile configured PII regexes from a YAML rules file.
 
@@ -69,44 +85,18 @@ def load_pii_rules(yaml_path: str | Path | None = None) -> list[tuple[re.Pattern
         yaml_path: Optional rules file; defaults to the bundled ``rules/pii.yaml``.
 
     Returns:
-        Successfully compiled ``(pattern, name, severity)`` entries. Invalid
-        files or read errors return an empty or partially compiled list.
+        Compiled ``(pattern, name, severity)`` entries for every configured rule.
+
+    Raises:
+        ConfigurationError: If the file is unreadable or any rule is invalid.
     """
-    if not yaml_path:
-        yaml_path = Path(__file__).parent / "rules" / "pii.yaml"
-
-    compiled_rules: list[tuple[re.Pattern[str], str, Severity]] = []
-
+    path = Path(yaml_path) if yaml_path else Path(__file__).parent / "rules" / "pii.yaml"
     try:
-        import yaml
-
-        with open(yaml_path, "r", encoding="utf-8") as f:
-            data_obj: object = yaml.safe_load(f) or {}
-
-        if not is_json_dict(data_obj):
-            return compiled_rules
-
-        rules_obj = data_obj.get("rules", [])
-        if not is_object_list(rules_obj):
-            return compiled_rules
-
-        for rule_obj in rules_obj:
-            if not is_json_dict(rule_obj):
-                continue
-            pattern_obj = rule_obj.get("pattern")
-            name_obj = rule_obj.get("name")
-            severity_obj = rule_obj.get("severity", "MEDIUM")
-
-            if not isinstance(pattern_obj, str) or not isinstance(name_obj, str):
-                continue
-            severity_str = severity_obj if isinstance(severity_obj, str) else "MEDIUM"
-
-            severity = getattr(Severity, severity_str.upper(), Severity.MEDIUM)
-            compiled_rules.append((re.compile(pattern_obj, re.UNICODE), name_obj, severity))
-    except Exception as e:
-        logger.warning("Failed to load PII rules from %s: %s", yaml_path, e)
-
-    return compiled_rules
+        with path.open(encoding="utf-8") as stream:
+            rules = _PIIRuleFile.model_validate(yaml_load(stream)).rules
+        return [(re.compile(rule.pattern), rule.name, Severity[rule.severity.upper()]) for rule in rules]
+    except Exception as exc:
+        raise ConfigurationError(f"Invalid PII rules file {path}: {exc}") from exc
 
 
 _COMPILED_PII = load_pii_rules()
@@ -154,14 +144,17 @@ class PIIValidator:
         """Configure regex and optional Presidio PII checks.
 
         Args:
-            strategy: ``pattern``, ``presidio``, or ``both``; missing Presidio
-                falls back to pattern-only mode.
+            strategy: ``pattern``, ``presidio``, or ``both``.
             language: Language passed to Presidio analysis.
             block_on_detection: Whether qualifying PII produces a block.
             min_severity: Lowest severity that counts as a detection.
             entity_denylist: Optional set of PII entity types to consider.
             entity_allowlist: Entity types excluded from blocking.
             rules_path: Optional custom YAML rules file.
+
+        Raises:
+            ConfigurationError: If the rules file is invalid, or the strategy
+                needs Presidio and its analyzer cannot be initialized.
         """
         self._strategy = strategy
         self._language = language
@@ -174,23 +167,16 @@ class PIIValidator:
 
         if strategy in ("presidio", "both"):
             try:
-                presidio_module = import_module("presidio_analyzer")
-                analyzer_ctor = getattr(presidio_module, "AnalyzerEngine", None)
-                if callable(analyzer_ctor):
-                    analyzer_obj: object = analyzer_ctor()
-                    if _is_presidio_analyzer(analyzer_obj):
-                        self._presidio = analyzer_obj
-                        logger.info("PIIValidator: Presidio engine initialized (lang=%s)", language)
-                    else:
-                        logger.warning("Presidio AnalyzerEngine returned an invalid analyzer")
-                else:
-                    raise ImportError("AnalyzerEngine not found in presidio_analyzer")
-            except ImportError:
-                logger.warning(
-                    "presidio-analyzer not installed — falling back to pattern-only. "
+                analyzer: object = import_module("presidio_analyzer").AnalyzerEngine()
+            except Exception as exc:
+                raise ConfigurationError(
+                    f"PII strategy '{strategy}' requires a working presidio-analyzer. "
                     + "Install with: pip install 'contextunity.shield[presidio]'"
-                )
-                self._strategy = "pattern"
+                ) from exc
+            if not _is_presidio_analyzer(analyzer):
+                raise ConfigurationError("Presidio AnalyzerEngine returned an invalid analyzer")
+            self._presidio = analyzer
+            logger.info("PIIValidator: Presidio engine initialized (lang=%s)", language)
 
     def check(self, text: str) -> ValidatorResult:
         """Check text for PII.
@@ -211,18 +197,9 @@ class PIIValidator:
             detections.extend(self._check_patterns(text))
 
         # Strategy 2: Presidio
-        if self._strategy in ("presidio", "both"):
-            if self._presidio is None:
-                logger.warning("Presidio analyzer unavailable; blocking uninspected prompt")
-                return ValidatorResult(
-                    validator=self.name,
-                    passed=False,
-                    severity=Severity.CRITICAL,
-                    reason="PII analyzer unavailable",
-                    score=1.0,
-                )
+        if self._presidio is not None:
             try:
-                detections.extend(self._check_presidio(text))
+                detections.extend(self._check_presidio(self._presidio, text))
             except Exception:
                 logger.warning("Presidio analysis failed; blocking uninspected prompt")
                 return ValidatorResult(
@@ -287,18 +264,17 @@ class PIIValidator:
                 )
         return results
 
-    def _check_presidio(self, text: str) -> list[_PIIDetection]:
+    def _check_presidio(self, analyzer: _PresidioAnalyzerLike, text: str) -> list[_PIIDetection]:
         """ML-based PII detection via Presidio.
 
         Args:
-            text: Input passed to the optional Presidio analyzer.
+            analyzer: Presidio engine verified at initialization.
+            text: Input passed to the Presidio analyzer.
 
         Returns:
-            Presidio findings, or an empty list when no analyzer is available.
+            Presidio findings.
         """
-        if not self._presidio:
-            return []
-        results = self._presidio.analyze(
+        results = analyzer.analyze(
             text,
             language=self._language,
             score_threshold=0.7,

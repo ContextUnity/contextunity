@@ -33,6 +33,15 @@ owners:
 - services/shield/AGENTS.md
 - packages/core/protos/shield.proto
 - services/shield/tests/
+- packages/core/src/contextunity/core/grpc_error_classification.py
+- packages/core/tests/test_faults.py
+- services/router/src/contextunity/router/service/shield_client.py
+- tests/integration/shield/test_telemetry_process.py
+- tests/integration_inproc/conftest.py
+- tests/integration_inproc/test_auth_stage_b_e2e.py
+- tests/integration_inproc/shield/
+- infrastructure/ansible/playbooks/register_tenant.yml
+- infrastructure/ansible/tests/test_security_deployment.py
 invariants:
 - 'INV-SHIELD-SCAN-BOUNDED: Shield scans reject inputs over a configured size cap, run regex work off the event loop with linear-time patterns, and block only at or above the configured severity threshold.'
 - 'INV-SHIELD-PKI-SAFE-ROUTING: PKI routing parses key ids structurally instead of by substring, SyncProjectPolicy authenticates before any key-derivation work, runs blocking key derivation and SQLite I/O off the event loop, and returns one indistinguishable error for unknown projects and bad credentials.'
@@ -71,12 +80,14 @@ Authority: [shield service](../../architecture/shield-service.md),
 task_ref: scan-input-bounds-and-severity-policy
 target: "Cap scan input size, move regex scanning off the event loop with linear-time patterns, and block by configured severity threshold"
 contract_revision: 1
-depends_on:
-  - P-309:test-hygiene-security-coverage-and-gate-lanes
+depends_on: []
 tags: [default]
 scope:
   - services/shield/src/contextunity/shield/firewall/
   - services/shield/tests/firewall/
+  - services/shield/src/contextunity/shield/service/shield_service.py
+  - packages/core/src/contextunity/core/grpc_error_classification.py
+  - packages/core/tests/test_faults.py
 status: planned
 invariants:
   - "INV-SHIELD-SCAN-BOUNDED"
@@ -91,8 +102,7 @@ acceptance_criteria:
 task_ref: pki-bootstrap-and-policy-sync-hardening
 target: "Route PKI requests by parsed key-id structure, authenticate SyncProjectPolicy before key derivation, move PBKDF2 and SQLite work off the event loop, and unify credential errors"
 contract_revision: 1
-depends_on:
-  - P-001:shield-uuid-session-authority
+depends_on: []
 tags: [default]
 scope:
   - services/shield/src/contextunity/shield/service/handlers/pki_bootstrap.py
@@ -100,6 +110,7 @@ scope:
   - services/shield/src/contextunity/shield/service/handlers/pki.py
   - services/shield/src/contextunity/shield/db/sqlite_access.py
   - services/shield/tests/test_pki.py
+  - services/shield/src/contextunity/shield/service/handlers/pki_session.py
 status: planned
 invariants:
   - "INV-SHIELD-PKI-SAFE-ROUTING"
@@ -123,6 +134,13 @@ scope:
   - services/shield/src/contextunity/shield/admin.py
   - services/shield/tests/test_secrets_sqlite.py
   - services/shield/tests/test_cli.py
+  - services/shield/src/contextunity/shield/db/pki.py
+  - services/shield/tests/test_cli_create_forge.py
+  - services/shield/src/contextunity/shield/service/shield_service.py
+  - tests/integration_inproc/shield/test_secrets_inproc.py
+  - tests/integration_inproc/shield/test_pki_handler_inproc.py
+  - infrastructure/ansible/playbooks/register_tenant.yml
+  - infrastructure/ansible/tests/test_security_deployment.py
 status: planned
 invariants:
   - "INV-SHIELD-STORE-ATOMIC"
@@ -147,6 +165,13 @@ scope:
   - services/shield/src/contextunity/shield/trace_artifact_protector.py
   - services/shield/src/contextunity/shield/config.py
   - services/shield/tests/test_master_key_rotation.py
+  - services/shield/src/contextunity/shield/db/core.py
+  - services/shield/src/contextunity/shield/secrets/factory.py
+  - services/shield/src/contextunity/shield/admin.py
+  - services/shield/src/contextunity/shield/cli.py
+  - services/shield/tests/test_trace_artifact_protector.py
+  - services/shield/tests/test_master_key_guard.py
+  - tests/integration_inproc/conftest.py
 status: planned
 invariants:
   - "INV-SHIELD-PURPOSE-KEYS"
@@ -171,6 +196,13 @@ scope:
   - services/shield/AGENTS.md
   - packages/core/protos/shield.proto
   - services/shield/tests/
+  - packages/core/src/contextunity/core/grpc_error_classification.py
+  - packages/core/tests/test_faults.py
+  - services/router/src/contextunity/router/service/shield_client.py
+  - tests/integration/shield/test_telemetry_process.py
+  - tests/integration_inproc/conftest.py
+  - tests/integration_inproc/test_auth_stage_b_e2e.py
+  - tests/integration_inproc/shield/
 status: planned
 invariants:
   - "INV-SHIELD-STATUS-CODES"
