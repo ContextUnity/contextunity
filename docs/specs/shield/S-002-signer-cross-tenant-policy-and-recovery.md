@@ -40,7 +40,7 @@ invariants:
 Harden Shield into a production cryptographic authority on top of `S-001`:
 
 1. **Production Signer authority (`shield.yml: signer.production_authority`)**: block `PLAINTEXT` outside explicit local dev and unify Ed25519 / `signing/kms.py` key-epoch rotation metadata.
-2. **Define the platform-admin principal and close the `PKIHandler.sync_project_policy` self-widening vulnerability**: define the `platform-admin` principal contract here (it was previously first defined by `S-102` in `0.11`, after this milestone already relied on it), make project-owned `shield-admin:{project_id}` credentials strictly attenuation-only (closing the live `set_tenants` / CLI `--tenants` escalation), and add versioned cross-tenant grants with `SecurityAuditRecord`. The 636-LOC `delegation.py` and `policy.py` have no request-path caller and are deleted by [S-003](S-003-shield-service-hardening.md); this milestone does not decompose them.
+2. **Define the platform-admin principal and close the `PKIHandler.sync_project_policy` self-widening vulnerability**: define the `platform-admin` principal contract here (it was previously first defined by `S-102` in `0.11`, after this milestone already relied on it), make project-owned `shield-admin:{project_id}` credentials strictly attenuation-only (closing the live `set_tenants` / CLI `--tenants` escalation), and add versioned cross-tenant grants with `SecurityAuditRecord`. The 636-LOC `delegation.py` and `policy.py` have no request-path caller and are deleted by [S-003](archive/S-003-shield-service-hardening.md); this milestone does not decompose them.
 
 The cross-tenant `SyncProjectPolicy` hotfix of 2026-12-03 (audit `C7`,
 `service/handlers/pki_policy.py:67-86`) partially addresses the

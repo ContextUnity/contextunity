@@ -206,6 +206,6 @@ The token-verification hotfix of 2026-12-03 (audit `C4`) edits
 helpers. Router, Brain, Shield, Worker, and Forge dead code belongs to their
 hardening milestones ([R-104](../router/R-104-router-runtime-hardening.md),
 [B-002](../brain/B-002-brain-storage-and-handler-hardening.md),
-[S-003](../shield/S-003-shield-service-hardening.md),
+[S-003](../shield/archive/S-003-shield-service-hardening.md),
 [W-002](../worker/archive/W-002-worker-runtime-hardening.md),
 [F-001](../forge/F-001-forge-posture-legacy-cleanup-and-lineage-views.md)).

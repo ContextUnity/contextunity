@@ -310,7 +310,7 @@ The current issuers use several incompatible conventions:
 | Issuer or consumer | Current identity convention | Source |
 | --- | --- | --- |
 | Core root token | `secrets.token_urlsafe(32)` | [tokens.py](../../../../packages/core/src/contextunity/core/tokens.py), `TokenBuilder.mint_root` |
-| Shield delegation root | Caller-provided ID or `secrets.token_urlsafe(16)`; no request-path caller, deleted by [S-003](../../shield/S-003-shield-service-hardening.md) | `services/shield/src/contextunity/shield/delegation.py` |
+| Shield delegation root | Caller-provided ID or `secrets.token_urlsafe(16)`; no request-path caller, deleted by [S-003](../../shield/archive/S-003-shield-service-hardening.md) | `services/shield/src/contextunity/shield/delegation.py` |
 | Shield session | `session:<project_id>:<integer timestamp>` | [pki_session.py](../../../../services/shield/src/contextunity/shield/service/handlers/pki_session.py) |
 | Core service token | Caller-provided stable name, also used by the service-token cache | [tokens.py](../../../../packages/core/src/contextunity/core/tokens.py), `mint_service_token` |
 | Engram service binding | Requires a UUID token ID | [engram_service_binding.py](../../../../packages/core/src/contextunity/core/engram_service_binding.py), `EngramServiceBinding.validate_token_claims` |

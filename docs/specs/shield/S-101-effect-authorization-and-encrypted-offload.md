@@ -50,7 +50,7 @@ Deliver the paired architectural gate required by [ADR-0015](../../adr/0015-encr
 
 The effect policy evaluator lives in a new `shield/effects/` package. The old
 `shield/policy.py` PolicyEngine had no request-path caller and is deleted by
-[S-003](S-003-shield-service-hardening.md); nothing here revives it.
+[S-003](archive/S-003-shield-service-hardening.md); nothing here revives it.
 
 `packages/core/protos/shield.proto` sequencing: S-101 edits it first in `0.10`,
 then [S-202](S-202-constitution-lab-artifact-gate.md) and

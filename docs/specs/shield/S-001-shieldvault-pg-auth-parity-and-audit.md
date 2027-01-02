@@ -47,7 +47,7 @@ The `env` secret-backend hotfix of 2026-12-03 (audit `C1`: `secrets/env_store.py
 `service/handlers/secrets.py`, `config.py`) partially addresses the
 `live-secret-auth-parity` task; re-verify its scope before the first claim.
 Shield in-band error statuses, store atomicity, and dead modules are fixed
-first by [S-003](S-003-shield-service-hardening.md) in `0.6`.
+first by [S-003](archive/S-003-shield-service-hardening.md) in `0.6`.
 
 ---
 
